@@ -1,0 +1,25 @@
+{
+  "name": "ephemeral-web",
+  "dockerComposeFile": "compose.yml",
+  "service": "app",
+  "workspaceFolder": "/ephemeral-web",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "EditorConfig.EditorConfig",
+        "esbenp.prettier-vscode",
+        "mkhl.shfmt",
+        "redhat.vscode-yaml",
+        "eamodio.gitlens",
+        "Anthropic.claude-code",
+        "Nuxtr.nuxt-vscode-extentions",
+        "Vue.volar",
+        "dbaeumer.vscode-eslint",
+        "bradlc.vscode-tailwindcss"
+      ]
+    }
+  },
+
+  "postCreateCommand": "bash .devcontainer/install.sh"
+}

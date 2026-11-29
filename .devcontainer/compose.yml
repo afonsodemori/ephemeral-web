@@ -1,0 +1,15 @@
+services:
+  app:
+    image: ghcr.io/afonsodemori/devcontainers/node:24-20261128-174603
+    command: sleep infinity
+    init: true
+    volumes:
+      - ..:/ephemeral-web
+      - node_modules:/ephemeral-web/node_modules
+      - shell-history:/commandhistory
+      - claude-config:/home/vscode/.claude
+
+volumes:
+  node_modules:
+  shell-history:
+  claude-config:

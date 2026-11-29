@@ -1,0 +1,60 @@
+# ephemeral
+
+URL shortener plus expiring text pastes and file sharing. Small solo project: keep it simple, no new dependency without a reason.
+
+## Stack
+
+- Nuxt 4 (`app/` for the frontend, `server/` for Nitro), Nuxt UI v4 + Tailwind v4, TypeScript
+- SQLite via Drizzle ORM (drizzle-kit migrations) + better-sqlite3 _(not installed yet)_
+- GitHub OAuth via nuxt-auth-utils _(not installed yet)_
+- Deployed as a Node server (`.output/server/index.mjs`) in Docker on an Oracle Cloud VPS (ARM), behind the VPS's existing nginx. nginx must pass the original host (`proxy_set_header Host $host;`), otherwise host routing breaks.
+
+## Commands
+
+Run everything inside the devcontainer. `node_modules` is a Docker volume, so never run npm on the host.
+
+- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`
+- The Makefile only wraps them (`make dev`, ...). Don't put logic there that npm scripts can hold
+- `postinstall` runs `nuxt prepare`: `.nuxt/` must exist for TypeScript and ESLint to work
+
+## Hosts
+
+One app serves all three hosts. Nitro middleware routes by `Host` header. Never hardcode hosts: read them from `runtimeConfig.public` (`appUrl`, `shortUrl`, `contentUrl`; env `NUXT_PUBLIC_APP_URL`, `NUXT_PUBLIC_SHORT_URL`, `NUXT_PUBLIC_CONTENT_URL`).
+
+| Role         | Dev                          | Preview                                   | Production                        |
+| ------------ | ---------------------------- | ----------------------------------------- | --------------------------------- |
+| App UI       | `ephemeral.localhost:3000`   | `ephemeral.preview.afonso.dev`            | `ephemeral.afonso.dev`            |
+| Short links  | `fns.localhost:3000`         | `preview.fns.fyi`                         | `fns.fyi`                         |
+| User content | `usercontent.localhost:3000` | `ephemeralusercontent.preview.demori.xyz` | `ephemeralusercontent.demori.xyz` |
+
+## Domain rules
+
+- One `items` table and one key namespace for `link`, `paste` and `file`. `<short-host>/:key` redirects to the target URL (link) or to the item's page on the app host (paste, file).
+- Keys: random base62, 7–8 chars. Never sequential. Don't reuse keys of expired items.
+- Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check expiry on every read; a scheduled Nitro task purges expired rows and files.
+- Short-link redirects use 302/307, never 301 (browsers cache 301 forever).
+- Creating anything requires GitHub login. File uploads are admin-only.
+- Admin = numeric GitHub user ID listed in `NUXT_ADMIN_GITHUB_IDS`. Check it only through a single `isAdmin()` helper. Never compare usernames.
+- Not yet: custom keys, persistent links. Don't build them unless asked.
+
+## Security
+
+- User content is served only from the user-content host, never from the app host. Send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
+- Session cookie is host-only on the app host (no `Domain` attribute).
+- Uploaded files are stored on disk named by key (`uploads/<key>`). The original filename lives only in the DB.
+- Preview hosts are behind Cloudflare Zero Trust. The app adds no extra gate for preview.
+- `/robots.txt` is a server route (`server/routes/robots.txt.ts`): allow on the app host, `Disallow: /` on short-link, user-content and unknown hosts. Don't add `public/robots.txt`, it would shadow the route.
+
+## Data
+
+- Dev: `.data/db.sqlite` and `.data/uploads/` (gitignored).
+- Preview/production: each environment has its own `/data` volume.
+- Paths always come from env: `NUXT_DATABASE_PATH`, `NUXT_UPLOADS_DIR`.
+- Open SQLite with `PRAGMA journal_mode = WAL` so it can be backed up while running.
+- Backups, nginx and crons live in the separate infra project, not here.
+
+## Conventions
+
+- Prettier formats (see `.prettierrc`), ESLint only lints. Don't enable `@nuxt/eslint` stylistic rules.
+- Record non-trivial decisions in `docs/decisions.md` (date, decision, why).
+- For bigger features, plan first. If the plan is worth keeping, save it as `docs/specs/<feature>.md`.
