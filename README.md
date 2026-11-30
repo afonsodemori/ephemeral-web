@@ -1,75 +1,34 @@
-# Nuxt Minimal Starter
+# ephemeral
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
+URL shortener, expiring text pastes and file sharing. Everything expires within 7 days.
 
-## Setup
+Built with Nuxt 4, Nuxt UI and SQLite.
 
-Make sure to install dependencies:
+## Development
+
+Open the repo in the devcontainer (VS Code: "Reopen in Container"). Run npm inside the container only, because `node_modules` is a Docker volume.
 
 ```bash
-# npm
 npm install
-
-# pnpm
-pnpm install
-
-# yarn
-yarn install
-
-# bun
-bun install
+npm run dev   # http://ephemeral.localhost:3000
 ```
 
-## Development Server
+| Script                                    | What it does               |
+| ----------------------------------------- | -------------------------- |
+| `npm run dev`                             | Dev server                 |
+| `npm run build` / `npm run preview`       | Production build / run it  |
+| `npm run lint`                            | ESLint                     |
+| `npm run format` / `npm run format:check` | Prettier write / check     |
+| `npm run typecheck`                       | `nuxt typecheck` (vue-tsc) |
 
-Start the development server on `http://localhost:3000`:
+The `Makefile` wraps the same scripts (`make dev`, `make lint`, ...).
 
-```bash
-# npm
-npm run dev
+## Docs
 
-# pnpm
-pnpm dev
+- [docs/deployment.md](docs/deployment.md): branches, CI, building images, deploying
+- [docs/decisions.md](docs/decisions.md): decision log
+- [CLAUDE.md](CLAUDE.md): project rules and conventions
 
-# yarn
-yarn dev
+## License
 
-# bun
-bun run dev
-```
-
-## Production
-
-Build the application for production:
-
-```bash
-# npm
-npm run build
-
-# pnpm
-pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
-```
-
-Locally preview production build:
-
-```bash
-# npm
-npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+See [LICENSE](LICENSE).

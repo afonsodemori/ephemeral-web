@@ -7,15 +7,23 @@ URL shortener plus expiring text pastes and file sharing. Small solo project: ke
 - Nuxt 4 (`app/` for the frontend, `server/` for Nitro), Nuxt UI v4 + Tailwind v4, TypeScript
 - SQLite via Drizzle ORM (drizzle-kit migrations) + better-sqlite3 _(not installed yet)_
 - GitHub OAuth via nuxt-auth-utils _(not installed yet)_
-- Deployed as a Node server (`.output/server/index.mjs`) in Docker on an Oracle Cloud VPS (ARM), behind the VPS's existing nginx. nginx must pass the original host (`proxy_set_header Host $host;`), otherwise host routing breaks.
+- Deployed as a Node server (`.output/server/index.mjs`) in Docker (`linux/arm64` image on GHCR). Preview and production each run on their own Oracle Cloud VPS (ARM), behind that VPS's existing nginx. nginx must pass the original host (`proxy_set_header Host $host;`), otherwise host routing breaks.
 
 ## Commands
 
 Run everything inside the devcontainer. `node_modules` is a Docker volume, so never run npm on the host.
 
-- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`
+- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`, `npm run format` / `format:check`, `npm run typecheck`
+- CI runs `lint`, `format:check`, `typecheck` and `build`. Run them before pushing
 - The Makefile only wraps them (`make dev`, ...). Don't put logic there that npm scripts can hold
 - `postinstall` runs `nuxt prepare`: `.nuxt/` must exist for TypeScript and ESLint to work
+
+## Branches & CI
+
+- Flow: feature branch off `develop` → PR into `develop` → release PR `develop` → `main`. Hotfixes branch off `main` and are merged back into `develop`.
+- Never commit directly to `main` or `develop`.
+- Workflows: `ci.yml` (every push), `image.yml` (manual build, tag `<branch-slug>-<sha7>`), `deploy.yml` (manual; production only accepts `main-*` tags). Details and the VPS contract are in `docs/deployment.md`.
+- Deploys are manual. Don't add auto-deploy or moving tags like `latest` without asking.
 
 ## Hosts
 
