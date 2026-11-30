@@ -1,4 +1,4 @@
-.PHONY: install dev build generate preview lint
+.PHONY: install dev build generate preview lint format format-check typecheck
 
 install:
 	npm install
@@ -17,3 +17,12 @@ preview:
 
 lint:
 	npm run lint
+
+format:
+	npm run format
+
+format-check:
+	npm run format:check
+
+typecheck:
+	npm run typecheck
