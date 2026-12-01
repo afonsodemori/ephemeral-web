@@ -1,8 +1,11 @@
 services:
   app:
-    image: ghcr.io/afonsodemori/devcontainers/node:24-20261128-174603
+    image: ghcr.io/afonsodemori/devcontainers/node:24-20261201-131609
     command: sleep infinity
     init: true
+    env_file:
+      - path: ./.env
+        required: false # To define GITHUB_TOKEN, for example
     volumes:
       - ..:/ephemeral-web
       - node_modules:/ephemeral-web/node_modules
