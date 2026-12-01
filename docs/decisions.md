@@ -2,6 +2,10 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-01
+
+- **Dependabot runs monthly, with grouped updates.** GitHub Actions bumps arrive as one PR. npm minor and patch bumps arrive as one PR, and each npm major bump gets its own PR so a breaking change can be reviewed alone. Monthly keeps the noise low. Security fixes don't wait for the schedule.
+
 ## 2026-11-30
 
 - **Branches: feature → `develop` → `main`.** Hotfixes branch off `main` and are merged back into `develop`. `main` and `develop` require a PR and a passing `check`. Zero approvals, since it's a solo project.
