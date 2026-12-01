@@ -4,6 +4,8 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-01
 
+- **Preview environment renamed to staging.** It runs on infra's `oci-staging` server, which already calls this environment "staging" for other apps. Hosts: `ephemeral.staging.afonso.dev`, `staging.fns.fyi`, `ephemeralusercontent.staging.demori.xyz`. The GitHub Environment and the Deploy workflow option are `staging` too.
+- **Deploy script lives in infra** (`bin/deploy-ephemeral-web.sh`) and recreates only this service, waiting for a healthcheck and rolling back to the previous tag if it fails. The deploy key sits on the infra owner's account (`ops`) instead of a dedicated user: the `docker` group is root-equivalent anyway, so the forced command is the real boundary, and the script has to write infra's `.env`.
 - **Dependabot runs monthly, with grouped updates.** GitHub Actions bumps arrive as one PR. npm minor and patch bumps arrive as one PR, and each npm major bump gets its own PR so a breaking change can be reviewed alone. Monthly keeps the noise low. Security fixes don't wait for the schedule.
 
 ## 2026-11-30
