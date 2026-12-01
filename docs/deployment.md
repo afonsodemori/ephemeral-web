@@ -30,7 +30,7 @@ No `latest` or other moving tags: a tag always means one commit, so a deploy is 
 
 1. Actions → **Build image** → Run workflow → pick the branch. The run summary shows the tag.
 2. Actions → **Deploy** → Run workflow → pick the environment and paste the tag.
-   - `preview`: any tag.
+   - `staging`: any tag.
    - `production`: only `main-*` tags. The workflow must be started from `main`, and it waits for your approval.
 3. Rollback: run **Deploy** again with the previous tag.
 
@@ -42,7 +42,7 @@ One-time, by hand.
 
 Settings → Environments:
 
-- `preview`: no protection rules.
+- `staging`: no protection rules.
 - `production`: required reviewer = you. Deployment branches and tags = selected, `main` only.
 
 Secrets in each environment (each environment points at its own VPS):
@@ -99,41 +99,23 @@ EOF
 
 ## VPS contract
 
-The VPS side (compose file, env file, deploy script, nginx) lives in the infra project. This repo only relies on the following.
+The VPS side (compose service, env file, nginx, deploy script) lives in the infra project: `bin/deploy-ephemeral-web.sh`, `docker/compose/ephemeral/`, and the "Deploy ephemeral-web" runbook in its `docs/operations.md`. This repo only relies on the following.
 
-**Deploy user.** A dedicated user, e.g. `deploy`, in the `docker` group. Its `authorized_keys` holds only the environment's deploy key, locked to the deploy script:
+**Deploy key.** One ed25519 key per environment, in the `authorized_keys` of the user that owns the infra checkout on that VPS (`ops`, so `DEPLOY_USER=ops`), locked to the deploy script:
 
 ```text
-command="/opt/ephemeral/deploy.sh",restrict ssh-ed25519 AAAA... github-deploy-preview
+command="/fns/infra/bin/deploy-ephemeral-web.sh",restrict ssh-ed25519 AAAA... github-deploy-ephemeral-staging
 ```
 
 `restrict` turns off port forwarding, PTY and agent forwarding. The workflow can run nothing but the script, and the tag reaches it as `$SSH_ORIGINAL_COMMAND`.
 
-**Deploy script.** It must:
+**Deploy script.** It:
 
-1. Validate `$SSH_ORIGINAL_COMMAND` against `^[a-z0-9][a-z0-9-]*-[0-9a-f]{7}$`, and on production also require `main-*`. It doesn't trust the workflow.
-2. Pull the image, and only then save the tag in the env file, so a failed pull leaves the env file as it was.
-3. `docker compose up -d`.
-4. Exit non-zero on any failure, so the workflow run fails.
-
-Reference:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-cd /opt/ephemeral
-
-tag="${SSH_ORIGINAL_COMMAND:-}"
-[[ "$tag" =~ ^[a-z0-9][a-z0-9-]*-[0-9a-f]{7}$ ]] || { echo "invalid tag: $tag" >&2; exit 1; }
-# production only:
-# [[ "$tag" == main-* ]] || { echo "production only accepts main-* tags" >&2; exit 1; }
-
-IMAGE_TAG="$tag" docker compose pull
-if grep -q '^IMAGE_TAG=' .env; then sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$tag/" .env; else echo "IMAGE_TAG=$tag" >> .env; fi
-docker compose up -d
-docker image prune -f
-```
-
-with the compose service using `image: ghcr.io/afonsodemori/ephemeral-web:${IMAGE_TAG}`.
+1. Validates the tag against `^[a-z0-9][a-z0-9-]{0,99}-[0-9a-f]{7}$`, and on production also requires `main-*`. It doesn't trust the workflow.
+2. Pulls the image, and only then saves the tag in infra's `.env`, so a failed pull changes nothing.
+3. Recreates only this service and waits for its healthcheck. If it doesn't pass within 120s, it puts the previous tag back.
+4. Exits non-zero on any failure, so the workflow run fails. It prints no container logs, because workflow logs are public. Check them on the server.
 
 **Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment. nginx must pass `proxy_set_header Host $host;`.
+
+**Healthcheck.** infra checks `GET http://127.0.0.1:3000/robots.txt` with node's `fetch` (the image has no curl or wget). Keep that route cheap and returning 200 on any host. If you add a dedicated health route, update the healthcheck in infra.
