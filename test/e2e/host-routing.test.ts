@@ -1,10 +1,11 @@
 import { setup } from '@nuxt/test-utils/e2e';
 import { describe, expect, it } from 'vitest';
+import { testEnv } from '../helpers/env';
 import { hostEnv, hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 
 describe('host routing', async () => {
-  await setup({ env: hostEnv });
+  await setup({ env: testEnv() });
 
   describe('app host', () => {
     it('serves the landing page with security headers', async () => {

@@ -13,7 +13,7 @@ URL shortener plus expiring text pastes and file sharing. Small solo project: ke
 
 Run everything inside the devcontainer. `node_modules` is a Docker volume, so never run npm on the host.
 
-- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`, `npm run format` / `format:check`, `npm run typecheck`, `npm run test` (`test:unit`, `test:e2e`)
+- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`, `npm run format` / `format:check`, `npm run typecheck`, `npm run test` (`test:unit`, `test:integration`, `test:e2e`), `npm run db:generate`
 - CI runs `lint`, `format:check`, `typecheck`, `test` and `build`. Run them before pushing
 - The Makefile only wraps them (`make dev`, ...). Don't put logic there that npm scripts can hold
 - `postinstall` runs `nuxt prepare`: `.nuxt/` must exist for TypeScript and ESLint to work
@@ -71,7 +71,8 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 
 - Dev: `.data/db.sqlite` and `.data/uploads/` (gitignored).
 - Staging/production: each environment has its own `/data` volume.
-- Paths always come from env: `NUXT_DATABASE_PATH`, `NUXT_UPLOADS_DIR`.
+- Paths always come from env: `NUXT_DATABASE_PATH`, `NUXT_UPLOADS_DIR`, `NUXT_MIGRATIONS_DIR`.
+- Schema in `server/db/schema.ts`. After changing it, run `npm run db:generate` and commit the new migration in `server/db/migrations/`. Pending migrations are applied at startup.
 - Open SQLite with `PRAGMA journal_mode = WAL` so it can be backed up while running.
 - Backups, nginx and crons live in the separate infra project, not here.
 

@@ -1,10 +1,11 @@
 import { setup } from '@nuxt/test-utils/e2e';
 import { describe, expect, it } from 'vitest';
-import { hostEnv, hosts } from '../helpers/hosts';
+import { testEnv } from '../helpers/env';
+import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 
 describe('/robots.txt', async () => {
-  await setup({ env: hostEnv });
+  await setup({ env: testEnv() });
 
   it('allows crawling on the app host', async () => {
     const res = await request('/robots.txt', { host: hosts.app });

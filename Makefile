@@ -1,4 +1,4 @@
-.PHONY: install dev build generate preview lint format format-check typecheck test test-unit test-e2e
+.PHONY: install dev build generate preview lint format format-check typecheck test test-unit test-integration test-e2e db-generate
 
 install:
 	npm install
@@ -33,5 +33,11 @@ test:
 test-unit:
 	npm run test:unit
 
+test-integration:
+	npm run test:integration
+
 test-e2e:
 	npm run test:e2e
+
+db-generate:
+	npm run db:generate

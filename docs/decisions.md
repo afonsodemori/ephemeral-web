@@ -4,6 +4,12 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-02
 
+- **Migrations ship as SQL files next to the server and run at startup** (#13). A Nitro plugin calls drizzle's migrator on `runtimeConfig.migrationsDir` (`NUXT_MIGRATIONS_DIR`, default `server/db/migrations`). The Dockerfile copies the folder to `/app/migrations` and sets the env var, because drizzle's migrator reads files and `.output` doesn't contain them.
+- **The pure DB code takes `db` as an argument** (#13). `openDb(path)` lives in `server/db/client.ts`, and `insertWithUniqueKey(db, …)` and `tombstone(db, key)` take the database explicitly. Only `useDb()` (`server/utils/db.ts`) reads `runtimeConfig`. It's the same split as `host-role.ts`/`host.ts`: tests import the pure modules, and `nuxt typecheck` checks them without Nitro's auto-imports. Callers write `tombstone(useDb(), key)`.
+- **`items.kind` has a `CHECK` constraint** (#13), so a hand-written SQL fix can't store an unknown kind.
+- **`isLive()` treats a null `expires_at` as live** (#13). That's the persistent-item case the schema leaves room for. Disabled, deleted or purged still wins.
+- **DB tests without a server run as their own vitest project, `integration`** (#13). They're too slow and touch disk too much for `unit`, but they don't need a build like `e2e`. Every e2e server gets a temporary database through `testEnv()`.
+- **better-sqlite3 13 needs no install script** (#13). It ships N-API prebuilds (including linux-arm64) inside the package, and Nitro traces them into `.output`. So `node:24-slim` needs no build toolchain, and npm's blocked `node-gyp rebuild` can stay blocked.
 - **Host matching is a pure `resolveHostRole(host, urls)`** in `server/utils/host-role.ts`, wrapped by `getHostRole(event)` (#12). Nitro's auto-imports (`useRuntimeConfig`) don't exist outside a Nitro build, so the pure part is what unit tests cover. Matching is exact on `host:port`, case-insensitive, and reads only `Host`, never `X-Forwarded-Host`.
 - **Non-app hosts answer 404 as plain text from the host middleware**, not through `createError` (#12). Nuxt's error page would render the app shell (its HTML and JS) on the short-link and user-content hosts.
 - **`X-Frame-Options: DENY` on the app host, dev included** (#12). Nuxt DevTools isn't installed, so no same-origin iframe needs an exception.
