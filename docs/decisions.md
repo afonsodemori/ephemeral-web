@@ -4,6 +4,9 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-02
 
+- **A paste is at most 100 KB = 102 400 bytes of UTF-8** (#17). Counted with `TextEncoder`, so the dashboard counter and the server agree, and multi-byte text can't slip past a character count. Content is stored as typed (no trim), but blank text is rejected.
+- **Request bodies are capped before parsing** (#17). h3's `readBody` buffers the whole stream, so `assertBodySize()` checks `Content-Length` first: over the cap → 413, no `Content-Length` (chunked) → 411. Node never reads past a declared length, so the header is a real bound. The cap for `POST /api/pastes` is 1 MiB, not 100 KB, because JSON escaping can inflate text up to 6×; the exact limit is zod's job (→ 400).
+- **e2e tests run at most 4 files at a time** (#17). Each file builds the app and starts its own server; with 7 files in parallel the 8 GB devcontainer ran out of memory.
 - **`NUXT_APP_SECRET` instead of `NUXT_SESSION_PASSWORD`** (#14). nuxt-auth-utils 0.6 seals the session with a secret derived from Nuxt's `appSecret` and ignores `NUXT_SESSION_PASSWORD`, which the issue and spec named. Dev generates the secret, and builds require it. The session cookie is `nuxt-auth-session`, host-only (no `Domain`).
 - **The OAuth callback URL comes from `NUXT_PUBLIC_APP_URL`** (#14). nuxt-auth-utils otherwise builds it from the request, which behind nginx depends on `X-Forwarded-Proto`. Reading it from config needs nothing from the proxy and can't drift from the registered callback.
 - **One `signIn()` for login, ban check included** (#14). It upserts the user, refuses a banned one with a 403 and no session, then sets the session. The GitHub callback and the e2e test login fixture both call it, so the tests run the real login path minus GitHub. `requireUser()` checks the ban again on every call, since sealed sessions can't be revoked.

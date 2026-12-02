@@ -68,5 +68,5 @@ export function handleShortKey(event: H3Event, key: string) {
   }
 
   // Pastes (and files, later) have their page on the app host.
-  return sendRedirect(event, new URL(`/view/${key}`, appUrl).href, 302);
+  return sendRedirect(event, viewUrlFor({ appUrl }, key), 302);
 }
