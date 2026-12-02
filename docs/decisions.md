@@ -4,6 +4,7 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-02
 
+- **Squash into `develop`, merge commits between `develop` and `main`.** One commit per issue keeps `develop` readable and easy to revert. Squashing between the long-lived branches would make them diverge and break the next release PR, so releases and back-merges keep a merge commit.
 - **`@types/node` as a devDependency** (#11). The `Host`-header test helper uses `node:http`, and test files must be typechecked, so the node tsconfig (tests, `vitest.config.ts`) gets `types: ['node']`. Pinned to `^24` to match the Node version in CI and Docker.
 - **Test files are typechecked through `typescript.nodeTsConfig.include`** in `nuxt.config.ts`, so `nuxt typecheck` covers `test/**` and `vitest.config.ts` without a separate tsconfig.
 - **MVP scope** (spec: [specs/mvp.md](specs/mvp.md)): links and text pastes, always expiring after 7 days, GitHub login to create, Terms, Privacy, Report Abuse. Raw content, file uploads, custom keys, persistent links and an admin UI wait until after the MVP. Small issues in the GitHub milestone "MVP", so each lands as its own PR.
