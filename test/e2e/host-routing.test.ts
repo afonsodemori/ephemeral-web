@@ -18,6 +18,13 @@ describe('host routing', async () => {
       expect(res.headers['x-frame-options']).toBe('DENY');
     });
 
+    it('has no test login route in a normal build', async () => {
+      const res = await request('/__test/login?githubId=1', { host: hosts.app });
+
+      expect(res.status).toBe(404);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
     it('renders the Nuxt error page for an unknown page', async () => {
       const res = await request('/does-not-exist', { host: hosts.app });
 

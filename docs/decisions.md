@@ -4,6 +4,12 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-02
 
+- **`NUXT_APP_SECRET` instead of `NUXT_SESSION_PASSWORD`** (#14). nuxt-auth-utils 0.6 seals the session with a secret derived from Nuxt's `appSecret` and ignores `NUXT_SESSION_PASSWORD`, which the issue and spec named. Dev generates the secret, and builds require it. The session cookie is `nuxt-auth-session`, host-only (no `Domain`).
+- **The OAuth callback URL comes from `NUXT_PUBLIC_APP_URL`** (#14). nuxt-auth-utils otherwise builds it from the request, which behind nginx depends on `X-Forwarded-Proto`. Reading it from config needs nothing from the proxy and can't drift from the registered callback.
+- **One `signIn()` for login, ban check included** (#14). It upserts the user, refuses a banned one with a 403 and no session, then sets the session. The GitHub callback and the e2e test login fixture both call it, so the tests run the real login path minus GitHub. `requireUser()` checks the ban again on every call, since sealed sessions can't be revoked.
+- **Logout uses the module's `DELETE /api/_auth/session`** (#14), through `useUserSession().clear()`. No custom route.
+- **Test-only server handlers live in `test/fixtures/server/`** (#14), outside `server/`, and are added only through `setup({ nuxtConfig: { serverHandlers } })`. The server tsconfig includes that folder (`nitro.typescript.tsConfig`) so they typecheck with Nitro's auto-imports. A host-routing test asserts that `/__test/login` 404s in a normal build.
+
 - **Migrations ship as SQL files next to the server and run at startup** (#13). A Nitro plugin calls drizzle's migrator on `runtimeConfig.migrationsDir` (`NUXT_MIGRATIONS_DIR`, default `server/db/migrations`). The Dockerfile copies the folder to `/app/migrations` and sets the env var, because drizzle's migrator reads files and `.output` doesn't contain them.
 - **The pure DB code takes `db` as an argument** (#13). `openDb(path)` lives in `server/db/client.ts`, and `insertWithUniqueKey(db, …)` and `tombstone(db, key)` take the database explicitly. Only `useDb()` (`server/utils/db.ts`) reads `runtimeConfig`. It's the same split as `host-role.ts`/`host.ts`: tests import the pure modules, and `nuxt typecheck` checks them without Nitro's auto-imports. Callers write `tombstone(useDb(), key)`.
 - **`items.kind` has a `CHECK` constraint** (#13), so a hand-written SQL fix can't store an unknown kind.

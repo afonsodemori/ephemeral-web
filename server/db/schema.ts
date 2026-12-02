@@ -7,6 +7,25 @@ export const ITEM_KINDS = ['link', 'paste', 'file'] as const;
 
 const timestamp = (name: string) => integer(name, { mode: 'timestamp_ms' });
 
+// One row per GitHub account that ever signed in. Upserted on login, never deleted.
+export const users = sqliteTable('users', {
+  // Numeric GitHub user ID: stable, unlike the login, which can change.
+  githubId: integer('github_id').primaryKey(),
+  login: text('login').notNull(),
+  avatarUrl: text('avatar_url'),
+  createdAt: timestamp('created_at')
+    .notNull()
+    .$defaultFn(() => new Date()),
+  lastLoginAt: timestamp('last_login_at')
+    .notNull()
+    .$defaultFn(() => new Date()),
+  // Set by the operator with SQL. Checked at login and by requireUser().
+  bannedAt: timestamp('banned_at'),
+});
+
+export type User = typeof users.$inferSelect;
+export type NewUser = typeof users.$inferInsert;
+
 export const items = sqliteTable(
   'items',
   {
@@ -16,8 +35,7 @@ export const items = sqliteTable(
     // Payload: wiped when the item is purged (tombstoned).
     targetUrl: text('target_url'),
     content: text('content'),
-    // Becomes a reference to users.github_id in the GitHub login issue.
-    createdBy: integer('created_by'),
+    createdBy: integer('created_by').references(() => users.githubId),
     createdAt: timestamp('created_at')
       .notNull()
       .$defaultFn(() => new Date()),

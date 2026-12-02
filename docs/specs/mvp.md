@@ -114,7 +114,7 @@ Validation uses one zod schema per form, shared by `UForm` and `readValidatedBod
 
 | Variable                                                         | Issue        |
 | ---------------------------------------------------------------- | ------------ |
-| `NUXT_SESSION_PASSWORD` (32+ chars)                              | GitHub login |
+| `NUXT_APP_SECRET` (32+ chars, seals the session cookie)          | GitHub login |
 | `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` | GitHub login |
 | `NUXT_ADMIN_GITHUB_IDS` (comma-separated numeric IDs)            | GitHub login |
 | `NUXT_EMAIL_API_KEY`, `NUXT_EMAIL_FROM`, `NUXT_ABUSE_NOTIFY_TO`  | Report Abuse |

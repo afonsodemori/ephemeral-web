@@ -5,6 +5,7 @@ import { items } from '../../server/db/schema';
 import { openDb, type Db } from '../../server/db/client';
 import { tombstone } from '../../server/utils/items';
 import { insertWithUniqueKey } from '../../server/utils/keys';
+import { upsertUser } from '../../server/utils/users';
 import { migrationsDir, tempDbPath } from '../helpers/env';
 
 const link = {
@@ -32,6 +33,8 @@ let db: Db;
 beforeEach(() => {
   db = openDb(tempDbPath());
   migrate(db, { migrationsFolder: migrationsDir });
+  // items.created_by references users.github_id.
+  upsertUser(db, { githubId: link.createdBy, login: 'alice', avatarUrl: null });
 });
 
 describe('database', () => {
