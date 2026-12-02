@@ -4,6 +4,8 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-02
 
+- **`@types/node` as a devDependency** (#11). The `Host`-header test helper uses `node:http`, and test files must be typechecked, so the node tsconfig (tests, `vitest.config.ts`) gets `types: ['node']`. Pinned to `^24` to match the Node version in CI and Docker.
+- **Test files are typechecked through `typescript.nodeTsConfig.include`** in `nuxt.config.ts`, so `nuxt typecheck` covers `test/**` and `vitest.config.ts` without a separate tsconfig.
 - **MVP scope** (spec: [specs/mvp.md](specs/mvp.md)): links and text pastes, always expiring after 7 days, GitHub login to create, Terms, Privacy, Report Abuse. Raw content, file uploads, custom keys, persistent links and an admin UI wait until after the MVP. Small issues in the GitHub milestone "MVP", so each lands as its own PR.
 - **`/` is a public landing page, `/dashboard` is home when logged in.** Every user is logged in, so the create form and the user's own items share one page. Users can delete their own items, which the Privacy Policy can then promise.
 - **Paste text is rendered as escaped text only** (`<pre>{{ }}</pre>`, never `v-html` or markdown). The app host shows text and never serves user content as a document. Rendered or raw content belongs on the user-content host, later.

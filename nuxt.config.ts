@@ -10,6 +10,13 @@ export default defineNuxtConfig({
       contentUrl: 'http://usercontent.localhost:3000',
     },
   },
+  typescript: {
+    // Typecheck tests and the Vitest config, which no generated tsconfig includes.
+    nodeTsConfig: {
+      compilerOptions: { types: ['node'] },
+      include: ['../test/**/*', '../vitest.config.ts'],
+    },
+  },
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
 });
