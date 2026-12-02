@@ -23,8 +23,7 @@ export default defineEventHandler((event) => {
 
   if (role === 'short') {
     if (path === '/') return sendRedirect(event, useRuntimeConfig(event).public.appUrl, 302);
-    // Short-link redirect route comes in a later issue; until then Nuxt answers 404.
-    if (KEY_PATH.test(path)) return;
+    if (KEY_PATH.test(path)) return handleShortKey(event, path.slice(1));
   }
 
   // Plain-text 404 instead of createError, so Nuxt's error page (the app shell)
