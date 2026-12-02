@@ -1,6 +1,9 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
+
+/** Longest an item may live: 7 days. Enforced in app code, not in the schema. */
+export const MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 type Lifecycle = Pick<Item, 'expiresAt' | 'disabledAt' | 'deletedAt' | 'purgedAt'>;
 
@@ -26,4 +29,15 @@ export function tombstone(db: Db, key: string, now = new Date()): boolean {
     .run();
 
   return result.changes > 0;
+}
+
+/** Items (any kind) the user created strictly after `since`. Used by the create quota. */
+export function countCreatedSince(db: Db, githubId: number, since: Date): number {
+  const row = db
+    .select({ n: count() })
+    .from(items)
+    .where(and(eq(items.createdBy, githubId), gt(items.createdAt, since)))
+    .get();
+
+  return row?.n ?? 0;
 }

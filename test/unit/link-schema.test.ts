@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { createLinkSchema, LINK_URL_MAX } from '../../shared/schemas/link';
+
+const schema = createLinkSchema({
+  appUrl: 'https://ephemeral.example.dev',
+  shortUrl: 'https://fns.example',
+  contentUrl: 'http://usercontent.example:3000',
+});
+
+const urlOfLength = (length: number) => {
+  const prefix = 'https://example.com/';
+  return prefix + 'a'.repeat(length - prefix.length);
+};
+
+describe('link schema', () => {
+  it.each([
+    'https://example.com',
+    'http://example.com/path?q=1#frag',
+    'https://sub.fns.example/x',
+    urlOfLength(LINK_URL_MAX),
+  ])('accepts %s', (url) => {
+    expect(schema.safeParse({ url }).success).toBe(true);
+  });
+
+  it('trims surrounding whitespace', () => {
+    expect(schema.parse({ url: '  https://example.com  ' })).toEqual({ url: 'https://example.com' });
+  });
+
+  it.each([
+    ['empty', ''],
+    ['not a URL', 'example.com'],
+    ['javascript:', 'javascript:alert(1)'],
+    ['data:', 'data:text/html,<script>alert(1)</script>'],
+    ['ftp:', 'ftp://example.com/file'],
+    ['user and password', 'https://user:pass@example.com'],
+    ['user only', 'https://user@example.com'],
+    ['the app host', 'https://ephemeral.example.dev/dashboard'],
+    ['the short host', 'https://fns.example/abc1234'],
+    ['the short host over http', 'http://fns.example/abc1234'],
+    ['the short host, uppercase', 'https://FNS.EXAMPLE/abc1234'],
+    ['the short host, trailing dot', 'https://fns.example./abc1234'],
+    ['the short host on another port', 'https://fns.example:8443/abc1234'],
+    ['the content host', 'http://usercontent.example:3000/x'],
+    ['the content host without its port', 'https://usercontent.example/x'],
+    ['too long', urlOfLength(LINK_URL_MAX + 1)],
+  ])('rejects %s', (_, url) => {
+    expect(schema.safeParse({ url }).success).toBe(false);
+  });
+});

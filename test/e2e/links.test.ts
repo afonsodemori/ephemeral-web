@@ -1,0 +1,125 @@
+import Database from 'better-sqlite3';
+import { setup } from '@nuxt/test-utils/e2e';
+import { describe, expect, it } from 'vitest';
+import { testAuthNuxtConfig, testLogin } from '../helpers/auth';
+import { testEnv } from '../helpers/env';
+import { hosts } from '../helpers/hosts';
+import { request } from '../helpers/request';
+
+const ADMIN_ID = 900;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe('POST /api/links', async () => {
+  const env = { ...testEnv(), NUXT_ADMIN_GITHUB_IDS: String(ADMIN_ID) };
+  await setup({ env, nuxtConfig: testAuthNuxtConfig });
+
+  function withDb<T>(fn: (sqlite: Database.Database) => T): T {
+    const sqlite = new Database(env.NUXT_DATABASE_PATH);
+    try {
+      return fn(sqlite);
+    } finally {
+      sqlite.close();
+    }
+  }
+
+  function createLink(url: unknown, cookie?: string, host: string = hosts.app) {
+    return request('/api/links', {
+      host,
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify({ url }),
+    });
+  }
+
+  function countItems(githubId: number): number {
+    return withDb(
+      (sqlite) => sqlite.prepare('SELECT COUNT(*) FROM items WHERE created_by = ?').pluck().get(githubId) as number,
+    );
+  }
+
+  /** Inserts `n` link rows created just now, as if the user had used up their quota. */
+  function seedItems(githubId: number, n: number) {
+    withDb((sqlite) => {
+      const insert = sqlite.prepare(
+        "INSERT INTO items (key, kind, target_url, created_by, created_at, expires_at) VALUES (?, 'link', 'https://example.com', ?, ?, ?)",
+      );
+      const now = Date.now();
+      for (let i = 0; i < n; i++) insert.run(`s${githubId}x${i}`, githubId, now, now + 7 * DAY_MS);
+    });
+  }
+
+  it('rejects a request without a session', async () => {
+    const res = await createLink('https://example.com');
+
+    expect(res.status).toBe(401);
+  });
+
+  it('creates a link that expires in 7 days', async () => {
+    const { cookie } = await testLogin(1);
+
+    const res = await createLink('https://example.com/some/path', cookie);
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.key).toMatch(/^[0-9A-Za-z]{7,8}$/);
+    expect(body.shortUrl).toBe(`http://${hosts.short}/${body.key}`);
+
+    const row = withDb((sqlite) => sqlite.prepare('SELECT * FROM items WHERE key = ?').get(body.key)) as Record<
+      string,
+      unknown
+    >;
+    expect(row).toMatchObject({ kind: 'link', target_url: 'https://example.com/some/path', created_by: 1 });
+    expect((row.expires_at as number) - (row.created_at as number)).toBe(7 * DAY_MS);
+    expect(body.expiresAt).toBe(new Date(row.expires_at as number).toISOString());
+  });
+
+  it.each([
+    ['a javascript: URL', 'javascript:alert(1)'],
+    ['our own short host', `http://${hosts.short}/abc1234`],
+    ['a non-string', 42],
+  ])('rejects %s with 400', async (_, url) => {
+    const { cookie } = await testLogin(2);
+
+    const res = await createLink(url, cookie);
+
+    expect(res.status).toBe(400);
+    expect(countItems(2)).toBe(0);
+  });
+
+  it('answers 429 once the quota is used up', async () => {
+    const { cookie } = await testLogin(3);
+    seedItems(3, 100);
+
+    const res = await createLink('https://example.com', cookie);
+
+    expect(res.status).toBe(429);
+    expect(countItems(3)).toBe(100);
+  });
+
+  it('lets an admin create past the quota', async () => {
+    const { cookie } = await testLogin(ADMIN_ID);
+    seedItems(ADMIN_ID, 100);
+
+    const res = await createLink('https://example.com', cookie);
+
+    expect(res.status).toBe(200);
+    expect(countItems(ADMIN_ID)).toBe(101);
+  });
+
+  it('rejects a banned user', async () => {
+    const { cookie } = await testLogin(4);
+    withDb((sqlite) => sqlite.prepare('UPDATE users SET banned_at = ? WHERE github_id = ?').run(Date.now(), 4));
+
+    const res = await createLink('https://example.com', cookie);
+
+    expect(res.status).toBe(403);
+  });
+
+  it('does not exist on the short host', async () => {
+    const { cookie } = await testLogin(5);
+
+    const res = await createLink('https://example.com', cookie, hosts.short);
+
+    expect(res.status).toBe(404);
+  });
+});
