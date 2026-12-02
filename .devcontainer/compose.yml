@@ -11,6 +11,7 @@ services:
       - node_modules:/ephemeral-web/node_modules
       - shell-history:/commandhistory
       - claude-config:/home/vscode/.claude
+      # - ../../../infra:/mnt/infra
 
 volumes:
   node_modules:

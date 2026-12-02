@@ -24,7 +24,10 @@ jobs:
           node-version: 24
           cache: npm
 
-      - run: npm ci
+      # No dependency install scripts, as in the devcontainer and the image (docs/decisions.md).
+      # --ignore-scripts also skips our postinstall, so prepare .nuxt for lint and typecheck.
+      - run: npm ci --ignore-scripts
+      - run: npx nuxt prepare
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck

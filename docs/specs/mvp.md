@@ -102,8 +102,9 @@ Validation uses one zod schema per form, shared by `UForm` and `readValidatedBod
 
 ## Testing
 
-- Vitest + `@nuxt/test-utils`, two projects:
+- Vitest + `@nuxt/test-utils`, three projects:
   - `unit`: pure logic (key generator, URL rules, `isLive`, host roles), node environment.
+  - `integration`: DB helpers against a temporary SQLite file with the real migrations, no server.
   - `e2e`: HTTP against a real build with a temporary SQLite DB (`@nuxt/test-utils/e2e`).
 - A test-only login handler is injected with `setup({ nuxtConfig: { serverHandlers: [...] } })`, so it never ships in the production image.
 - Requests with a custom `Host` go through a small `node:http` helper (undici's `fetch` doesn't reliably let you set `Host`).
@@ -118,7 +119,7 @@ Validation uses one zod schema per form, shared by `UForm` and `readValidatedBod
 | `NUXT_ADMIN_GITHUB_IDS` (comma-separated numeric IDs)            | GitHub login |
 | `NUXT_EMAIL_API_KEY`, `NUXT_EMAIL_FROM`, `NUXT_ABUSE_NOTIFY_TO`  | Report Abuse |
 
-`NUXT_DATABASE_PATH` already exists.
+`NUXT_DATABASE_PATH` already exists. `NUXT_MIGRATIONS_DIR` (folder of the drizzle migrations applied at startup) is set by the Dockerfile and needs no per-environment value.
 
 ## Issues
 
