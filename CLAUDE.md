@@ -25,6 +25,18 @@ Run everything inside the devcontainer. `node_modules` is a Docker volume, so ne
 - Workflows: `ci.yml` (every push), `image.yml` (manual build, tag `<branch-slug>-<sha7>`), `deploy.yml` (manual; production only accepts `main-*` tags). Details and the VPS contract are in `docs/deployment.md`.
 - Deploys are manual. Don't add auto-deploy or moving tags like `latest` without asking.
 
+## Working on an issue
+
+Work is tracked as GitHub issues (milestone "MVP" for now). Each issue is one PR. When asked to implement an issue:
+
+- Read the issue (`gh issue view <n>`) and the spec it points to (`docs/specs/mvp.md`) first. If an issue listed under "Depends on" isn't merged into `develop` yet, stop and say so.
+- Branch off an up-to-date `develop`: `feature/<n>-<slug>` (or `fix/`, `chore/`, `docs/`).
+- Plan first when the issue spans several areas (DB, auth, a new dependency). Stay within the issue's scope: its "Out of scope" list is binding. Ask before adding a dependency the issue doesn't name.
+- Owner input marked `TODO` in an issue (names, addresses, provider choices): ask, don't invent.
+- Write the tests the issue lists. Run `lint`, `format:check`, `typecheck`, `build` and `test` before pushing.
+- If the implementation departs from the issue or the spec, record why in `docs/decisions.md`, update the spec if it no longer holds, and leave a comment on the issue.
+- Open a PR into `develop` with `Closes #<n>` in the body. Never merge it.
+
 ## Hosts
 
 One app serves all three hosts. Nitro middleware routes by `Host` header. Never hardcode hosts: read them from `runtimeConfig.public` (`appUrl`, `shortUrl`, `contentUrl`; env `NUXT_PUBLIC_APP_URL`, `NUXT_PUBLIC_SHORT_URL`, `NUXT_PUBLIC_CONTENT_URL`).
@@ -38,8 +50,9 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 ## Domain rules
 
 - One `items` table and one key namespace for `link`, `paste` and `file`. `<short-host>/:key` redirects to the target URL (link) or to the item's page on the app host (paste, file).
-- Keys: random base62, 7–8 chars. Never sequential. Don't reuse keys of expired items.
-- Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check expiry on every read; a scheduled Nitro task purges expired rows and files.
+- Keys: random base62, 7–8 chars. Never sequential. Never reuse a key: rows are tombstoned, never deleted.
+- Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check liveness on every read through one `isLive()` helper. A scheduled Nitro task purges expired items: it wipes the payload (URL, text, creator, file) and sets `purged_at`, but keeps the row so the key stays taken. Short host: unknown key → 404, expired/disabled/deleted/purged → 410.
+- App pages: `/` public landing (logged in → `/dashboard`), `/dashboard` create form + own items, `/view/:key` paste view (public, noindex). MVP scope and data model: `docs/specs/mvp.md`.
 - Short-link redirects use 302/307, never 301 (browsers cache 301 forever).
 - Creating anything requires GitHub login. File uploads are admin-only.
 - Admin = numeric GitHub user ID listed in `NUXT_ADMIN_GITHUB_IDS`. Check it only through a single `isAdmin()` helper. Never compare usernames.
@@ -47,8 +60,8 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 
 ## Security
 
-- User content is served only from the user-content host, never from the app host. Send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
-- Session cookie is host-only on the app host (no `Domain` attribute).
+- User content is served only from the user-content host, never from the app host. On the app host, paste text renders as escaped text only (`{{ }}` in a `<pre>`): never `v-html`, markdown or HTML rendering. On the user-content host, send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
+- Session cookie is host-only on the app host (no `Domain` attribute). `/api/*` exists only on the app host.
 - Uploaded files are stored on disk named by key (`uploads/<key>`). The original filename lives only in the DB.
 - Staging hosts are behind Cloudflare Zero Trust. The app adds no extra gate for staging.
 - `/robots.txt` is a server route (`server/routes/robots.txt.ts`): allow on the app host, `Disallow: /` on short-link, user-content and unknown hosts. Don't add `public/robots.txt`, it would shadow the route.

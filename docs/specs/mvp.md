@@ -1,0 +1,141 @@
+# MVP
+
+Planned 2026-12-02. Tracked in the GitHub milestone **MVP**. Decisions are also logged in [decisions.md](../decisions.md).
+
+## Scope
+
+In:
+
+- Shorten a URL or create a text paste. Both always expire 7 days after creation. Keys are automatic.
+- Short links: `<short-host>/:key` redirects to the target URL (link) or to `<app-host>/view/:key` (paste).
+- GitHub login, required to create anything.
+- Landing page, dashboard (create form + your own items), paste view page.
+- Terms of Use, Privacy Policy, Report Abuse.
+
+Out (later, only when asked): raw content and file uploads on the user-content host, custom keys, persistent links, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests.
+
+## Pages (app host)
+
+| Path         | Access          | What                                                                                                |
+| ------------ | --------------- | --------------------------------------------------------------------------------------------------- |
+| `/`          | public          | Landing page and "Sign in with GitHub". Logged-in users are redirected to `/dashboard`.             |
+| `/dashboard` | logged in       | Create form (Link \| Paste tabs). Below it, your live items: copy, open, delete.                    |
+| `/view/:key` | public, noindex | Paste text as escaped text in a `<pre>`, expiry, copy button, "Report" link. 404 unknown, 410 gone. |
+| `/terms`     | public          | Terms of Use.                                                                                       |
+| `/privacy`   | public          | Privacy Policy.                                                                                     |
+| `/report`    | public          | Report Abuse form, prefilled from `?key=`.                                                          |
+
+Paste text is never rendered as HTML or markdown (no `v-html`). The app host shows the text; serving content as a document is the user-content host's job, later.
+
+## Host roles
+
+`getHostRole(event)` compares the `Host` header with `runtimeConfig.public` and returns `app`, `short`, `content` or `unknown`. A Nitro middleware enforces:
+
+- `app`: pages and `/api/*`. The API exists only here.
+- `short`: `/` → 302 to the app host. `/:key` (base62, 7–8 chars) → redirect. Anything else 404.
+- `content`, `unknown`: 404 for everything.
+
+`/robots.txt` returns 200 on every host, including `127.0.0.1:3000`, which the infra healthcheck uses.
+
+## Redirects
+
+- Link → `302` to the target. Paste → `302` to `<app-host>/view/:key`. Both with `Cache-Control: no-store`, so disabling a link takes effect at once.
+- Unknown key → `404`. Expired, disabled, deleted or purged → `410`. A small HTML body links back to the app.
+
+## Data model
+
+Drizzle + better-sqlite3, WAL. Timestamps are `integer({ mode: 'timestamp_ms' })`.
+
+`items` (issue: database foundation)
+
+| Column        | Notes                                                    |
+| ------------- | -------------------------------------------------------- |
+| `id`          | integer PK                                               |
+| `key`         | unique, base62, 7–8 chars                                |
+| `kind`        | `link` \| `paste` \| `file`                              |
+| `target_url`  | links only; wiped on purge                               |
+| `content`     | pastes only; wiped on purge                              |
+| `created_by`  | → `users.github_id`; wiped on purge                      |
+| `created_at`  |                                                          |
+| `expires_at`  | nullable (persistent links later); MVP always now + 7 d  |
+| `disabled_at` | set by hand (SQL) after an abuse report                  |
+| `deleted_at`  | set when the owner deletes the item                      |
+| `purged_at`   | set when the payload is wiped; the row (tombstone) stays |
+
+Indexes on `expires_at` and `created_by`.
+
+`users` (issue: GitHub login): `github_id` PK, `login`, `avatar_url`, `created_at`, `last_login_at`, `banned_at`.
+
+`reports` (issue: Report Abuse): `id`, `item_key` (free text, not a FK), `reason`, `details`, `reporter_email` (optional), `created_at`, `notified_at`. No IP addresses are stored.
+
+### Item lifecycle
+
+- **Live** = not disabled, deleted or purged, and `expires_at > now`. One `isLive()` helper, used on every read.
+- **Tombstones:** purging wipes `target_url`, `content` and `created_by` and sets `purged_at`. The row and its key stay, so a key is never handed out twice and the short host can answer 410 instead of 404.
+- Owner delete: sets `deleted_at` and tombstones immediately.
+- Scheduled task `items:purge` (hourly): tombstones items that have expired.
+
+### Keys
+
+`crypto.getRandomValues`, base62 with rejection sampling (no modulo bias), 7 chars. On a unique-constraint conflict, retry; after a few conflicts, use 8 chars.
+
+## Auth
+
+- nuxt-auth-utils, GitHub OAuth with **no scopes** (public profile only, no email stored). One OAuth app per environment, since the callback URLs differ.
+- Session: `{ user: { githubId, login, avatarUrl } }`, sealed cookie, host-only on the app host.
+- The users row is upserted on login. Banned users (`banned_at` set) can't log in, and `requireUser()` checks the ban on every create or delete, because sealed sessions can't be revoked.
+- Admin: `isAdmin()` reads `NUXT_ADMIN_GITHUB_IDS`. In the MVP, admins are only exempt from the quota.
+
+## Limits
+
+- URL: at most 2048 chars, `http`/`https` only, no `user:pass@`, not pointing at our own app, short or content hosts.
+- Paste: at most 100 KB.
+- Quota: 100 creates per user per 24 h, counted in the DB. Admins are exempt.
+- Report form: honeypot field and an in-memory per-IP rate limit (`getRequestIP(event, { xForwardedFor: true })`; nginx must set `X-Forwarded-For`).
+
+Validation uses one zod schema per form, shared by `UForm` and `readValidatedBody`.
+
+## Abuse handling
+
+1. Anyone can report through `/report`. The report is stored in `reports`, and an email goes to `NUXT_ABUSE_NOTIFY_TO` through an HTTP email API (Nitro `$fetch`, no SDK). Without `NUXT_EMAIL_API_KEY`, the email is only logged (dev, tests).
+2. The operator acts with SQL on the VPS: set `items.disabled_at`, set `users.banned_at`. The runbook holds the snippets.
+
+## Testing
+
+- Vitest + `@nuxt/test-utils`, two projects:
+  - `unit`: pure logic (key generator, URL rules, `isLive`, host roles), node environment.
+  - `e2e`: HTTP against a real build with a temporary SQLite DB (`@nuxt/test-utils/e2e`).
+- A test-only login handler is injected with `setup({ nuxtConfig: { serverHandlers: [...] } })`, so it never ships in the production image.
+- Requests with a custom `Host` go through a small `node:http` helper (undici's `fetch` doesn't reliably let you set `Host`).
+- `npm run test` runs in CI next to lint, format, typecheck and build.
+
+## New environment variables
+
+| Variable                                                         | Issue        |
+| ---------------------------------------------------------------- | ------------ |
+| `NUXT_SESSION_PASSWORD` (32+ chars)                              | GitHub login |
+| `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` | GitHub login |
+| `NUXT_ADMIN_GITHUB_IDS` (comma-separated numeric IDs)            | GitHub login |
+| `NUXT_EMAIL_API_KEY`, `NUXT_EMAIL_FROM`, `NUXT_ABUSE_NOTIFY_TO`  | Report Abuse |
+
+`NUXT_DATABASE_PATH` already exists.
+
+## Issues
+
+Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#20. #23 comes last.
+
+| Issue | Title                                                    | Depends on |
+| ----- | -------------------------------------------------------- | ---------- |
+| #11   | Vitest + @nuxt/test-utils (unit + e2e), tests in CI      | –          |
+| #12   | Host routing middleware and app shell                    | #11        |
+| #13   | Database foundation: Drizzle, items table, key generator | #11        |
+| #14   | GitHub login, users table, `isAdmin()`, ban check        | #12, #13   |
+| #15   | Create short links (API + dashboard form)                | #14        |
+| #16   | Short-host redirects (302, 404, 410)                     | #13, #15   |
+| #17   | Create pastes (API + dashboard form)                     | #15        |
+| #18   | Paste view page `/view/:key`                             | #17        |
+| #19   | Dashboard: list and delete my items                      | #15, #17   |
+| #20   | Scheduled purge of expired items (tombstones)            | #13        |
+| #21   | Terms of Use and Privacy Policy (needs operator info)    | #12        |
+| #22   | Report Abuse: form, reports table, email, ops runbook    | #13, #21   |
+| #23   | Release MVP to production (checklist)                    | all        |
