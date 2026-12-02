@@ -89,7 +89,7 @@ Indexes on `expires_at` and `created_by`.
 ## Limits
 
 - URL: at most 2048 chars, `http`/`https` only, no `user:pass@`, not pointing at our own app, short or content hosts.
-- Paste: at most 100 KB.
+- Paste: at most 100 KB (102 400 bytes of UTF-8, not characters), not blank. Request bodies over 1 MiB are refused before parsing (413), and bodies without `Content-Length` with 411.
 - Quota: 100 creates per user per 24 h, counted in the DB. Admins are exempt.
 - Report form: honeypot field and an in-memory per-IP rate limit (`getRequestIP(event, { xForwardedFor: true })`; nginx must set `X-Forwarded-For`).
 

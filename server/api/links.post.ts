@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
 
   return {
     key: item.key,
-    shortUrl: `${config.shortUrl.replace(/\/+$/, '')}/${item.key}`,
+    shortUrl: shortUrlFor(config, item.key),
     expiresAt: item.expiresAt!.toISOString(),
   };
 });

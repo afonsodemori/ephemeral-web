@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { byteLength, PASTE_MAX_BYTES, pasteSchema } from '../../shared/schemas/paste';
+
+const ok = (content: unknown) => pasteSchema.safeParse({ content }).success;
+
+describe('paste schema', () => {
+  it('counts UTF-8 bytes, not characters', () => {
+    expect(byteLength('a')).toBe(1);
+    expect(byteLength('é')).toBe(2);
+    expect(byteLength('€')).toBe(3);
+    expect(byteLength('😀')).toBe(4);
+  });
+
+  it.each([
+    ['one character', 'x'],
+    ['exactly 100 KB of ASCII', 'a'.repeat(PASTE_MAX_BYTES)],
+    // 34 133 × 3 bytes + 1 = 102 400 bytes
+    ['exactly 100 KB of multi-byte text', '€'.repeat(34_133) + 'a'],
+  ])('accepts %s', (_, content) => {
+    expect(ok(content)).toBe(true);
+  });
+
+  it('keeps surrounding whitespace', () => {
+    expect(pasteSchema.parse({ content: '  x\n' })).toEqual({ content: '  x\n' });
+  });
+
+  it.each([
+    ['empty', ''],
+    ['whitespace only', ' \n\t '],
+    ['one byte over 100 KB', 'a'.repeat(PASTE_MAX_BYTES + 1)],
+    // 51 201 characters, but 102 402 bytes
+    ['under 100 K characters but over 100 KB', 'é'.repeat(51_201)],
+    ['a non-string', 42],
+    ['missing', undefined],
+  ])('rejects %s', (_, content) => {
+    expect(ok(content)).toBe(false);
+  });
+});
