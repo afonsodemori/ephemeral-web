@@ -3,7 +3,9 @@
 FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+# No dependency install scripts, as in the devcontainer and CI (docs/decisions.md).
+# `nuxt build` runs `nuxt prepare` itself, so skipping our postinstall is fine.
+RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build
 
