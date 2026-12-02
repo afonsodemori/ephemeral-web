@@ -38,8 +38,9 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 ## Domain rules
 
 - One `items` table and one key namespace for `link`, `paste` and `file`. `<short-host>/:key` redirects to the target URL (link) or to the item's page on the app host (paste, file).
-- Keys: random base62, 7–8 chars. Never sequential. Don't reuse keys of expired items.
-- Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check expiry on every read; a scheduled Nitro task purges expired rows and files.
+- Keys: random base62, 7–8 chars. Never sequential. Never reuse a key: rows are tombstoned, never deleted.
+- Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check liveness on every read through one `isLive()` helper. A scheduled Nitro task purges expired items: it wipes the payload (URL, text, creator, file) and sets `purged_at`, but keeps the row so the key stays taken. Short host: unknown key → 404, expired/disabled/deleted/purged → 410.
+- App pages: `/` public landing (logged in → `/dashboard`), `/dashboard` create form + own items, `/view/:key` paste view (public, noindex). MVP scope and data model: `docs/specs/mvp.md`.
 - Short-link redirects use 302/307, never 301 (browsers cache 301 forever).
 - Creating anything requires GitHub login. File uploads are admin-only.
 - Admin = numeric GitHub user ID listed in `NUXT_ADMIN_GITHUB_IDS`. Check it only through a single `isAdmin()` helper. Never compare usernames.
@@ -47,8 +48,8 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 
 ## Security
 
-- User content is served only from the user-content host, never from the app host. Send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
-- Session cookie is host-only on the app host (no `Domain` attribute).
+- User content is served only from the user-content host, never from the app host. On the app host, paste text renders as escaped text only (`{{ }}` in a `<pre>`): never `v-html`, markdown or HTML rendering. On the user-content host, send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
+- Session cookie is host-only on the app host (no `Domain` attribute). `/api/*` exists only on the app host.
 - Uploaded files are stored on disk named by key (`uploads/<key>`). The original filename lives only in the DB.
 - Staging hosts are behind Cloudflare Zero Trust. The app adds no extra gate for staging.
 - `/robots.txt` is a server route (`server/routes/robots.txt.ts`): allow on the app host, `Disallow: /` on short-link, user-content and unknown hosts. Don't add `public/robots.txt`, it would shadow the route.

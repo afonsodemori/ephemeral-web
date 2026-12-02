@@ -2,6 +2,18 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-02
+
+- **MVP scope** (spec: [specs/mvp.md](specs/mvp.md)): links and text pastes, always expiring after 7 days, GitHub login to create, Terms, Privacy, Report Abuse. Raw content, file uploads, custom keys, persistent links and an admin UI wait until after the MVP. Small issues in the GitHub milestone "MVP", so each lands as its own PR.
+- **`/` is a public landing page, `/dashboard` is home when logged in.** Every user is logged in, so the create form and the user's own items share one page. Users can delete their own items, which the Privacy Policy can then promise.
+- **Paste text is rendered as escaped text only** (`<pre>{{ }}</pre>`, never `v-html` or markdown). The app host shows text and never serves user content as a document. Rendered or raw content belongs on the user-content host, later.
+- **Expired items become tombstones instead of being deleted.** Purging wipes the URL, the paste text and the creator, but keeps the row and its key. This removes the conflict between "never reuse keys" and "purge expired rows", and lets the short host answer 410 (gone) instead of 404 (never existed).
+- **Abuse reports are stored and emailed; acting on them is manual SQL for now.** No admin UI in the MVP. The email goes through an HTTP email API with Nitro's `$fetch`, so no SDK or SMTP dependency. Banning needs a `users` table, because sealed-cookie sessions can't be revoked, so the ban is checked on login and on every write.
+- **GitHub OAuth with no scopes.** Only the public profile is needed; not storing emails keeps the Privacy Policy short.
+- **Testing: Vitest + @nuxt/test-utils, unit and e2e (HTTP against a real build), in CI.** No Playwright until the UI settles. The test login route is injected only in the test build, so it can't ship.
+- **No Swagger/OpenAPI.** The API has one client (the app's own forms) and cookie auth, so tests are worth more. Revisit if a token-based public API comes.
+- **zod for validation.** One schema per form, shared by Nuxt UI's `UForm` and the server's `readValidatedBody`.
+
 ## 2026-12-01
 
 - **Preview environment renamed to staging.** It runs on infra's `oci-staging` server, which already calls this environment "staging" for other apps. Hosts: `ephemeral.staging.afonso.dev`, `staging.fns.fyi`, `ephemeralusercontent.staging.demori.xyz`. The GitHub Environment and the Deploy workflow option are `staging` too.
