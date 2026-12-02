@@ -10,6 +10,8 @@ Nothing deploys automatically. Checks run on every push. Building an image and d
 - Release: PR `develop` → `main`.
 - Hotfix: branch off `main`, PR into `main`, then merge `main` back into `develop`.
 
+`main` and `develop` are protected by a ruleset (see [GitHub setup](#github-setup)): changes go through a PR, `check` must pass, no force-push, no deletion.
+
 ### Merging PRs
 
 | PR                                             | Merge type                           |
@@ -19,8 +21,6 @@ Nothing deploys automatically. Checks run on every push. Building an image and d
 | Release `develop` → `main`, `main` → `develop` | Merge commit (`gh pr merge --merge`) |
 
 Squash gives one commit per issue on `develop`, which is easy to read and revert. Between the two long-lived branches, always use a merge commit: a squash creates a commit on the target that the other branch doesn't have, so the branches diverge and the next release PR shows already-released changes again and can conflict.
-
-`main` and `develop` are protected by a ruleset (see [GitHub setup](#github-setup)): changes go through a PR, `check` must pass, no force-push, no deletion.
 
 ## Workflows
 
