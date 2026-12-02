@@ -6,7 +6,7 @@ URL shortener plus expiring text pastes and file sharing. Small solo project: ke
 
 - Nuxt 4 (`app/` for the frontend, `server/` for Nitro), Nuxt UI v4 + Tailwind v4, TypeScript
 - SQLite via Drizzle ORM (drizzle-kit migrations) + better-sqlite3 _(not installed yet)_
-- GitHub OAuth via nuxt-auth-utils _(not installed yet)_
+- GitHub OAuth via nuxt-auth-utils (session sealed with `NUXT_APP_SECRET`)
 - Deployed as a Node server (`.output/server/index.mjs`) in Docker (`linux/arm64` image on GHCR). Staging and production each run on their own Oracle Cloud VPS (ARM), behind that VPS's existing nginx. nginx must pass the original host (`proxy_set_header Host $host;`), otherwise host routing breaks.
 
 ## Commands

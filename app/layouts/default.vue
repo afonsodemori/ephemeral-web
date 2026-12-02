@@ -1,4 +1,11 @@
 <script setup lang="ts">
+  const { loggedIn, user, clear } = useUserSession();
+
+  async function signOut() {
+    await clear();
+    await navigateTo('/');
+  }
+
   const footerLinks = [
     { label: 'Terms', to: '/terms' },
     { label: 'Privacy', to: '/privacy' },
@@ -10,8 +17,11 @@
   <div>
     <UHeader title="ephemeral" to="/">
       <template #right>
-        <!-- Placeholder until GitHub login lands. -->
-        <UButton icon="i-lucide-github" label="Sign in with GitHub" color="neutral" disabled />
+        <div v-if="loggedIn && user" class="flex items-center gap-3">
+          <UUser :name="user.login" :avatar="{ src: user.avatarUrl ?? undefined, alt: user.login }" size="sm" />
+          <UButton icon="i-lucide-log-out" label="Sign out" color="neutral" variant="ghost" @click="signOut" />
+        </div>
+        <UButton v-else to="/auth/github" external icon="i-lucide-github" label="Sign in with GitHub" color="neutral" />
       </template>
     </UHeader>
 

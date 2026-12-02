@@ -48,6 +48,18 @@ No `latest` or other moving tags: a tag always means one commit, so a deploy is 
 
 One-time, by hand.
 
+### GitHub OAuth apps
+
+One OAuth app per environment, because each has its own callback URL. The app requests no scopes.
+
+| Environment | Homepage URL                           | Authorization callback URL                         |
+| ----------- | -------------------------------------- | -------------------------------------------------- |
+| Dev         | `http://ephemeral.localhost:3000`      | `http://ephemeral.localhost:3000/auth/github`      |
+| Staging     | `https://ephemeral.staging.afonso.dev` | `https://ephemeral.staging.afonso.dev/auth/github` |
+| Production  | `https://ephemeral.afonso.dev`         | `https://ephemeral.afonso.dev/auth/github`         |
+
+The app sends `<NUXT_PUBLIC_APP_URL>/auth/github` as the callback, so it must match the URL registered on the OAuth app. Put each app's client ID and secret in that environment's `NUXT_OAUTH_GITHUB_CLIENT_ID` and `NUXT_OAUTH_GITHUB_CLIENT_SECRET`. For dev they go in `.env`.
+
 ### Environments
 
 Settings → Environments:
@@ -126,6 +138,6 @@ command="/fns/infra/bin/deploy-ephemeral-web.sh",restrict ssh-ed25519 AAAA... gi
 3. Recreates only this service and waits for its healthcheck. If it doesn't pass within 120s, it puts the previous tag back.
 4. Exits non-zero on any failure, so the workflow run fails. It prints no container logs, because workflow logs are public. Check them on the server.
 
-**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment. nginx must pass `proxy_set_header Host $host;`.
+**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment. Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` and `NUXT_ADMIN_GITHUB_IDS` (numeric GitHub user IDs, comma-separated). nginx must pass `proxy_set_header Host $host;`.
 
 **Healthcheck.** infra checks `GET http://127.0.0.1:3000/robots.txt` with node's `fetch` (the image has no curl or wget). Keep that route cheap and returning 200 on any host. If you add a dedicated health route, update the healthcheck in infra.

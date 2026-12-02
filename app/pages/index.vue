@@ -1,4 +1,6 @@
 <script setup lang="ts">
+  definePageMeta({ middleware: 'guest' });
+
   useSeoMeta({
     title: 'ephemeral: short links and pastes that expire',
     description:
