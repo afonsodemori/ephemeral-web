@@ -4,6 +4,10 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-02
 
+- **Host matching is a pure `resolveHostRole(host, urls)`** in `server/utils/host-role.ts`, wrapped by `getHostRole(event)` (#12). Nitro's auto-imports (`useRuntimeConfig`) don't exist outside a Nitro build, so the pure part is what unit tests cover. Matching is exact on `host:port`, case-insensitive, and reads only `Host`, never `X-Forwarded-Host`.
+- **Non-app hosts answer 404 as plain text from the host middleware**, not through `createError` (#12). Nuxt's error page would render the app shell (its HTML and JS) on the short-link and user-content hosts.
+- **`X-Frame-Options: DENY` on the app host, dev included** (#12). Nuxt DevTools isn't installed, so no same-origin iframe needs an exception.
+- **`@tiptap/*` removed from `package.json`** (#12). They're dependencies of `@nuxt/ui`, so listing them again only added Dependabot noise.
 - **Squash into `develop`, merge commits between `develop` and `main`.** One commit per issue keeps `develop` readable and easy to revert. Squashing between the long-lived branches would make them diverge and break the next release PR, so releases and back-merges keep a merge commit.
 - **`@types/node` as a devDependency** (#11). The `Host`-header test helper uses `node:http`, and test files must be typechecked, so the node tsconfig (tests, `vitest.config.ts`) gets `types: ['node']`. Pinned to `^24` to match the Node version in CI and Docker.
 - **Test files are typechecked through `typescript.nodeTsConfig.include`** in `nuxt.config.ts`, so `nuxt typecheck` covers `test/**` and `vitest.config.ts` without a separate tsconfig.
