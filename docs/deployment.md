@@ -7,10 +7,20 @@ Nothing deploys automatically. Checks run on every push. Building an image and d
 - `main`: what runs (or can run) in production. Only images built from `main` can go to production.
 - `develop`: integration branch.
 - Feature branches (`feature/<name>`, `fix/<name>`, ...): branch off `develop`, PR back into `develop`.
-- Release: PR `develop` → `main` (merge commit, so the two don't diverge).
+- Release: PR `develop` → `main`.
 - Hotfix: branch off `main`, PR into `main`, then merge `main` back into `develop`.
 
 `main` and `develop` are protected by a ruleset (see [GitHub setup](#github-setup)): changes go through a PR, `check` must pass, no force-push, no deletion.
+
+### Merging PRs
+
+| PR                                             | Merge type                           |
+| ---------------------------------------------- | ------------------------------------ |
+| Feature, fix, chore, docs → `develop`          | Squash (`gh pr merge --squash`)      |
+| Hotfix → `main`                                | Squash                               |
+| Release `develop` → `main`, `main` → `develop` | Merge commit (`gh pr merge --merge`) |
+
+Squash gives one commit per issue on `develop`, which is easy to read and revert. Between the two long-lived branches, always use a merge commit: a squash creates a commit on the target that the other branch doesn't have, so the branches diverge and the next release PR shows already-released changes again and can conflict.
 
 ## Workflows
 
