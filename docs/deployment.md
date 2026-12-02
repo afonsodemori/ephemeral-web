@@ -16,7 +16,7 @@ Nothing deploys automatically. Checks run on every push. Building an image and d
 
 | Workflow                                                      | Trigger                   | What it does                                                                                |
 | ------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------- |
-| **CI** ([ci.yml](../.github/workflows/ci.yml))                | every push                | `npm ci`, `lint`, `format:check`, `typecheck`, `build`. Job name `check`.                   |
+| **CI** ([ci.yml](../.github/workflows/ci.yml))                | every push                | `npm ci`, `lint`, `format:check`, `typecheck`, `test`, `build`. Job name `check`.           |
 | **Build image** ([image.yml](../.github/workflows/image.yml)) | manual, on any branch     | Runs CI, then builds a `linux/arm64` image on a native ARM runner and pushes it to GHCR.    |
 | **Deploy** ([deploy.yml](../.github/workflows/deploy.yml))    | manual: environment + tag | Validates the tag, checks the image exists, SSHes into that environment's VPS to deploy it. |
 

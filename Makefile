@@ -1,4 +1,4 @@
-.PHONY: install dev build generate preview lint format format-check typecheck
+.PHONY: install dev build generate preview lint format format-check typecheck test test-unit test-e2e
 
 install:
 	npm install
@@ -26,3 +26,12 @@ format-check:
 
 typecheck:
 	npm run typecheck
+
+test:
+	npm run test
+
+test-unit:
+	npm run test:unit
+
+test-e2e:
+	npm run test:e2e

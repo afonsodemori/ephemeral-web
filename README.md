@@ -20,8 +20,12 @@ npm run dev   # http://ephemeral.localhost:3000
 | `npm run lint`                            | ESLint                     |
 | `npm run format` / `npm run format:check` | Prettier write / check     |
 | `npm run typecheck`                       | `nuxt typecheck` (vue-tsc) |
+| `npm run test`                            | Vitest: unit + e2e         |
+| `npm run test:unit` / `npm run test:e2e`  | One Vitest project         |
 
 The `Makefile` wraps the same scripts (`make dev`, `make lint`, ...).
+
+Tests live in `test/`: `test/unit` (pure logic) and `test/e2e` (HTTP against a real build via `@nuxt/test-utils/e2e`). `test/helpers/request.ts` sends requests with a custom `Host` header.
 
 ## Docs
 
