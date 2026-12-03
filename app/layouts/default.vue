@@ -46,7 +46,6 @@
               Afonso de Mori
             </NuxtLink>
           </p>
-          —
           <nav class="flex gap-4">
             <NuxtLink v-for="link in footerLinks" :key="link.to" :to="link.to" class="hover:text-default">
               {{ link.label }}
