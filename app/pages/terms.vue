@@ -44,9 +44,10 @@
 
     <h2>4. Content expires</h2>
     <p>
-      Every link and paste expires after at most {{ legal.maxExpiryDays }} days. After that its short URL stops working
-      and its content is deleted. Content may also be removed or disabled earlier: by you, from your dashboard, or by
-      the operator, for example after an abuse report. Do not use Ephemeral to store anything you need to keep.
+      Every link and paste has an expiry date, shown when you create it; today that is at most
+      {{ legal.maxExpiryDays }} days. After that its short URL stops working and its content is deleted. Content may
+      also be removed or disabled earlier: by you, from your dashboard, or by the operator, for example after an abuse
+      report. Do not use Ephemeral to store anything you need to keep.
     </p>
 
     <h2>5. Disabling content and accounts</h2>

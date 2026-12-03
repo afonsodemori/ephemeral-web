@@ -63,9 +63,10 @@
     <ul>
       <li>
         <strong>Links and pastes:</strong>
-        at most {{ legal.maxExpiryDays }} days. Within an hour of expiry, the URL or text and the account that created
-        it are wiped. Only the short key and its timestamps stay, so that the key is never given to someone else. If you
-        delete an item yourself, it is wiped right away.
+        kept until they expire or you delete them. The expiry is shown when you create an item and in your dashboard;
+        today it is at most {{ legal.maxExpiryDays }} days. Within an hour of expiry, the URL or text and the account
+        that created it are wiped. Only the short key and its timestamps stay, so that the key is never given to someone
+        else. If you delete an item yourself, it is wiped right away.
       </li>
       <li>
         <strong>Your account:</strong>
