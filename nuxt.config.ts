@@ -4,11 +4,12 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   app: {
     head: {
-      // The static icons (docs/specs/branding.md), written by `npm run icons`. Set here, never per page.
+      // The static icons and the manifest (docs/specs/branding.md), written by `npm run icons`. Set here, never per page.
       link: [
         { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
         { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
         { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+        { rel: 'manifest', href: '/site.webmanifest' },
       ],
     },
   },

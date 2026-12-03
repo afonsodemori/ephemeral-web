@@ -4,6 +4,9 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-03
 
+- **PWA manifest: "Ephemeral", `standalone`, starting at `/`** (owner, #45). `/` already sends signed-in users to the dashboard. The generator writes the manifest, since it holds the tile's hex color.
+- **The OG image is the mark only, with no text** (owner, #45). The rasterizer has no font rendering, and drawing the wordmark from path data would add a second geometry source to maintain. `og:title` and `og:description` carry the words.
+- **Every app page gets OG meta, paste pages a generic one** (owner, #45). The image and `twitter:card` are global (`app.vue`); title and description are per page. Paste pages are noindex, but links to them get shared: they show "Paste · Ephemeral" and a fixed description, never the paste's text or key.
 - **The wordmark is "Ephemeral", capitalized** (owner, during #40). It matches the page titles; the spec first said lowercase.
 - **The default layout is a full-height flex column, with `UMain` as `flex-1`.** Nuxt UI gives `UMain` a min-height of the viewport minus the header, which pushed the footer below the fold on short pages.
 - **Primary color: stock Tailwind `amber`, shade 700 in light mode and 400 in dark mode.** Nuxt UI's solid components put `text-inverted` on `bg-primary`: white text in light mode, neutral-900 in dark mode. White on amber-500 is 2.15:1 and on amber-600 3.19:1, both below WCAG AA's 4.5:1. White on amber-700 is 5.05:1 (so is amber-700 text on white), and neutral-900 on amber-400 is 10.4:1 (amber-400 on a neutral-900 background too). Nuxt UI sets `--ui-primary` inside `@layer theme`, so two unlayered rules in `main.css` override the shade (`:root` then `.dark`, same specificity). They name a shade, not a color, so the color itself is set only in `app.config.ts` and can change at runtime later.

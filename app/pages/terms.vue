@@ -1,8 +1,7 @@
 <script setup lang="ts">
-  useSeoMeta({
-    title: 'Terms of Use · Ephemeral',
-    description: 'The terms for using Ephemeral, a service for short links and text pastes that expire.',
-  });
+  const title = 'Terms of Use · Ephemeral';
+  const description = 'The terms for using Ephemeral, a service for short links and text pastes that expire.';
+  useSeoMeta({ title, description, ogTitle: title, ogDescription: description });
 </script>
 
 <template>

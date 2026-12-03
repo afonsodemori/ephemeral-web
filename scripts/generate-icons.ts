@@ -1,5 +1,5 @@
 /**
- * Writes the static icons into public/: favicon.svg, favicon.ico and apple-touch-icon.png.
+ * Writes the static icons into public/: favicons, PWA icons, site.webmanifest and og-image.png.
  * Run with `npm run icons` after changing shared/logo-mark.ts or scripts/icons.ts, and commit the output.
  */
 import { writeFileSync } from 'node:fs';

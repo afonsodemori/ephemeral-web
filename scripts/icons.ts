@@ -1,7 +1,8 @@
 /**
  * The static icons (docs/specs/branding.md, "Static icons"): the dark version of the mark,
- * amber-400 on a neutral-900 tile. Pure functions on Node built-ins only, so plain Node runs them
- * (scripts/generate-icons.ts) and the unit tests check the committed files against them.
+ * amber-400 on a neutral-900 tile, plus the web app manifest and the social preview image
+ * ("Manifest and social preview"). Pure functions on Node built-ins only, so plain Node runs
+ * them (scripts/generate-icons.ts) and the unit tests check the committed files against them.
  *
  * These icons are the fixed brand: they don't follow the color mode or the theme. That's why this
  * file, and the files it writes, are the only places in the repo with hex colors.
@@ -81,36 +82,57 @@ function rgb(hex: string): [number, number, number] {
 const SAMPLES = 8;
 
 /**
- * Renders the icon at `size` × `size` px as RGBA. Each sample point blends the mark over the tile;
- * a pixel takes the average color of its samples on the tile, and the share of them as its alpha.
- * With `rounded: false` the tile fills the square, so every pixel is opaque.
+ * Renders a `width` × `height` px image as RGBA: the tile fills the canvas, and the mark fills a
+ * `markSize`-px square at its center. Each sample point blends the mark over the tile; a pixel takes
+ * the average color of its samples on the tile, and the share of them as its alpha. With
+ * `rounded: false` the tile fills the canvas, so every pixel is opaque. Rounded corners scale
+ * `TILE_RX` to the canvas width, so use them on square canvases only.
  */
-export function renderIcon(size: number, { rounded }: { rounded: boolean }): Uint8Array {
+export function render(
+  width: number,
+  height: number,
+  { rounded, markSize }: { rounded: boolean; markSize: number },
+): Uint8Array {
   const tile = rgb(NEUTRAL_900);
   const mark = rgb(AMBER_400);
-  const out = new Uint8Array(size * size * 4);
-  const scale = SIDE / size;
+  const out = new Uint8Array(width * height * 4);
+  const tileScale = SIDE / width;
+  const markScale = SIDE / markSize;
+  const offsetX = (width - markSize) / 2;
+  const offsetY = (height - markSize) / 2;
 
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
+  for (let py = 0; py < height; py++) {
+    for (let px = 0; px < width; px++) {
+      const i = (py * width + px) * 4;
+      // Away from the mark and the corners, a pixel is plain tile: skip the samples.
+      const nearMark = px + 1 > offsetX && px < offsetX + markSize && py + 1 > offsetY && py < offsetY + markSize;
+      if (!nearMark && !rounded) {
+        out.set([...tile, 255], i);
+        continue;
+      }
+
       let covered = 0;
       const sum = [0, 0, 0];
       for (let sy = 0; sy < SAMPLES; sy++) {
         for (let sx = 0; sx < SAMPLES; sx++) {
-          const x = (px + (sx + 0.5) / SAMPLES) * scale;
-          const y = (py + (sy + 0.5) / SAMPLES) * scale;
-          if (!onTile(x, y, rounded)) continue;
-          const a = markAlpha(x, y);
+          const fx = px + (sx + 0.5) / SAMPLES;
+          const fy = py + (sy + 0.5) / SAMPLES;
+          if (!onTile(fx * tileScale, fy * tileScale, rounded)) continue;
+          const a = nearMark ? markAlpha((fx - offsetX) * markScale, (fy - offsetY) * markScale) : 0;
           covered++;
           for (let c = 0; c < 3; c++) sum[c]! += tile[c]! * (1 - a) + mark[c]! * a;
         }
       }
-      const i = (py * size + px) * 4;
       for (let c = 0; c < 3; c++) out[i + c] = covered ? Math.round(sum[c]! / covered) : 0;
       out[i + 3] = Math.round((covered / (SAMPLES * SAMPLES)) * 255);
     }
   }
   return out;
+}
+
+/** Renders a square icon at `size` × `size` px, the mark filling it (see `render`). */
+export function renderIcon(size: number, { rounded }: { rounded: boolean }): Uint8Array {
+  return render(size, size, { rounded, markSize: size });
 }
 
 // --- PNG and ICO ------------------------------------------------------------------------------
@@ -130,22 +152,22 @@ function chunk(type: string, data: Buffer): Buffer {
  * Encodes RGBA pixels as an 8-bit PNG. With `alpha: false` the alpha channel is dropped
  * (color type 2, RGB): for opaque images such as the apple-touch icon.
  */
-export function encodePng(size: number, rgba: Uint8Array, { alpha }: { alpha: boolean }): Buffer {
+export function encodePng(width: number, height: number, rgba: Uint8Array, { alpha }: { alpha: boolean }): Buffer {
   const channels = alpha ? 4 : 3;
-  const raw = Buffer.alloc(size * (size * channels + 1));
-  for (let y = 0; y < size; y++) {
-    const row = y * (size * channels + 1);
+  const raw = Buffer.alloc(height * (width * channels + 1));
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * channels + 1);
     raw[row] = 0; // filter: none
-    for (let x = 0; x < size; x++) {
+    for (let x = 0; x < width; x++) {
       for (let c = 0; c < channels; c++) {
-        raw[row + 1 + x * channels + c] = rgba[(y * size + x) * 4 + c]!;
+        raw[row + 1 + x * channels + c] = rgba[(y * width + x) * 4 + c]!;
       }
     }
   }
 
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; // bit depth
   ihdr[9] = alpha ? 6 : 2; // color type: RGBA or RGB
   // compression, filter and interlace methods: 0
@@ -183,16 +205,56 @@ export function buildIco(images: { size: number; png: Buffer }[]): Buffer {
   return Buffer.concat([header, ...entries, ...images.map((i) => i.png)]);
 }
 
-/** The three files the generator writes into `public/`, by name. */
+// --- Manifest and social preview -------------------------------------------------------------
+
+/** The OG / social preview image: 1200 × 630, the mark centered on a neutral-900 background. */
+export const OG_WIDTH = 1200;
+export const OG_HEIGHT = 630;
+const OG_MARK_SIZE = 360;
+
+/** The maskable icon's mark, as a share of the icon: inside the safe zone (a circle of radius 40%). */
+export const MASKABLE_MARK_SCALE = 0.75;
+
+/** `public/site.webmanifest`. It holds the tile color, so the generator writes it. */
+export function manifest(): string {
+  const data = {
+    name: 'Ephemeral',
+    short_name: 'Ephemeral',
+    start_url: '/',
+    display: 'standalone',
+    theme_color: NEUTRAL_900,
+    background_color: NEUTRAL_900,
+    icons: [
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+  };
+  return `${JSON.stringify(data, null, 2)}\n`;
+}
+
+/** The files the generator writes into `public/`, by name. */
 export function iconFiles(): Record<string, string | Buffer> {
-  const favicon = (size: number) => ({
-    size,
-    png: encodePng(size, renderIcon(size, { rounded: true }), { alpha: true }),
-  });
+  const png = (size: number, rounded: boolean) =>
+    encodePng(size, size, renderIcon(size, { rounded }), { alpha: rounded });
+  const maskableMark = Math.round(512 * MASKABLE_MARK_SCALE);
   return {
     'favicon.svg': faviconSvg(),
-    'favicon.ico': buildIco([favicon(16), favicon(32)]),
+    'favicon.ico': buildIco([16, 32].map((size) => ({ size, png: png(size, true) }))),
     // iOS rounds the corners itself: a full-bleed, opaque square.
-    'apple-touch-icon.png': encodePng(180, renderIcon(180, { rounded: false }), { alpha: false }),
+    'apple-touch-icon.png': png(180, false),
+    'site.webmanifest': manifest(),
+    'icon-192.png': png(192, true),
+    'icon-512.png': png(512, true),
+    // The platform crops a maskable icon to its own shape: full bleed, the mark inside the safe zone.
+    'icon-maskable-512.png': encodePng(512, 512, render(512, 512, { rounded: false, markSize: maskableMark }), {
+      alpha: false,
+    }),
+    'og-image.png': encodePng(
+      OG_WIDTH,
+      OG_HEIGHT,
+      render(OG_WIDTH, OG_HEIGHT, { rounded: false, markSize: OG_MARK_SIZE }),
+      { alpha: false },
+    ),
   };
 }

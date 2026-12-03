@@ -1,8 +1,7 @@
 <script setup lang="ts">
-  useSeoMeta({
-    title: 'Privacy Policy · Ephemeral',
-    description: 'What data Ephemeral keeps, why, for how long, and your rights.',
-  });
+  const title = 'Privacy Policy · Ephemeral';
+  const description = 'What data Ephemeral keeps, why, for how long, and your rights.';
+  useSeoMeta({ title, description, ogTitle: title, ogDescription: description });
 </script>
 
 <template>
