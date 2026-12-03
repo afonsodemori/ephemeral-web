@@ -44,6 +44,24 @@ describe('short-host redirects', async () => {
     expect(res.body).toContain(`href="${hostEnv.NUXT_PUBLIC_APP_URL}"`);
   });
 
+  it.each(['my-link', 'x', 'docs_2024', 'a'.repeat(32)])('redirects the custom key %s', async (key) => {
+    seed({ key });
+
+    const res = await request(`/${key}`, { host: hosts.short });
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('https://example.com/target?q=1');
+  });
+
+  it('redirects a paste with a custom key to its page on the app host', async () => {
+    seed({ key: 'my_paste', kind: 'paste', targetUrl: null, content: 'hello' });
+
+    const res = await request('/my_paste', { host: hosts.short });
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(`${hostEnv.NUXT_PUBLIC_APP_URL}/view/my_paste`);
+  });
+
   it('treats keys as case-sensitive', async () => {
     seed({ key: 'CaseKey' });
 
@@ -58,6 +76,7 @@ describe('short-host redirects', async () => {
     ['deleted', { key: 'Gone003', deletedAt: Date.now() }],
     ['purged', { key: 'Gone004', targetUrl: null, expiresAt: Date.now() - DAY_MS, purgedAt: Date.now() }],
     ['a purged paste', { key: 'Gone005', kind: 'paste', targetUrl: null, purgedAt: Date.now() }],
+    ['an expired custom key', { key: 'gone-custom', expiresAt: Date.now() - 1000 }],
   ])('answers 410 for %s', async (_, item) => {
     seed(item);
 
@@ -71,7 +90,7 @@ describe('short-host redirects', async () => {
     expect(res.body).toContain(`href="${hostEnv.NUXT_PUBLIC_APP_URL}"`);
   });
 
-  it.each(['/abc12', '/abcd12345', '/abc-123', '/Link001/extra'])('answers 404 for %s (not a key)', async (path) => {
+  it.each(['/abc.123', `/${'a'.repeat(33)}`, '/Link001/extra'])('answers 404 for %s (not a key)', async (path) => {
     const res = await request(path, { host: hosts.short });
 
     expect(res.status).toBe(404);

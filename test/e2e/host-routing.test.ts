@@ -48,7 +48,7 @@ describe('host routing', async () => {
     });
 
     it('answers 404 for paths that are not keys', async () => {
-      const res = await request('/not-a-key', { host: hosts.short });
+      const res = await request('/not.a.key', { host: hosts.short });
 
       expect(res.status).toBe(404);
       expect(res.headers['content-type']).toMatch(/^text\/plain/);
