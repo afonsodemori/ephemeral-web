@@ -36,7 +36,7 @@ Work is tracked as GitHub issues (milestone "MVP" for now). Each issue is one PR
 - Owner input marked `TODO` in an issue (names, addresses, provider choices): ask, don't invent.
 - Write the tests the issue lists. Run `lint`, `format:check`, `typecheck`, `build` and `test` before pushing.
 - If the implementation departs from the issue or the spec, record why in `docs/decisions.md`, update the spec if it no longer holds, and leave a comment on the issue.
-- Open a PR into `develop` with `Closes #<n>` in the body. Never merge it.
+- Commit locally, then stop. Push and open the PR only when asked. The PR goes into `develop` with `Closes #<n>` in the body. Never merge it.
 
 ## Hosts
 
