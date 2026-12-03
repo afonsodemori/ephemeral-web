@@ -30,6 +30,7 @@ Tests live in `test/`: `test/unit` (pure logic) and `test/e2e` (HTTP against a r
 ## Docs
 
 - [docs/deployment.md](docs/deployment.md): branches, CI, building images, deploying
+- [docs/operations.md](docs/operations.md): runbook for abuse reports (disable items, ban users)
 - [docs/decisions.md](docs/decisions.md): decision log
 - [CLAUDE.md](CLAUDE.md): project rules and conventions
 

@@ -37,7 +37,9 @@
     </ul>
     <p>
       Do not try to disrupt the service, get around its limits, or access other users' data. To report content that
-      breaks these rules, write to
+      breaks these rules, use the
+      <NuxtLink to="/report">report form</NuxtLink>
+      or write to
       <a :href="`mailto:${legal.abuseEmail}`">{{ legal.abuseEmail }}</a>
       with the short URL and the reason.
     </p>
@@ -80,6 +82,8 @@
     <ul>
       <li>
         Abuse reports:
+        <NuxtLink to="/report">report form</NuxtLink>
+        or
         <a :href="`mailto:${legal.abuseEmail}`">{{ legal.abuseEmail }}</a>
       </li>
       <li>

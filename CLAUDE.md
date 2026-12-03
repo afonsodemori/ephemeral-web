@@ -74,10 +74,11 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 - Paths always come from env: `NUXT_DATABASE_PATH`, `NUXT_UPLOADS_DIR`, `NUXT_MIGRATIONS_DIR`.
 - Schema in `server/db/schema.ts`. After changing it, run `npm run db:generate` and commit the new migration in `server/db/migrations/`. Pending migrations are applied at startup.
 - Open SQLite with `PRAGMA journal_mode = WAL` so it can be backed up while running.
-- Backups, nginx and crons live in the separate infra project, not here.
+- Backups, nginx and crons are managed outside this repo.
 
 ## Conventions
 
 - Prettier formats (see `.prettierrc`), ESLint only lints. Don't enable `@nuxt/eslint` stylistic rules.
 - Record non-trivial decisions in `docs/decisions.md` (date, decision, why).
+- Docs and comments state what the app needs from its server (requirements, recommendations), never how the infra repo implements it: no infra paths, file names, users or env names.
 - For bigger features, plan first. If the plan is worth keeping, save it as `docs/specs/<feature>.md`.

@@ -1,6 +1,6 @@
 import { setup } from '@nuxt/test-utils/e2e';
 import { describe, expect, it } from 'vitest';
-import { legal } from '../../app/utils/legal';
+import { legal } from '../../shared/utils/legal';
 import { testEnv } from '../helpers/env';
 import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';

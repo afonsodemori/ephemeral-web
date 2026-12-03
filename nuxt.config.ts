@@ -9,6 +9,13 @@ export default defineNuxtConfig({
     migrationsDir: 'server/db/migrations',
     // Comma-separated numeric GitHub user IDs (NUXT_ADMIN_GITHUB_IDS). Read only through isAdmin().
     adminGithubIds: '',
+    // Abuse report emails through Resend (server/utils/notify.ts). Without the API key
+    // the email is only logged. Override per environment: NUXT_EMAIL_API_KEY,
+    // NUXT_EMAIL_FROM, NUXT_ABUSE_NOTIFY_TO. NUXT_EMAIL_API_URL exists for tests.
+    emailApiKey: '',
+    emailFrom: '',
+    abuseNotifyTo: '',
+    emailApiUrl: 'https://api.resend.com/emails',
     public: {
       // Override per environment: NUXT_PUBLIC_APP_URL, NUXT_PUBLIC_SHORT_URL, NUXT_PUBLIC_CONTENT_URL
       appUrl: 'http://ephemeral.localhost:3000',
@@ -33,8 +40,8 @@ export default defineNuxtConfig({
     // Scheduled tasks run inside the Node server (no external cron).
     experimental: { tasks: true },
     scheduledTasks: {
-      // Hourly: tombstone expired items (server/tasks/items/purge.ts).
-      '0 * * * *': ['items:purge'],
+      // Hourly: tombstone expired items, delete old abuse reports (server/tasks/).
+      '0 * * * *': ['items:purge', 'reports:purge'],
     },
     typescript: {
       tsConfig: { include: ['../test/fixtures/server/**/*'] },

@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { extractItemKey, REPORT_DETAILS_MAX, reportSchema } from '../../shared/schemas/report';
+
+describe('extractItemKey', () => {
+  it.each([
+    ['a bare 7-char key', 'abc1234', 'abc1234'],
+    ['a bare 8-char key', 'AbC12345', 'AbC12345'],
+    ['a key with surrounding spaces', '  abc1234\n', 'abc1234'],
+    ['a short URL', 'https://fns.fyi/abc1234', 'abc1234'],
+    ['a short URL over http', 'http://staging.fns.fyi/abc1234', 'abc1234'],
+    ['a short URL without scheme', 'fns.fyi/abc1234', 'abc1234'],
+    ['a short URL with a trailing slash', 'https://fns.fyi/abc1234/', 'abc1234'],
+    ['a short URL with a query', 'https://fns.fyi/abc1234?utm=x', 'abc1234'],
+    ['a dev short URL with a port', 'http://fns.localhost:3000/abc1234', 'abc1234'],
+    ['a view URL', 'https://ephemeral.afonso.dev/view/Xyz98765', 'Xyz98765'],
+    ['a view URL without scheme', 'ephemeral.afonso.dev/view/abc1234', 'abc1234'],
+  ])('extracts the key from %s', (_, input, key) => {
+    expect(extractItemKey(input)).toBe(key);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['too short', 'abc123'],
+    ['too long', 'abc123456'],
+    ['not base62', 'abc-123'],
+    ['a URL without a key', 'https://fns.fyi/'],
+    ['another path', 'https://ephemeral.afonso.dev/dashboard/abc1234'],
+    ['a nested short path', 'https://fns.fyi/x/abc1234'],
+    ['another scheme', 'ftp://fns.fyi/abc1234'],
+    ['free text', 'the link someone sent me'],
+  ])('finds no key in %s', (_, input) => {
+    expect(extractItemKey(input)).toBeNull();
+  });
+});
+
+describe('report schema', () => {
+  const valid = { itemKey: 'https://fns.fyi/abc1234', reason: 'phishing', details: 'Fake bank login.' };
+  const parse = (input: Record<string, unknown>) => reportSchema.safeParse({ ...valid, ...input });
+
+  it('accepts a report and keeps only the key', () => {
+    expect(reportSchema.parse(valid)).toEqual({ itemKey: 'abc1234', reason: 'phishing', details: 'Fake bank login.' });
+  });
+
+  it.each(['phishing', 'malware', 'spam', 'illegal', 'copyright', 'other'])('accepts the reason %s', (reason) => {
+    expect(parse({ reason }).success).toBe(true);
+  });
+
+  it('trims the details and allows exactly the maximum', () => {
+    expect(parse({ details: '  x  ' }).data?.details).toBe('x');
+    expect(parse({ details: 'a'.repeat(REPORT_DETAILS_MAX) }).success).toBe(true);
+  });
+
+  it('treats an empty email as none and trims a given one', () => {
+    expect(parse({ reporterEmail: '' }).data?.reporterEmail).toBeUndefined();
+    expect(parse({ reporterEmail: ' me@example.com ' }).data?.reporterEmail).toBe('me@example.com');
+  });
+
+  it.each([
+    ['an unknown reason', { reason: 'rude' }],
+    ['no reason', { reason: undefined }],
+    ['blank details', { details: '  \n ' }],
+    ['details over the maximum', { details: 'a'.repeat(REPORT_DETAILS_MAX + 1) }],
+    ['no key', { itemKey: 'not a link' }],
+    ['an invalid email', { reporterEmail: 'nope' }],
+    ['a non-string key', { itemKey: 1234567 }],
+  ])('rejects %s', (_, input) => {
+    expect(parse(input).success).toBe(false);
+  });
+});

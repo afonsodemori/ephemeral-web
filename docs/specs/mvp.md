@@ -14,7 +14,7 @@ In:
 
 Out (later, only when asked): raw content and file uploads on the user-content host, custom keys, persistent links, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests.
 
-The Terms of Use and the Privacy Policy (`app/utils/legal.ts`, `/terms`, `/privacy`) describe current behavior only. Any change to what is stored or for how long (configurable or persistent expiry, file uploads, a new processor) updates both pages and `legal.lastUpdated` in the same PR.
+The Terms of Use and the Privacy Policy (`shared/utils/legal.ts`, `/terms`, `/privacy`) describe current behavior only. Any change to what is stored or for how long (configurable or persistent expiry, file uploads, a new processor) updates both pages and `legal.lastUpdated` in the same PR.
 
 ## Pages (app host)
 
@@ -37,7 +37,7 @@ Paste text is never rendered as HTML or markdown (no `v-html`). The app host sho
 - `short`: `/` → 302 to the app host. `/:key` (base62, 7–8 chars) → redirect. Anything else 404.
 - `content`, `unknown`: 404 for everything.
 
-`/robots.txt` returns 200 on every host, including `127.0.0.1:3000`, which the infra healthcheck uses.
+`/robots.txt` returns 200 on every host, including `127.0.0.1:3000`, the recommended container healthcheck target.
 
 ## Redirects
 
@@ -93,14 +93,14 @@ Indexes on `expires_at` and `created_by`.
 - URL: at most 2048 chars, `http`/`https` only, no `user:pass@`, not pointing at our own app, short or content hosts.
 - Paste: at most 100 KB (102 400 bytes of UTF-8, not characters), not blank. Request bodies over 1 MiB are refused before parsing (413), and bodies without `Content-Length` with 411.
 - Quota: 100 creates per user per 24 h, counted in the DB. Admins are exempt.
-- Report form: honeypot field and an in-memory per-IP rate limit (`getRequestIP(event, { xForwardedFor: true })`; nginx must set `X-Forwarded-For`).
+- Report form: honeypot field and an in-memory per-IP rate limit (5 per hour). The IP comes from `X-Real-IP`, which the reverse proxy sets to the visitor's address (restored from the CDN's header when there is one), with the socket address as fallback.
 
 Validation uses one zod schema per form, shared by `UForm` and `readValidatedBody`.
 
 ## Abuse handling
 
-1. Anyone can report through `/report`. The report is stored in `reports`, and an email goes to `NUXT_ABUSE_NOTIFY_TO` through Resend's HTTP API (Nitro `$fetch`, no SDK). Without `NUXT_EMAIL_API_KEY`, the email is only logged (dev, tests). Reports are deleted after 90 days, as the Privacy Policy promises.
-2. The operator acts with SQL on the VPS: set `items.disabled_at`, set `users.banned_at`. The runbook holds the snippets.
+1. Anyone can report through `/report`. The report is stored in `reports`, and an email goes to `NUXT_ABUSE_NOTIFY_TO` through Resend's HTTP API (Nitro `$fetch`, no SDK). Without `NUXT_EMAIL_API_KEY`, the email is only logged (dev, tests) and `notified_at` stays null. Reports are deleted after 90 days by the hourly `reports:purge` task, as the Privacy Policy promises.
+2. The operator acts with SQL on the VPS: set `items.disabled_at`, set `users.banned_at`. The runbook ([docs/operations.md](../operations.md)) holds the snippets.
 
 ## Testing
 

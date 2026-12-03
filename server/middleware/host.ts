@@ -18,7 +18,7 @@ export default defineEventHandler((event) => {
 
   const path = getRequestURL(event).pathname;
 
-  // Every host answers robots.txt, including the infra healthcheck on 127.0.0.1.
+  // Every host answers robots.txt, including the container healthcheck on 127.0.0.1.
   if (path === '/robots.txt') return;
 
   if (role === 'short') {

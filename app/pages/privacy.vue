@@ -35,11 +35,13 @@
       <li>
         <strong>Abuse reports:</strong>
         the key reported, the reason and details, and an email address if the reporter chooses to give one. Reports do
-        not store IP addresses, and do not need an account.
+        not store IP addresses, and do not need an account. To limit abuse of the report form, the sender's IP address
+        is kept in memory for up to an hour and never written to disk.
       </li>
       <li>
         <strong>Server logs:</strong>
-        the web server logs each request, including the IP address, the address requested and the browser's user agent.
+        the web server logs each request, including your IP address (the address your device connects from), the address
+        requested and the browser's user agent.
       </li>
     </ul>
     <p>

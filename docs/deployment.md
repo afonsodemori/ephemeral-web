@@ -119,25 +119,34 @@ EOF
 
 `integration_id` 15368 is GitHub Actions, so only Actions can satisfy `check`. Zero required approvals, because it's a solo project: the PR is there for the checks and the record.
 
-## VPS contract
+## Server requirements
 
-The VPS side (compose service, env file, nginx, deploy script) lives in the infra project: `bin/deploy-ephemeral-web.sh`, `docker/compose/ephemeral/`, and the "Deploy ephemeral-web" runbook in its `docs/operations.md`. This repo only relies on the following.
+The server side (container, environment variables, reverse proxy, deploy script) is managed outside this repo. This section is what the app and its workflows need from it.
 
-**Deploy key.** One ed25519 key per environment, in the `authorized_keys` of the user that owns the infra checkout on that VPS (`ops`, so `DEPLOY_USER=ops`), locked to the deploy script:
+**Deploy key.** One ed25519 key per environment, authorized for `DEPLOY_USER` on that environment's server and locked to the deploy script with a forced command:
 
 ```text
-command="/fns/infra/bin/deploy-ephemeral-web.sh",restrict ssh-ed25519 AAAA... github-deploy-ephemeral-staging
+command="<path to the deploy script>",restrict ssh-ed25519 AAAA... github-deploy-ephemeral-staging
 ```
 
-`restrict` turns off port forwarding, PTY and agent forwarding. The workflow can run nothing but the script, and the tag reaches it as `$SSH_ORIGINAL_COMMAND`.
+`restrict` turns off port forwarding, PTY and agent forwarding. The workflow can run nothing but the script. It sends only the tag, which reaches the script as `$SSH_ORIGINAL_COMMAND`.
 
-**Deploy script.** It:
+**Deploy script.** It must:
 
-1. Validates the tag against `^[a-z0-9][a-z0-9-]{0,99}-[0-9a-f]{7}$`, and on production also requires `main-*`. It doesn't trust the workflow.
-2. Pulls the image, and only then saves the tag in infra's `.env`, so a failed pull changes nothing.
-3. Recreates only this service and waits for its healthcheck. If it doesn't pass within 120s, it puts the previous tag back.
-4. Exits non-zero on any failure, so the workflow run fails. It prints no container logs, because workflow logs are public. Check them on the server.
+1. Validate the tag against `^[a-z0-9][a-z0-9-]{0,99}-[0-9a-f]{7}$`, and on production also require `main-*`. It must not trust the workflow.
+2. Pull the image before switching to it, so a failed pull changes nothing.
+3. Recreate only this service and wait for its healthcheck. If the healthcheck doesn't pass within 120s, put the previous tag back.
+4. Exit non-zero on any failure, so the workflow run fails. Print no container logs, because workflow logs are public.
 
-**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment. Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` and `NUXT_ADMIN_GITHUB_IDS` (numeric GitHub user IDs, comma-separated). nginx must pass `proxy_set_header Host $host;`.
+**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment. Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` and `NUXT_ADMIN_GITHUB_IDS` (numeric GitHub user IDs, comma-separated). For abuse report emails (Resend): `NUXT_EMAIL_API_KEY` (a Resend API key with sending access only), `NUXT_EMAIL_FROM` (an address on a domain verified in Resend, e.g. `Ephemeral <abuse@…>`) and `NUXT_ABUSE_NOTIFY_TO` (the operator's inbox). Without the API key, reports are still stored but the email is only logged.
 
-**Healthcheck.** infra checks `GET http://127.0.0.1:3000/robots.txt` with node's `fetch` (the image has no curl or wget). Keep that route cheap and returning 200 on any host. If you add a dedicated health route, update the healthcheck in infra.
+**Reverse proxy.** It must pass the original host, and the visitor's address in `X-Real-IP`, overwriting whatever the client sent:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Real-IP $remote_addr;
+```
+
+The report form rate-limits per IP, read from `X-Real-IP`. `X-Forwarded-For` isn't used: proxies append to it, so its first entry is whatever the client sent. If a CDN sits in front of the proxy, the proxy must first restore the visitor's IP from the CDN's header, trusting it only from the CDN's address ranges. Otherwise every visitor shares the CDN's few addresses. For Cloudflare with nginx, that means `real_ip_header CF-Connecting-IP;` plus one `set_real_ip_from` per range in <https://www.cloudflare.com/ips/>.
+
+**Healthcheck.** Recommended: `GET http://127.0.0.1:3000/robots.txt` with node's `fetch` (the image has no curl or wget). The route stays cheap and returns 200 on any host. If a dedicated health route is added, the server's healthcheck must change too.
