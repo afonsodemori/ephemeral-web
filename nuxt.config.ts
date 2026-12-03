@@ -16,6 +16,10 @@ export default defineNuxtConfig({
       contentUrl: 'http://usercontent.localhost:3000',
     },
   },
+  routeRules: {
+    // Paste pages are public but never indexed (with the robots meta tag on the page).
+    '/view/**': { headers: { 'X-Robots-Tag': 'noindex' } },
+  },
   typescript: {
     // Typecheck tests and the Vitest config, which no generated tsconfig includes.
     nodeTsConfig: {
