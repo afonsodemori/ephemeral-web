@@ -34,7 +34,7 @@ Squash gives one commit per issue on `develop`, which is easy to read and revert
 
 `ghcr.io/afonsodemori/ephemeral-web:<branch-slug>-<sha7>`, e.g. `main-2f0d677`, `feature-ci-pipeline-2f0d677`. The slug is the branch name lowercased, with anything outside `a-z0-9` turned into `-`.
 
-No `latest` or other moving tags: a tag always means one commit, so a deploy is reproducible and rollback is just deploying an older tag. The commit is also in the image labels (`org.opencontainers.image.revision`).
+No `latest` or other moving tags: a tag always means one commit, so a deploy is reproducible and rollback is just deploying an older tag. The commit is also in the image labels (`org.opencontainers.image.revision`). The image reports its tag and build time as `version` and `built_at` in `/health.json`.
 
 ### Build and deploy
 
@@ -138,7 +138,7 @@ command="<path to the deploy script>",restrict ssh-ed25519 AAAA... github-deploy
 3. Recreate only this service and wait for its healthcheck. If the healthcheck doesn't pass within 120s, put the previous tag back.
 4. Exit non-zero on any failure, so the workflow run fails. Print no container logs, because workflow logs are public.
 
-**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment. Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` and `NUXT_ADMIN_GITHUB_IDS` (numeric GitHub user IDs, comma-separated). For abuse report emails (Resend): `NUXT_EMAIL_API_KEY` (a Resend API key with sending access only), `NUXT_EMAIL_FROM` (an address on a domain verified in Resend, e.g. `Ephemeral <abuse@…>`) and `NUXT_ABUSE_NOTIFY_TO` (the operator's inbox). Without the API key, reports are still stored but the email is only logged.
+**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment, and `NUXT_ENVIRONMENT` (`staging` or `production`, reported by `/health.json`). Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` and `NUXT_ADMIN_GITHUB_IDS` (numeric GitHub user IDs, comma-separated). For abuse report emails (Resend): `NUXT_EMAIL_API_KEY` (a Resend API key with sending access only), `NUXT_EMAIL_FROM` (an address on a domain verified in Resend, e.g. `Ephemeral <abuse@…>`) and `NUXT_ABUSE_NOTIFY_TO` (the operator's inbox). Without the API key, reports are still stored but the email is only logged.
 
 **Reverse proxy.** It must pass the original host, and the visitor's address in `X-Real-IP`, overwriting whatever the client sent:
 
@@ -149,4 +149,4 @@ proxy_set_header X-Real-IP $remote_addr;
 
 The report form rate-limits per IP, read from `X-Real-IP`. `X-Forwarded-For` isn't used: proxies append to it, so its first entry is whatever the client sent. If a CDN sits in front of the proxy, the proxy must first restore the visitor's IP from the CDN's header, trusting it only from the CDN's address ranges. Otherwise every visitor shares the CDN's few addresses. For Cloudflare with nginx, that means `real_ip_header CF-Connecting-IP;` plus one `set_real_ip_from` per range in <https://www.cloudflare.com/ips/>.
 
-**Healthcheck.** Recommended: `GET http://127.0.0.1:3000/robots.txt` with node's `fetch` (the image has no curl or wget). The route stays cheap and returns 200 on any host. If a dedicated health route is added, the server's healthcheck must change too.
+**Healthcheck.** Recommended: `GET http://127.0.0.1:3000/health.json` with node's `fetch` (the image has no curl or wget), healthy on 200. It answers on any host, and it returns 503 when the database can't be queried. A server that still checks `/robots.txt` keeps working, but it should switch to `/health.json`.

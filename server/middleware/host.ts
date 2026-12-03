@@ -20,8 +20,8 @@ export default defineEventHandler((event) => {
 
   const path = getRequestURL(event).pathname;
 
-  // Every host answers robots.txt, including the container healthcheck on 127.0.0.1.
-  if (path === '/robots.txt') return;
+  // Every host answers robots.txt and the health check, including 127.0.0.1 (the container healthcheck).
+  if (path === '/robots.txt' || path === '/health.json') return;
 
   if (role === 'short') {
     if (path === '/') return sendRedirect(event, useRuntimeConfig(event).public.appUrl, 302);
