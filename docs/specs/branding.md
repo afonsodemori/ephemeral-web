@@ -24,7 +24,7 @@ Today `public/favicon.ico` is the Nuxt starter logo, and the header shows the pl
 | Theming       | Everything that isn't a static file takes its color from the theme, so a later feature can let users pick their color |
 | Static icons  | The dark version: amber-400 mark on a neutral-900 tile, for `favicon.svg`, `favicon.ico` and `apple-touch-icon.png`   |
 | Icon files    | Built by a committed generator that uses Node built-ins only                                                          |
-| Wordmark      | "ephemeral", lowercase, semibold, in the app's existing sans font. No new font. Page titles keep "Ephemeral"          |
+| Wordmark      | "Ephemeral", capitalized like the page titles, semibold, in the app's existing sans font. No new font                 |
 
 ## Color
 
@@ -118,10 +118,10 @@ The second subpath is the hand's stroke outline: a round cap at (28,20), down to
 ### `AppLogo.vue`
 
 - Renders the mark as inline SVG from `#shared/logo-mark`, with `fill="currentColor"`.
-- Props: `size` (px, the SVG's width and height) and `wordmark` (boolean: shows "ephemeral" next to the mark, `font-semibold`).
-- Alone, the SVG has `role="img"` and `aria-label="ephemeral"`. With the wordmark, the SVG has `aria-hidden="true"` and the text names it.
+- Props: `size` (px, the SVG's width and height) and `wordmark` (boolean: shows "Ephemeral" next to the mark, `font-semibold`).
+- Alone, the SVG has `role="img"` and `aria-label="Ephemeral"`. With the wordmark, the SVG has `aria-hidden="true"` and the text names it.
 - The color comes from the parent (`class="text-primary"`), so it follows the theme and the color mode. The wordmark inherits the same color.
-- Header (`app/layouts/default.vue`): `<AppLogo wordmark class="text-primary" />` in `UHeader`'s `#title` slot. Keep the `title` prop (`"ephemeral"`): `UHeader` builds the link's `aria-label` from the slot's text, and a component has none, so it falls back to `title`.
+- Header (`app/layouts/default.vue`): `<AppLogo wordmark class="text-primary" />` in `UHeader`'s `#title` slot. Keep the `title` prop (`"Ephemeral"`): `UHeader` builds the link's `aria-label` from the slot's text, and a component has none, so it falls back to `title`.
 - Landing page (`app/pages/index.vue`): a large mark alone in `UPageHero`'s `#headline` slot, `text-primary`.
 
 ## Static icons (dark version)
@@ -166,8 +166,8 @@ Unit tests run in plain Node, with no `@vue/test-utils` or DOM library, and `app
   - the SSR `<style id="nuxt-ui-colors">` maps `--ui-color-primary-500` to `--color-amber-500`
   - the CSS served for `/` (inline or linked) contains the 700 and 400 overrides
 - Logo (e2e, `/` on the app host):
-  - the header logo has the "ephemeral" text and an `aria-hidden` SVG
-  - the hero logo has `role="img"` and `aria-label="ephemeral"`
+  - the header logo has the "Ephemeral" text and an `aria-hidden` SVG
+  - the hero logo has `role="img"` and `aria-label="Ephemeral"`
   - both SVGs use `fill-rule="evenodd"` and `currentColor`, with no `<mask>`, no `id=` and no hex color
 - Icons:
   - unit: the committed `favicon.svg` equals `faviconSvg()`; the ICO's directory lists 16 and 32; the PNG's header says 180×180

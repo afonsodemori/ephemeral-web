@@ -32,6 +32,10 @@
       title="Short links and pastes that expire"
       description="Shorten a link or share a text paste. Everything is gone within 7 days. Sign in with GitHub to create one."
     >
+      <template #headline>
+        <AppLogo :size="96" class="text-primary" />
+      </template>
+
       <template #footer>
         <div class="flex flex-col items-center gap-3">
           <UButton to="/auth/github" external icon="i-lucide-github" label="Sign in with GitHub" size="xl" />
