@@ -125,7 +125,7 @@ Validation uses one zod schema per form, shared by `UForm` and `readValidatedBod
 
 ## Issues
 
-Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#20. #23 comes last.
+Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#20. Branding (#39 → #41, [branding.md](branding.md)) was added after them. #23 comes last.
 
 | Issue | Title                                                    | Depends on |
 | ----- | -------------------------------------------------------- | ---------- |
@@ -141,4 +141,7 @@ Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#2
 | #20   | Scheduled purge of expired items (tombstones)            | #13        |
 | #21   | Terms of Use and Privacy Policy (needs operator info)    | #12        |
 | #22   | Report Abuse: form, reports table, email, ops runbook    | #13, #21   |
+| #39   | Theme: amber primary color, system color mode            | –          |
+| #40   | Logo mark: `AppLogo` in the header and landing page      | #39        |
+| #41   | Favicons and app icons (static, dark version)            | #40        |
 | #23   | Release MVP to production (checklist)                    | all        |
