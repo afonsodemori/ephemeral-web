@@ -40,7 +40,8 @@
       </li>
       <li>
         <strong>Server logs:</strong>
-        the web server logs each request, including the IP address, the address requested and the browser's user agent.
+        the web server logs each request, including your IP address (the address your device connects from), the address
+        requested and the browser's user agent.
       </li>
     </ul>
     <p>
