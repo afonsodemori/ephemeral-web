@@ -11,6 +11,8 @@
     { label: 'Privacy', to: '/privacy' },
     { label: 'Report abuse', to: '/report' },
   ];
+
+  const year = new Date().getFullYear();
 </script>
 
 <template>
@@ -37,11 +39,20 @@
 
     <UFooter>
       <template #left>
-        <nav class="flex gap-4 text-sm text-muted">
-          <NuxtLink v-for="link in footerLinks" :key="link.to" :to="link.to" class="hover:text-default">
-            {{ link.label }}
-          </NuxtLink>
-        </nav>
+        <div class="flex flex-col items-center gap-2 text-sm text-muted sm:flex-row sm:gap-4">
+          <p>
+            © {{ year }}
+            <NuxtLink to="https://afonso.dev" target="_blank" class="underline hover:text-default">
+              Afonso de Mori
+            </NuxtLink>
+          </p>
+          —
+          <nav class="flex gap-4">
+            <NuxtLink v-for="link in footerLinks" :key="link.to" :to="link.to" class="hover:text-default">
+              {{ link.label }}
+            </NuxtLink>
+          </nav>
+        </div>
       </template>
     </UFooter>
   </div>
