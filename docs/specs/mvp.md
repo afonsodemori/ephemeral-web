@@ -37,7 +37,7 @@ Paste text is never rendered as HTML or markdown (no `v-html`). The app host sho
 - `short`: `/` → 302 to the app host. `/:key` (base62, 7–8 chars) → redirect. Anything else 404.
 - `content`, `unknown`: 404 for everything.
 
-`/robots.txt` returns 200 on every host, including `127.0.0.1:3000`, which the infra healthcheck uses.
+`/robots.txt` returns 200 on every host, including `127.0.0.1:3000`, the recommended container healthcheck target.
 
 ## Redirects
 
@@ -93,7 +93,7 @@ Indexes on `expires_at` and `created_by`.
 - URL: at most 2048 chars, `http`/`https` only, no `user:pass@`, not pointing at our own app, short or content hosts.
 - Paste: at most 100 KB (102 400 bytes of UTF-8, not characters), not blank. Request bodies over 1 MiB are refused before parsing (413), and bodies without `Content-Length` with 411.
 - Quota: 100 creates per user per 24 h, counted in the DB. Admins are exempt.
-- Report form: honeypot field and an in-memory per-IP rate limit (`getRequestIP(event, { xForwardedFor: true })`; nginx must set `X-Forwarded-For`).
+- Report form: honeypot field and an in-memory per-IP rate limit (5 per hour). The IP comes from `X-Real-IP`, which the reverse proxy sets to the visitor's address (restored from the CDN's header when there is one), with the socket address as fallback.
 
 Validation uses one zod schema per form, shared by `UForm` and `readValidatedBody`.
 

@@ -27,7 +27,7 @@ describe('/robots.txt', async () => {
     expect(res.body).toContain('Disallow: /');
   });
 
-  // The infra healthcheck requests 127.0.0.1:3000/robots.txt.
+  // The container healthcheck requests 127.0.0.1:3000/robots.txt.
   it('answers 200 for the healthcheck host', async () => {
     const res = await request('/robots.txt', { host: '127.0.0.1:3000' });
 

@@ -6,13 +6,13 @@ Short log of decisions and why. Newest first.
 
 - **Report keys are extracted without checking the host** (#22). The form accepts a bare key, a short URL or a view URL, with or without the scheme, and keeps only the key. The shared zod schema can't read runtime config, and a URL from another environment, or with a typo in the host, still names the key. Unknown keys are stored too.
 - **`notified_at` means the email provider accepted the email** (#22). Without `NUXT_EMAIL_API_KEY` (dev, tests) the email is only logged and `notified_at` stays null, so unsent reports are easy to find. A failed email is logged with the report ID only, never the details, and doesn't fail the request.
-- **The report rate limit counts every POST** (#22), invalid ones included, at 5 per hour per IP, in memory only. A burst of malformed requests is as much abuse as valid ones. The IP comes from the first `X-Forwarded-For` entry, so nginx must overwrite that header with `$remote_addr`. The Privacy Policy now says the IP is held in memory for up to an hour.
+- **The report rate limit counts every POST** (#22), invalid ones included, at 5 per hour per IP, in memory only. A burst of malformed requests is as much abuse as valid ones. The IP comes from `X-Real-IP`, not `X-Forwarded-For` as the issue said. The reverse proxy must set `X-Real-IP` to the visitor's address, overwriting the client's value. Proxies and CDNs append to `X-Forwarded-For`, so its first entry is whatever the client sent. Behind a CDN, the proxy must restore the visitor's IP from the CDN's header, trusted only from the CDN's ranges (docs/deployment.md). The Privacy Policy now says the IP is held in memory for up to an hour.
 - **`NUXT_EMAIL_API_URL` overrides Resend's endpoint** (#22). It defaults to `https://api.resend.com/emails` and exists so e2e tests can point the server at a local mock: one test proves that no request is made without an API key, another checks the email that is sent.
 - **`legal` moved to `shared/utils/legal.ts`** (#22), so the server's `reports:purge` task reads the same `reportRetentionDays` as the Privacy Policy. The task runs hourly next to `items:purge`.
 - **The sign-in notice sits under a new hero button, not the header button** (#21). The issue asked for "By signing in you agree…" next to "Sign in with GitHub", but the only such button was the small one in the header, where a line of text is cramped, especially on mobile. The landing hero now has its own "Sign in with GitHub" button with the notice under it; the header button stays.
 - **The legal pages describe what the service does today** (#21). Configurable or permanent expiry comes after the MVP, and promising behavior that doesn't exist would make the policy inaccurate. So the pages describe retention through each item's own expiry (shown at creation and in the dashboard) and state today's limit once ("today it is at most 7 days"). When the feature ships, only that clause and `lastUpdated` change, in the same PR. No notice period is planned before release, since the new option is each user's choice for their own new items and existing items keep their expiry. Their facts (operator, addresses, retention) live in `app/utils/legal.ts` (now `shared/utils/legal.ts`).
 - **Resend delivers abuse-report emails** (#21, for #22). The Privacy Policy must name its processors, and it ships before #22, so the provider is picked now.
-- **Retention: abuse reports 90 days, server logs and backups at most 30 days** (#21). The policy says so, which means backups also hold purged or deleted data for up to 30 days. Report deletion is #22's job; log and backup rotation is the infra project's.
+- **Retention: abuse reports 90 days, server logs and backups at most 30 days** (#21). The policy says so, which means backups also hold purged or deleted data for up to 30 days. Report deletion is #22's job; log and backup rotation is handled on the server, outside this repo.
 
 ## 2026-12-02
 
@@ -50,8 +50,8 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-01
 
-- **Preview environment renamed to staging.** It runs on infra's `oci-staging` server, which already calls this environment "staging" for other apps. Hosts: `ephemeral.staging.afonso.dev`, `staging.fns.fyi`, `ephemeralusercontent.staging.demori.xyz`. The GitHub Environment and the Deploy workflow option are `staging` too.
-- **Deploy script lives in infra** (`bin/deploy-ephemeral-web.sh`) and recreates only this service, waiting for a healthcheck and rolling back to the previous tag if it fails. The deploy key sits on the infra owner's account (`ops`) instead of a dedicated user: the `docker` group is root-equivalent anyway, so the forced command is the real boundary, and the script has to write infra's `.env`.
+- **Preview environment renamed to staging.** "Staging" is what the server side already calls this environment for other apps. Hosts: `ephemeral.staging.afonso.dev`, `staging.fns.fyi`, `ephemeralusercontent.staging.demori.xyz`. The GitHub Environment and the Deploy workflow option are `staging` too.
+- **The deploy script lives on the server, outside this repo**, and recreates only this service, waiting for a healthcheck and rolling back to the previous tag if it fails. The deploy key's forced command is the security boundary, not the user it belongs to: on a Docker host, deploying needs root-equivalent access anyway.
 - **Dependabot runs monthly, with grouped updates.** GitHub Actions bumps arrive as one PR. npm minor and patch bumps arrive as one PR, and each npm major bump gets its own PR so a breaking change can be reviewed alone. Monthly keeps the noise low. Security fixes don't wait for the schedule.
 
 ## 2026-11-30
@@ -62,7 +62,7 @@ Short log of decisions and why. Newest first.
 - **Images built on a native arm64 runner** (`ubuntu-24.04-arm`, free for public repos). The VPSes are ARM. No QEMU emulation, so builds are faster.
 - **Immutable tags `<branch-slug>-<sha7>`, no `latest`.** A tag is one commit, so deploys are reproducible and rollback means deploying an older tag.
 - **Public GHCR package.** The repo is public anyway, and the VPSes pull without holding any registry credentials.
-- **Deploy over SSH with a forced command.** Each environment has its own key, and that key can only run the infra project's deploy script with a tag argument. The script owns the compose and env files. This repo doesn't ship VPS files.
+- **Deploy over SSH with a forced command.** Each environment has its own key, and that key can only run the server's deploy script with a tag argument. The script owns the compose and env files. This repo doesn't ship VPS files.
 - **Production accepts only `main-*` images and needs approval** (GitHub Environment with a required reviewer, limited to `main`). Preview accepts any branch's image.
 
 ## 2026-11-29
@@ -71,7 +71,7 @@ Short log of decisions and why. Newest first.
 - **Drizzle ORM + better-sqlite3.** Typed schema and migrations via drizzle-kit; better-sqlite3 ships prebuilt linux-arm64 binaries.
 - **nuxt-auth-utils for GitHub OAuth.** Sealed cookie sessions, no sessions table.
 - **Hosting: Docker Compose on Oracle Cloud VPSes, behind nginx.** _(Corrected 2026-11-30: preview and production are on separate VPSes.)_ One VPS per environment, all running the same image, each with its own `/data` volume. nginx is already on the VPS, so it's the reverse proxy. It must forward the original `Host` header, since the app routes by host.
-- **Backups live in the infra project**, with nginx and crons. This repo only keeps the DB backup-friendly: WAL mode, path from env, `/data` mounted from a host folder so a host cron can reach it.
+- **Backups are handled outside this repo**, with nginx and crons. This repo only keeps the DB backup-friendly: WAL mode, path from env, `/data` mounted from a host folder so a host cron can reach it.
 - **Three hosts per environment** (app, short links, user content). User content lives on a separate registrable domain (`demori.xyz`) so uploaded content can never reach the app's cookies.
 - **Preview behind Cloudflare Zero Trust.** Access control happens at the edge; the app doesn't gate preview itself.
 - **robots.txt depends on the host.** Allowed on the app host, disallowed on short-link and user-content hosts. Served by a server route because one image serves every host and environment.

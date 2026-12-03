@@ -12,8 +12,8 @@ export function tempDbPath(): string {
 }
 
 /**
- * Environment for an e2e test server: the test hosts, an app secret and a fresh
- * temporary database, so tests never touch `.data/db.sqlite`.
+ * Environment for an e2e test server: the test hosts, an app secret, a fresh
+ * temporary database (tests never touch `.data/db.sqlite`) and no email API key.
  */
 export function testEnv() {
   return {
@@ -22,5 +22,9 @@ export function testEnv() {
     NUXT_MIGRATIONS_DIR: migrationsDir,
     // Builds never generate an app secret; the session cookie is sealed with it.
     NUXT_APP_SECRET: 'test-app-secret-at-least-32-characters-long',
+    // A developer's .env may hold a real email API key: tests never send email to Resend.
+    // test/e2e/reports-email.test.ts sets its own key and a local mock URL.
+    NUXT_EMAIL_API_KEY: '',
+    NUXT_EMAIL_API_URL: 'http://127.0.0.1:9/emails',
   };
 }

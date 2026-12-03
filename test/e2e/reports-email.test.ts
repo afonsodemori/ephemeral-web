@@ -53,7 +53,7 @@ describe('abuse report email (with an API key)', async () => {
     request('/api/reports', {
       host: hosts.app,
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+      headers: { 'content-type': 'application/json', 'x-real-ip': ip },
       body: JSON.stringify({ itemKey, reason: 'phishing', details: 'Imitates a bank.' }),
     });
 

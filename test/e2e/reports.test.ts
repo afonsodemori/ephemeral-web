@@ -59,7 +59,7 @@ describe('Report Abuse', async () => {
     return request('/api/reports', {
       host,
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+      headers: { 'content-type': 'application/json', 'x-real-ip': ip },
       body: JSON.stringify(body),
     });
   }
@@ -122,7 +122,7 @@ describe('Report Abuse', async () => {
     const res = await request('/api/reports', {
       host: hosts.app,
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': nextIp() },
+      headers: { 'content-type': 'application/json', 'x-real-ip': nextIp() },
       body: 'not json',
     });
 

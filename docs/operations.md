@@ -6,13 +6,13 @@ Each report arrives by email (subject `[ephemeral <app host>] Abuse report: <rea
 
 ## Open the database
 
-The image has no `sqlite3`, so use the VPS's own client (`sudo apt install sqlite3`) on the host folder that infra mounts as `/data` in the container (see infra's `docker/compose/ephemeral/`). Run it as uid 1000, the container's `node` user:
+The database is the file at `NUXT_DATABASE_PATH` (`/data/db.sqlite` in the container), in the server folder mounted at `/data`. That folder belongs to the container's user (uid 1000). The image has no `sqlite3`, so use a client on the server and run it as uid 1000:
 
 ```bash
-sudo -u '#1000' sqlite3 <data-dir>/db.sqlite
+sudo -u '#1000' sqlite3 <folder mounted at /data>/db.sqlite
 ```
 
-- Never open it as root. SQLite would create root-owned `db.sqlite-wal`/`-shm` files that the app can no longer open.
+- Never open it as any other user, root included. SQLite would create `db.sqlite-wal`/`-shm` files the app can no longer open.
 - The app can keep running: the database is in WAL mode. Keep write transactions short.
 - Timestamps are milliseconds since the epoch. Read them with `datetime(col / 1000, 'unixepoch')`, and write "now" as `CAST(strftime('%s', 'now') AS INTEGER) * 1000`.
 
