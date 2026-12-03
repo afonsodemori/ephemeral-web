@@ -8,6 +8,8 @@
     expiresAt: string;
   }
 
+  const emit = defineEmits<{ created: [] }>();
+
   const schema = createLinkSchema(useRuntimeConfig().public);
   const form = ref({ url: '' });
 
@@ -23,6 +25,7 @@
 
     try {
       created.value = await $fetch<CreatedLink>('/api/links', { method: 'POST', body: event.data });
+      emit('created');
       form.value.url = '';
       copied.value = false;
     } catch (e) {

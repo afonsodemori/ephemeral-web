@@ -11,6 +11,8 @@
 
   type CopyField = 'shortUrl' | 'viewUrl';
 
+  const emit = defineEmits<{ created: [] }>();
+
   const form = ref({ content: '' });
 
   const loading = ref(false);
@@ -29,6 +31,7 @@
 
     try {
       created.value = await $fetch<CreatedPaste>('/api/pastes', { method: 'POST', body: event.data });
+      emit('created');
       form.value.content = '';
       copied.value = null;
     } catch (e) {
