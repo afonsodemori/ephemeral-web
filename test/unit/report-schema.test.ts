@@ -14,15 +14,21 @@ describe('extractItemKey', () => {
     ['a dev short URL with a port', 'http://fns.localhost:3000/abc1234', 'abc1234'],
     ['a view URL', 'https://ephemeral.afonso.dev/view/Xyz98765', 'Xyz98765'],
     ['a view URL without scheme', 'ephemeral.afonso.dev/view/abc1234', 'abc1234'],
+    ['a bare custom key', 'my-link', 'my-link'],
+    ['a bare 1-char key', 'x', 'x'],
+    ['a bare 32-char key', 'a'.repeat(32), 'a'.repeat(32)],
+    ['a short URL with a custom key', 'https://fns.fyi/docs_2024', 'docs_2024'],
+    ['a short URL with a custom key, without scheme', 'fns.fyi/my-link', 'my-link'],
+    ['a view URL with a custom key', 'https://ephemeral.afonso.dev/view/my-link', 'my-link'],
   ])('extracts the key from %s', (_, input, key) => {
     expect(extractItemKey(input)).toBe(key);
   });
 
   it.each([
     ['empty', ''],
-    ['too short', 'abc123'],
-    ['too long', 'abc123456'],
-    ['not base62', 'abc-123'],
+    ['too long', 'a'.repeat(33)],
+    ['an invalid character', 'abc.123'],
+    ['a short URL with an invalid character', 'https://fns.fyi/abc.123'],
     ['a URL without a key', 'https://fns.fyi/'],
     ['another path', 'https://ephemeral.afonso.dev/dashboard/abc1234'],
     ['a nested short path', 'https://fns.fyi/x/abc1234'],

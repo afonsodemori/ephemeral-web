@@ -4,6 +4,7 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-03
 
+- **Accepted keys are broader than generated keys** (owner, #49). Legacy short URLs imported from another project include custom keys, so the short host and the report form accept any key matching `^[0-9A-Za-z_-]{1,32}$`, the pattern planned for user-chosen keys. Generated keys stay random base62, 7–8 chars. The pattern lives in one pure module (`shared/utils/keys.ts`). The DB has no `CHECK` on `key`, so no migration.
 - **PWA manifest: "Ephemeral", `standalone`, starting at `/`** (owner, #45). `/` already sends signed-in users to the dashboard. The generator writes the manifest, since it holds the tile's hex color.
 - **The OG image is the mark only, with no text** (owner, #45). The rasterizer has no font rendering, and drawing the wordmark from path data would add a second geometry source to maintain. `og:title` and `og:description` carry the words.
 - **Every app page gets OG meta, paste pages a generic one** (owner, #45). The image and `twitter:card` are global (`app.vue`); title and description are per page. Paste pages are noindex, but links to them get shared: they show "Paste · Ephemeral" and a fixed description, never the paste's text or key.

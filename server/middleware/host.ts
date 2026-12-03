@@ -1,6 +1,8 @@
 // Each host exposes only its own routes. See docs/specs/mvp.md (Host roles).
 
-const KEY_PATH = /^\/[0-9A-Za-z]{7,8}$/;
+import { KEY_CHARS } from '../../shared/utils/keys';
+
+const KEY_PATH = new RegExp(`^/${KEY_CHARS}$`);
 
 const APP_SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',

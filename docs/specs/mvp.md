@@ -34,7 +34,7 @@ Paste text is never rendered as HTML or markdown (no `v-html`). The app host sho
 `getHostRole(event)` compares the `Host` header with `runtimeConfig.public` and returns `app`, `short`, `content` or `unknown`. A Nitro middleware enforces:
 
 - `app`: pages and `/api/*`. The API exists only here.
-- `short`: `/` → 302 to the app host. `/:key` (base62, 7–8 chars) → redirect. Anything else 404.
+- `short`: `/` → 302 to the app host. `/:key` (any key matching `^[0-9A-Za-z_-]{1,32}$`) → redirect. Anything else 404.
 - `content`, `unknown`: 404 for everything.
 
 `/robots.txt` returns 200 on every host, including `127.0.0.1:3000`, the recommended container healthcheck target.
@@ -53,7 +53,7 @@ Drizzle + better-sqlite3, WAL. Timestamps are `integer({ mode: 'timestamp_ms' })
 | Column        | Notes                                                    |
 | ------------- | -------------------------------------------------------- |
 | `id`          | integer PK                                               |
-| `key`         | unique, base62, 7–8 chars                                |
+| `key`         | unique, `[0-9A-Za-z_-]{1,32}` (generated: base62, 7–8)   |
 | `kind`        | `link` \| `paste` \| `file`                              |
 | `target_url`  | links only; wiped on purge                               |
 | `content`     | pastes only; wiped on purge                              |
@@ -80,6 +80,8 @@ Indexes on `expires_at` and `created_by`.
 ### Keys
 
 `crypto.getRandomValues`, base62 with rejection sampling (no modulo bias), 7 chars. On a unique-constraint conflict, retry; after a few conflicts, use 8 chars.
+
+Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{1,32}$` (`shared/utils/keys.ts`). This covers custom keys imported from a legacy project and, later, user-chosen keys. Creating custom keys isn't part of the MVP.
 
 ## Auth
 

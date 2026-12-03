@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { KEY_CHARS, KEY_PATTERN } from '../utils/keys';
 
 // Shared by the /report form (UForm) and POST /api/reports (server).
 // Rules: docs/specs/mvp.md (Abuse handling). Pure module: no Nuxt auto-imports.
@@ -11,8 +12,7 @@ export const REPORT_DETAILS_MAX = 2000;
 /** Hidden form field: people leave it empty, naive bots fill it in. */
 export const REPORT_HONEYPOT_FIELD = 'website';
 
-const KEY = /^[0-9A-Za-z]{7,8}$/;
-const KEY_PATH = /^\/(?:view\/)?([0-9A-Za-z]{7,8})\/?$/;
+const KEY_PATH = new RegExp(`^/(?:view/)?(${KEY_CHARS})/?$`);
 
 /**
  * The item key in what a reporter typed: a bare key, a short URL (`<short-host>/<key>`)
@@ -22,7 +22,7 @@ const KEY_PATH = /^\/(?:view\/)?([0-9A-Za-z]{7,8})\/?$/;
  */
 export function extractItemKey(input: string): string | null {
   const value = input.trim();
-  if (KEY.test(value)) return value;
+  if (KEY_PATTERN.test(value)) return value;
 
   let url: URL;
   try {
