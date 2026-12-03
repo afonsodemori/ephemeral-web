@@ -14,7 +14,7 @@ In:
 
 Out (later, only when asked): raw content and file uploads on the user-content host, custom keys, persistent links, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests.
 
-The Terms of Use and the Privacy Policy (`app/utils/legal.ts`, `/terms`, `/privacy`) describe current behavior only. Any change to what is stored or for how long (configurable or persistent expiry, file uploads, a new processor) updates both pages and `legal.lastUpdated` in the same PR.
+The Terms of Use and the Privacy Policy (`shared/utils/legal.ts`, `/terms`, `/privacy`) describe current behavior only. Any change to what is stored or for how long (configurable or persistent expiry, file uploads, a new processor) updates both pages and `legal.lastUpdated` in the same PR.
 
 ## Pages (app host)
 
@@ -99,8 +99,8 @@ Validation uses one zod schema per form, shared by `UForm` and `readValidatedBod
 
 ## Abuse handling
 
-1. Anyone can report through `/report`. The report is stored in `reports`, and an email goes to `NUXT_ABUSE_NOTIFY_TO` through Resend's HTTP API (Nitro `$fetch`, no SDK). Without `NUXT_EMAIL_API_KEY`, the email is only logged (dev, tests). Reports are deleted after 90 days, as the Privacy Policy promises.
-2. The operator acts with SQL on the VPS: set `items.disabled_at`, set `users.banned_at`. The runbook holds the snippets.
+1. Anyone can report through `/report`. The report is stored in `reports`, and an email goes to `NUXT_ABUSE_NOTIFY_TO` through Resend's HTTP API (Nitro `$fetch`, no SDK). Without `NUXT_EMAIL_API_KEY`, the email is only logged (dev, tests) and `notified_at` stays null. Reports are deleted after 90 days by the hourly `reports:purge` task, as the Privacy Policy promises.
+2. The operator acts with SQL on the VPS: set `items.disabled_at`, set `users.banned_at`. The runbook ([docs/operations.md](../operations.md)) holds the snippets.
 
 ## Testing
 

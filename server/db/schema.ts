@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { REPORT_REASONS } from '../../shared/schemas/report';
 
 // Data model: docs/specs/mvp.md (Data model, Item lifecycle).
 
@@ -54,3 +55,29 @@ export const items = sqliteTable(
 
 export type Item = typeof items.$inferSelect;
 export type NewItem = typeof items.$inferInsert;
+
+// Abuse reports from /report. No IP addresses. Deleted after `legal.reportRetentionDays`
+// by the `reports:purge` task.
+export const reports = sqliteTable(
+  'reports',
+  {
+    id: integer('id').primaryKey(),
+    // Free text, not a foreign key: reports for unknown keys (typos) are kept too.
+    itemKey: text('item_key').notNull(),
+    reason: text('reason', { enum: REPORT_REASONS }).notNull(),
+    details: text('details').notNull(),
+    reporterEmail: text('reporter_email'),
+    createdAt: timestamp('created_at')
+      .notNull()
+      .$defaultFn(() => new Date()),
+    // Set once the email provider accepted the notification.
+    notifiedAt: timestamp('notified_at'),
+  },
+  (t) => [
+    index('reports_created_at_idx').on(t.createdAt),
+    check('reports_reason_check', sql`${t.reason} IN ('phishing', 'malware', 'spam', 'illegal', 'copyright', 'other')`),
+  ],
+);
+
+export type Report = typeof reports.$inferSelect;
+export type NewReport = typeof reports.$inferInsert;

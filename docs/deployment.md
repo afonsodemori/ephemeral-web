@@ -138,6 +138,15 @@ command="/fns/infra/bin/deploy-ephemeral-web.sh",restrict ssh-ed25519 AAAA... gi
 3. Recreates only this service and waits for its healthcheck. If it doesn't pass within 120s, it puts the previous tag back.
 4. Exits non-zero on any failure, so the workflow run fails. It prints no container logs, because workflow logs are public. Check them on the server.
 
-**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment. Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` and `NUXT_ADMIN_GITHUB_IDS` (numeric GitHub user IDs, comma-separated). nginx must pass `proxy_set_header Host $host;`.
+**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment. Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` and `NUXT_ADMIN_GITHUB_IDS` (numeric GitHub user IDs, comma-separated). For abuse report emails (Resend): `NUXT_EMAIL_API_KEY` (a Resend API key with sending access only), `NUXT_EMAIL_FROM` (an address on a domain verified in Resend, e.g. `Ephemeral <abuse@…>`) and `NUXT_ABUSE_NOTIFY_TO` (the operator's inbox). Without the API key, reports are still stored but the email is only logged.
+
+**nginx.** It must pass the original host and the client address:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For $remote_addr;
+```
+
+The report form rate-limits per IP, read from the first `X-Forwarded-For` entry. Overwrite the header with `$remote_addr` instead of appending (`$proxy_add_x_forwarded_for`), or a client could pick its own first entry and get around the limit. If a CDN or tunnel sits in front of nginx, restore the real client IP first (`real_ip` module), or every request shares the proxy's address.
 
 **Healthcheck.** infra checks `GET http://127.0.0.1:3000/robots.txt` with node's `fetch` (the image has no curl or wget). Keep that route cheap and returning 200 on any host. If you add a dedicated health route, update the healthcheck in infra.
