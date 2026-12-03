@@ -1,10 +1,21 @@
 <script setup lang="ts">
+  import type { DropdownMenuItem } from '@nuxt/ui';
+
   const { loggedIn, user, clear } = useUserSession();
 
   async function signOut() {
     await clear();
     await navigateTo('/');
   }
+
+  // Account actions live in one menu, so the header stays narrow on small screens and new entries have a home.
+  const accountItems = computed<DropdownMenuItem[][]>(() => {
+    if (!user.value) return [];
+    return [
+      [{ label: user.value.login, type: 'label', avatar: { src: user.value.avatarUrl ?? undefined, alt: '' } }],
+      [{ label: 'Sign out', icon: 'i-lucide-log-out', onSelect: signOut }],
+    ];
+  });
 
   const footerLinks = [
     { label: 'Terms', to: '/terms' },
@@ -19,16 +30,19 @@
   <div class="flex min-h-dvh flex-col">
     <!-- Full-height column: UMain's own min-height (viewport minus header) would push the footer below the fold. -->
     <!-- Keep title: UHeader builds the link's aria-label from the slot's text, and a component has none. -->
-    <UHeader title="Ephemeral" to="/">
+    <!-- No mobile toggle: the header has no menu body to open. -->
+    <UHeader title="Ephemeral" to="/" :toggle="false">
       <template #title>
         <AppLogo wordmark class="text-primary" />
       </template>
 
       <template #right>
-        <div v-if="loggedIn && user" class="flex items-center gap-3">
-          <UUser :name="user.login" :avatar="{ src: user.avatarUrl ?? undefined, alt: user.login }" size="sm" />
-          <UButton icon="i-lucide-log-out" label="Sign out" color="neutral" variant="ghost" @click="signOut" />
-        </div>
+        <UDropdownMenu v-if="loggedIn && user" :items="accountItems" :content="{ align: 'end' }">
+          <UButton color="neutral" variant="ghost" aria-label="Account menu" data-testid="account-menu">
+            <UAvatar :src="user.avatarUrl ?? undefined" :alt="user.login" size="sm" />
+            <span class="hidden sm:inline">{{ user.login }}</span>
+          </UButton>
+        </UDropdownMenu>
         <UButton v-else to="/auth/github" external icon="i-lucide-github" label="Sign in with GitHub" color="neutral" />
       </template>
     </UHeader>
