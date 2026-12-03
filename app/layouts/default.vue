@@ -14,9 +14,10 @@
 </script>
 
 <template>
-  <div>
+  <div class="flex min-h-dvh flex-col">
+    <!-- Full-height column: UMain's own min-height (viewport minus header) would push the footer below the fold. -->
     <!-- Keep title: UHeader builds the link's aria-label from the slot's text, and a component has none. -->
-    <UHeader title="ephemeral" to="/">
+    <UHeader title="Ephemeral" to="/">
       <template #title>
         <AppLogo wordmark class="text-primary" />
       </template>
@@ -30,7 +31,7 @@
       </template>
     </UHeader>
 
-    <UMain>
+    <UMain class="min-h-0 flex-1">
       <slot />
     </UMain>
 

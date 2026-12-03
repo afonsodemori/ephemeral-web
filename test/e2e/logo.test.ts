@@ -20,20 +20,20 @@ describe('logo', async () => {
   const svgOf = (html: string) => html.match(/<svg[\s\S]*?<\/svg>/)?.[0] ?? '';
   const openTag = (svg: string) => svg.match(/<svg[^>]*>/)?.[0] ?? '';
 
-  it('shows the mark with the "ephemeral" wordmark in the header', () => {
+  it('shows the mark with the "Ephemeral" wordmark in the header', () => {
     const svg = svgOf(header);
 
-    expect(header).toMatch(/aria-label="ephemeral"/);
-    expect(header.replace(/<[^>]+>/g, '')).toContain('ephemeral');
+    expect(header).toMatch(/aria-label="Ephemeral"/);
+    expect(header.replace(/<[^>]+>/g, '')).toContain('Ephemeral');
     expect(openTag(svg)).toContain('aria-hidden="true"');
     expect(openTag(svg)).not.toContain('role="img"');
   });
 
-  it('shows the mark alone, named "ephemeral", in the landing hero', () => {
+  it('shows the mark alone, named "Ephemeral", in the landing hero', () => {
     const svg = openTag(svgOf(hero));
 
     expect(svg).toContain('role="img"');
-    expect(svg).toContain('aria-label="ephemeral"');
+    expect(svg).toContain('aria-label="Ephemeral"');
     expect(svg).not.toContain('aria-hidden');
   });
 
