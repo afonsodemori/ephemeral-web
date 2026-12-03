@@ -79,6 +79,7 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 ## Conventions
 
 - Prettier formats (see `.prettierrc`), ESLint only lints. Don't enable `@nuxt/eslint` stylistic rules.
+- Components use semantic colors only (`primary`, `neutral`, `text-muted`, `bg-elevated`, …), never palette names (`amber-500`) or hex values. The primary color is set only in `app/app.config.ts` (color) and `app/assets/css/main.css` (shade per mode). Hex values are allowed only in the icon generator and the files it writes.
 - Record non-trivial decisions in `docs/decisions.md` (date, decision, why).
 - Docs and comments state what the app needs from its server (requirements, recommendations), never how the infra repo implements it: no infra paths, file names, users or env names.
 - For bigger features, plan first. If the plan is worth keeping, save it as `docs/specs/<feature>.md`.

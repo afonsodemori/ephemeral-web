@@ -2,6 +2,8 @@
 export default defineNuxtConfig({
   modules: ['@nuxt/eslint', '@nuxt/ui', 'nuxt-auth-utils'],
   css: ['~/assets/css/main.css'],
+  // Follow the device's light/dark setting (Nuxt UI's default, stated for intent). No toggle.
+  colorMode: { preference: 'system' },
   runtimeConfig: {
     // Relative paths resolve against the working directory.
     // Override per environment: NUXT_DATABASE_PATH, NUXT_MIGRATIONS_DIR
