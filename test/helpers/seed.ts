@@ -11,6 +11,9 @@ export interface Seed {
   disabledAt?: number;
   deletedAt?: number;
   purgedAt?: number;
+  /** Needs a users row (foreign key): sign the user in first. */
+  createdBy?: number;
+  createdAt?: number;
 }
 
 /**
@@ -23,15 +26,16 @@ export function seed(dbPath: string, item: Seed) {
   try {
     sqlite
       .prepare(
-        `INSERT INTO items (key, kind, target_url, content, created_at, expires_at, disabled_at, deleted_at, purged_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (key, kind, target_url, content, created_by, created_at, expires_at, disabled_at, deleted_at, purged_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         item.key,
         item.kind ?? 'link',
         item.targetUrl === undefined ? 'https://example.com/target?q=1' : item.targetUrl,
         item.content ?? null,
-        now,
+        item.createdBy ?? null,
+        item.createdAt ?? now,
         item.expiresAt === undefined ? now + 7 * DAY_MS : item.expiresAt,
         item.disabledAt ?? null,
         item.deletedAt ?? null,

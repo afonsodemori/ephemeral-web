@@ -72,7 +72,7 @@ Indexes on `expires_at` and `created_by`.
 
 - **Live** = not disabled, deleted or purged, and `expires_at > now`. One `isLive()` helper, used on every read.
 - **Tombstones:** purging wipes `target_url`, `content` and `created_by` and sets `purged_at`. The row and its key stay, so a key is never handed out twice and the short host can answer 410 instead of 404.
-- Owner delete: sets `deleted_at` and tombstones immediately.
+- Owner delete: sets `deleted_at` and tombstones immediately. Only a live item can be deleted; anything else (unknown, not the caller's, expired, disabled, already gone) answers 404, so keys can't be probed and disabled items keep their payload for abuse review.
 - Scheduled task `items:purge` (hourly): tombstones items that have expired.
 
 ### Keys

@@ -1,4 +1,4 @@
-import { and, count, eq, gt, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 
@@ -40,4 +40,84 @@ export function countCreatedSince(db: Db, githubId: number, since: Date): number
     .get();
 
   return row?.n ?? 0;
+}
+
+/** Most items the dashboard lists. The quota keeps a user at about 700 live items. */
+export const LIST_LIMIT = 1000;
+/** Characters of a paste shown in the dashboard list. */
+export const PREVIEW_CHARS = 100;
+
+/** SQL form of `isLive()`, to filter in the query. Keep the two in step. */
+function liveCondition(now: Date) {
+  return and(
+    isNull(items.disabledAt),
+    isNull(items.deletedAt),
+    isNull(items.purgedAt),
+    or(isNull(items.expiresAt), gt(items.expiresAt, now)),
+  );
+}
+
+export interface ListedItem {
+  key: string;
+  kind: Item['kind'];
+  targetUrl: string | null;
+  /** First `PREVIEW_CHARS` characters of a paste, plus `…` if longer. Null for other kinds. */
+  preview: string | null;
+  createdAt: Date;
+  expiresAt: Date | null;
+}
+
+/**
+ * The user's live items, newest first, at most `limit`. Loads only the start of
+ * each paste (SQLite's `substr` counts characters, so it never splits one).
+ */
+export function listLiveItems(db: Db, githubId: number, now = new Date(), limit = LIST_LIMIT): ListedItem[] {
+  const rows = db
+    .select({
+      key: items.key,
+      kind: items.kind,
+      targetUrl: items.targetUrl,
+      head: sql<string | null>`substr(${items.content}, 1, ${PREVIEW_CHARS + 1})`,
+      createdAt: items.createdAt,
+      expiresAt: items.expiresAt,
+      disabledAt: items.disabledAt,
+      deletedAt: items.deletedAt,
+      purgedAt: items.purgedAt,
+    })
+    .from(items)
+    .where(and(eq(items.createdBy, githubId), liveCondition(now)))
+    .orderBy(desc(items.createdAt), desc(items.id))
+    .limit(limit)
+    .all();
+
+  return rows
+    .filter((row) => isLive(row, now))
+    .map(({ key, kind, targetUrl, head, createdAt, expiresAt }) => ({
+      key,
+      kind,
+      targetUrl,
+      preview:
+        kind === 'paste' && head !== null
+          ? head.length > PREVIEW_CHARS
+            ? `${head.slice(0, PREVIEW_CHARS)}…`
+            : head
+          : null,
+      createdAt,
+      expiresAt,
+    }));
+}
+
+/**
+ * Owner delete: sets `deletedAt` and tombstones the item at once (payload and
+ * creator wiped, `purgedAt` set). Only a live item of this user can be deleted.
+ * Returns false otherwise (unknown key, someone else's item, not live).
+ */
+export function deleteOwnItem(db: Db, key: string, githubId: number, now = new Date()): boolean {
+  const result = db
+    .update(items)
+    .set({ targetUrl: null, content: null, createdBy: null, deletedAt: now, purgedAt: now })
+    .where(and(eq(items.key, key), eq(items.createdBy, githubId), liveCondition(now)))
+    .run();
+
+  return result.changes > 0;
 }

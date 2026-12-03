@@ -1,0 +1,126 @@
+import { eq } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { items, type NewItem } from '../../server/db/schema';
+import { openDb, type Db } from '../../server/db/client';
+import { deleteOwnItem, listLiveItems } from '../../server/utils/items';
+import { upsertUser } from '../../server/utils/users';
+import { migrationsDir, tempDbPath } from '../helpers/env';
+
+let db: Db;
+const now = new Date('2026-12-02T12:00:00Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
+const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
+
+beforeEach(() => {
+  db = openDb(tempDbPath());
+  migrate(db, { migrationsFolder: migrationsDir });
+  upsertUser(db, { githubId: 1, login: 'alice', avatarUrl: null });
+  upsertUser(db, { githubId: 2, login: 'bob', avatarUrl: null });
+});
+
+function insert(key: string, fields: Partial<NewItem> = {}) {
+  db.insert(items)
+    .values({
+      key,
+      kind: 'link',
+      targetUrl: 'https://example.com/',
+      createdBy: 1,
+      createdAt: at(-60_000),
+      expiresAt: at(DAY_MS),
+      ...fields,
+    })
+    .run();
+}
+
+const row = (key: string) => db.select().from(items).where(eq(items.key, key)).get()!;
+
+describe('listLiveItems', () => {
+  it('lists only the user’s live items, newest first', () => {
+    insert('Old0001', { createdAt: at(-3 * 60_000) });
+    insert('New0001', { createdAt: at(-60_000) });
+    insert('Mid0001', { createdAt: at(-2 * 60_000), kind: 'paste', targetUrl: null, content: 'hi' });
+    insert('Bob0001', { createdBy: 2 });
+    insert('Exp0001', { expiresAt: now }); // expires exactly now: not live
+    insert('Dis0001', { disabledAt: at(-1) });
+    insert('Del0001', { deletedAt: at(-1) });
+    insert('Pur0001', { purgedAt: at(-1) });
+
+    const list = listLiveItems(db, 1, now);
+
+    expect(list.map((i) => i.key)).toEqual(['New0001', 'Mid0001', 'Old0001']);
+    expect(list[0]).toEqual({
+      key: 'New0001',
+      kind: 'link',
+      targetUrl: 'https://example.com/',
+      preview: null,
+      createdAt: at(-60_000),
+      expiresAt: at(DAY_MS),
+    });
+  });
+
+  it('includes persistent items (no expiry)', () => {
+    insert('Pers001', { expiresAt: null });
+
+    expect(listLiveItems(db, 1, now).map((i) => i.key)).toEqual(['Pers001']);
+  });
+
+  it('caps the list at `limit`, dropping the oldest', () => {
+    for (let i = 0; i < 5; i++) insert(`Lim000${i}`, { createdAt: at(-i * 1000) });
+
+    expect(listLiveItems(db, 1, now, 3).map((i) => i.key)).toEqual(['Lim0000', 'Lim0001', 'Lim0002']);
+  });
+
+  it.each([
+    ['short text as is', 'hello\nworld', 'hello\nworld'],
+    ['exactly 100 characters as is', 'a'.repeat(100), 'a'.repeat(100)],
+    ['longer text cut at 100 characters', 'a'.repeat(101), `${'a'.repeat(100)}…`],
+    ['multi-byte text cut by characters', '€'.repeat(150), `${'€'.repeat(100)}…`],
+  ])('previews %s', (_, content, preview) => {
+    insert('Paste01', { kind: 'paste', targetUrl: null, content });
+
+    expect(listLiveItems(db, 1, now)[0]!.preview).toBe(preview);
+  });
+});
+
+describe('deleteOwnItem', () => {
+  it('sets deletedAt and tombstones the owner’s live item', () => {
+    insert('Mine001', { kind: 'paste', targetUrl: null, content: 'secret' });
+
+    expect(deleteOwnItem(db, 'Mine001', 1, now)).toBe(true);
+    expect(row('Mine001')).toMatchObject({
+      targetUrl: null,
+      content: null,
+      createdBy: null,
+      deletedAt: now,
+      purgedAt: now,
+    });
+    expect(listLiveItems(db, 1, now)).toEqual([]);
+  });
+
+  it('refuses someone else’s item and leaves it untouched', () => {
+    insert('Bob0001', { createdBy: 2 });
+
+    expect(deleteOwnItem(db, 'Bob0001', 1, now)).toBe(false);
+    expect(row('Bob0001')).toMatchObject({ createdBy: 2, targetUrl: 'https://example.com/', deletedAt: null });
+  });
+
+  it.each<[string, Partial<NewItem>]>([
+    ['expired', { expiresAt: at(-1) }],
+    ['disabled', { disabledAt: at(-1) }],
+    ['deleted', { deletedAt: at(-1) }],
+  ])('refuses an %s item', (_, fields) => {
+    insert('Gone001', fields);
+
+    expect(deleteOwnItem(db, 'Gone001', 1, now)).toBe(false);
+    expect(row('Gone001').targetUrl).toBe('https://example.com/');
+  });
+
+  it('refuses an unknown key and a second delete', () => {
+    insert('Once001');
+
+    expect(deleteOwnItem(db, 'Nope001', 1, now)).toBe(false);
+    expect(deleteOwnItem(db, 'Once001', 1, now)).toBe(true);
+    expect(deleteOwnItem(db, 'Once001', 1, now)).toBe(false);
+  });
+});
