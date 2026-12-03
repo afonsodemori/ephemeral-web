@@ -2,7 +2,7 @@
   definePageMeta({ middleware: 'guest' });
 
   useSeoMeta({
-    title: 'ephemeral: short links and pastes that expire',
+    title: 'Ephemeral: short links and pastes that expire',
     description:
       'Shorten a link or share a text paste. Everything expires within 7 days. Sign in with GitHub to create.',
   });
@@ -31,7 +31,21 @@
     <UPageHero
       title="Short links and pastes that expire"
       description="Shorten a link or share a text paste. Everything is gone within 7 days. Sign in with GitHub to create one."
-    />
+    >
+      <template #footer>
+        <div class="flex flex-col items-center gap-3">
+          <UButton to="/auth/github" external icon="i-lucide-github" label="Sign in with GitHub" size="xl" />
+          <!-- prettier-ignore: on its own line, the period would render with a space before it. -->
+          <!-- prettier-ignore -->
+          <p class="text-sm text-muted">
+            By signing in you agree to the
+            <NuxtLink to="/terms" class="underline hover:text-default">Terms of Use</NuxtLink>
+            and
+            <NuxtLink to="/privacy" class="underline hover:text-default">Privacy Policy</NuxtLink>.
+          </p>
+        </div>
+      </template>
+    </UPageHero>
 
     <UPageSection :features="features" />
   </div>
