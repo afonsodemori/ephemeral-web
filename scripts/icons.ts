@@ -1,0 +1,198 @@
+/**
+ * The static icons (docs/specs/branding.md, "Static icons"): the dark version of the mark,
+ * amber-400 on a neutral-900 tile. Pure functions on Node built-ins only, so plain Node runs them
+ * (scripts/generate-icons.ts) and the unit tests check the committed files against them.
+ *
+ * These icons are the fixed brand: they don't follow the color mode or the theme. That's why this
+ * file, and the files it writes, are the only places in the repo with hex colors.
+ */
+import { crc32, deflateSync } from 'node:zlib';
+import { face, hand, path, pixels, viewBox } from '../shared/logo-mark.ts';
+
+/** Tailwind v4 amber-400, `oklch(82.8% 0.189 84.429)` clipped to sRGB. */
+export const AMBER_400 = '#ffb900';
+/** Tailwind v4 neutral-900, `oklch(20.5% 0 0)` clipped to sRGB. */
+export const NEUTRAL_900 = '#171717';
+/** The tile's corner radius, in viewBox units. */
+export const TILE_RX = 14;
+
+/** The viewBox is a square starting at 0,0: its side, in mark units. */
+const SIDE = Number(viewBox.split(' ')[2]);
+
+/** `public/favicon.svg`: the mark at its native position on a rounded neutral-900 tile. */
+export function faviconSvg(): string {
+  const rects = pixels.map(
+    (p) => `    <rect x="${p.x}" y="${p.y}" width="${p.size}" height="${p.size}" opacity="${p.opacity}"/>`,
+  );
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">`,
+    `  <rect width="${SIDE}" height="${SIDE}" rx="${TILE_RX}" fill="${NEUTRAL_900}"/>`,
+    `  <g fill="${AMBER_400}">`,
+    `    <path fill-rule="evenodd" d="${path}"/>`,
+    ...rects,
+    '  </g>',
+    '</svg>',
+    '',
+  ].join('\n');
+}
+
+// --- Rasterizer -------------------------------------------------------------------------------
+
+/** Distance from (x, y) to the segment a–b. */
+function distanceToSegment(x: number, y: number, a: readonly number[], b: readonly number[]) {
+  const [ax, ay] = a as [number, number];
+  const [bx, by] = b as [number, number];
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+}
+
+/** The mark's opacity at a point in viewBox units: 1 on the face, a pixel's opacity, else 0. */
+export function markAlpha(x: number, y: number): number {
+  if (x < face.cut && Math.hypot(x - face.cx, y - face.cy) <= face.r) {
+    // The hand is a stroke with round caps and joins: a chain of capsules, cut out of the face.
+    for (let i = 1; i < hand.points.length; i++) {
+      if (distanceToSegment(x, y, hand.points[i - 1]!, hand.points[i]!) <= hand.width / 2) return 0;
+    }
+    return 1;
+  }
+  for (const p of pixels) {
+    if (x >= p.x && x < p.x + p.size && y >= p.y && y < p.y + p.size) return p.opacity;
+  }
+  return 0;
+}
+
+/** Whether a point in viewBox units is on the tile: the full square, or rounded by `TILE_RX`. */
+function onTile(x: number, y: number, rounded: boolean): boolean {
+  if (x < 0 || y < 0 || x > SIDE || y > SIDE) return false;
+  if (!rounded) return true;
+  const dx = Math.max(TILE_RX - x, x - (SIDE - TILE_RX), 0);
+  const dy = Math.max(TILE_RX - y, y - (SIDE - TILE_RX), 0);
+  return dx * dx + dy * dy <= TILE_RX * TILE_RX;
+}
+
+function rgb(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Supersampling grid per output pixel (SAMPLES × SAMPLES). */
+const SAMPLES = 8;
+
+/**
+ * Renders the icon at `size` × `size` px as RGBA. Each sample point blends the mark over the tile;
+ * a pixel takes the average color of its samples on the tile, and the share of them as its alpha.
+ * With `rounded: false` the tile fills the square, so every pixel is opaque.
+ */
+export function renderIcon(size: number, { rounded }: { rounded: boolean }): Uint8Array {
+  const tile = rgb(NEUTRAL_900);
+  const mark = rgb(AMBER_400);
+  const out = new Uint8Array(size * size * 4);
+  const scale = SIDE / size;
+
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      let covered = 0;
+      const sum = [0, 0, 0];
+      for (let sy = 0; sy < SAMPLES; sy++) {
+        for (let sx = 0; sx < SAMPLES; sx++) {
+          const x = (px + (sx + 0.5) / SAMPLES) * scale;
+          const y = (py + (sy + 0.5) / SAMPLES) * scale;
+          if (!onTile(x, y, rounded)) continue;
+          const a = markAlpha(x, y);
+          covered++;
+          for (let c = 0; c < 3; c++) sum[c]! += tile[c]! * (1 - a) + mark[c]! * a;
+        }
+      }
+      const i = (py * size + px) * 4;
+      for (let c = 0; c < 3; c++) out[i + c] = covered ? Math.round(sum[c]! / covered) : 0;
+      out[i + 3] = Math.round((covered / (SAMPLES * SAMPLES)) * 255);
+    }
+  }
+  return out;
+}
+
+// --- PNG and ICO ------------------------------------------------------------------------------
+
+export const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function chunk(type: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, 'ascii');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+  return Buffer.concat([head, data, crc]);
+}
+
+/**
+ * Encodes RGBA pixels as an 8-bit PNG. With `alpha: false` the alpha channel is dropped
+ * (color type 2, RGB): for opaque images such as the apple-touch icon.
+ */
+export function encodePng(size: number, rgba: Uint8Array, { alpha }: { alpha: boolean }): Buffer {
+  const channels = alpha ? 4 : 3;
+  const raw = Buffer.alloc(size * (size * channels + 1));
+  for (let y = 0; y < size; y++) {
+    const row = y * (size * channels + 1);
+    raw[row] = 0; // filter: none
+    for (let x = 0; x < size; x++) {
+      for (let c = 0; c < channels; c++) {
+        raw[row + 1 + x * channels + c] = rgba[(y * size + x) * 4 + c]!;
+      }
+    }
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = alpha ? 6 : 2; // color type: RGBA or RGB
+  // compression, filter and interlace methods: 0
+
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** Wraps square PNGs (at most 256 px) in an ICO file, one directory entry per image. */
+export function buildIco(images: { size: number; png: Buffer }[]): Buffer {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0); // reserved
+  header.writeUInt16LE(1, 2); // type: icon
+  header.writeUInt16LE(images.length, 4);
+
+  let offset = header.length + 16 * images.length;
+  const entries = images.map(({ size, png }) => {
+    const entry = Buffer.alloc(16);
+    entry[0] = size % 256; // width (0 means 256)
+    entry[1] = size % 256; // height
+    entry[2] = 0; // palette colors
+    entry[3] = 0; // reserved
+    entry.writeUInt16LE(1, 4); // color planes
+    entry.writeUInt16LE(32, 6); // bits per pixel
+    entry.writeUInt32LE(png.length, 8);
+    entry.writeUInt32LE(offset, 12);
+    offset += png.length;
+    return entry;
+  });
+
+  return Buffer.concat([header, ...entries, ...images.map((i) => i.png)]);
+}
+
+/** The three files the generator writes into `public/`, by name. */
+export function iconFiles(): Record<string, string | Buffer> {
+  const favicon = (size: number) => ({
+    size,
+    png: encodePng(size, renderIcon(size, { rounded: true }), { alpha: true }),
+  });
+  return {
+    'favicon.svg': faviconSvg(),
+    'favicon.ico': buildIco([favicon(16), favicon(32)]),
+    // iOS rounds the corners itself: a full-bleed, opaque square.
+    'apple-touch-icon.png': encodePng(180, renderIcon(180, { rounded: false }), { alpha: false }),
+  };
+}

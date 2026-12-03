@@ -13,7 +13,7 @@ URL shortener plus expiring text pastes and file sharing. Small solo project: ke
 
 Run everything inside the devcontainer. `node_modules` is a Docker volume, so never run npm on the host.
 
-- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`, `npm run format` / `format:check`, `npm run typecheck`, `npm run test` (`test:unit`, `test:integration`, `test:e2e`), `npm run db:generate`
+- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`, `npm run format` / `format:check`, `npm run typecheck`, `npm run test` (`test:unit`, `test:integration`, `test:e2e`), `npm run db:generate`, `npm run icons` (rewrites the static icons in `public/`)
 - CI runs `lint`, `format:check`, `typecheck`, `test` and `build`. Run them before pushing
 - The Makefile only wraps them (`make dev`, ...). Don't put logic there that npm scripts can hold
 - `postinstall` runs `nuxt prepare`: `.nuxt/` must exist for TypeScript and ESLint to work
