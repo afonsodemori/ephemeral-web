@@ -192,10 +192,10 @@ Unit tests run in plain Node, with no `@vue/test-utils` or DOM library, and `app
 
 ## Issues
 
-Suggested order: A → B → C.
+Suggested order: #39 → #40 → #41.
 
 | Issue | Title                                               | Depends on |
 | ----- | --------------------------------------------------- | ---------- |
-| A     | Theme: amber primary color, system color mode       | –          |
-| B     | Logo mark: `AppLogo` in the header and landing page | A          |
-| C     | Favicons and app icons (static, dark version)       | B          |
+| #39   | Theme: amber primary color, system color mode       | #38        |
+| #40   | Logo mark: `AppLogo` in the header and landing page | #39        |
+| #41   | Favicons and app icons (static, dark version)       | #40        |
