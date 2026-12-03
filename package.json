@@ -16,7 +16,8 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:e2e": "vitest run --project e2e",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "icons": "node scripts/generate-icons.ts"
   },
   "dependencies": {
     "@nuxt/ui": "^4.13.1",

@@ -2,6 +2,16 @@
 export default defineNuxtConfig({
   modules: ['@nuxt/eslint', '@nuxt/ui', 'nuxt-auth-utils'],
   css: ['~/assets/css/main.css'],
+  app: {
+    head: {
+      // The static icons (docs/specs/branding.md), written by `npm run icons`. Set here, never per page.
+      link: [
+        { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
+        { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+      ],
+    },
+  },
   // Follow the device's light/dark setting (Nuxt UI's default, stated for intent). No toggle.
   colorMode: { preference: 'system' },
   runtimeConfig: {
@@ -30,10 +40,10 @@ export default defineNuxtConfig({
     '/view/**': { headers: { 'X-Robots-Tag': 'noindex' } },
   },
   typescript: {
-    // Typecheck tests and the Vitest config, which no generated tsconfig includes.
+    // Typecheck tests, scripts and the Vitest config, which no generated tsconfig includes.
     nodeTsConfig: {
       compilerOptions: { types: ['node'] },
-      include: ['../test/**/*', '../vitest.config.ts', '../drizzle.config.ts'],
+      include: ['../test/**/*', '../scripts/**/*', '../vitest.config.ts', '../drizzle.config.ts'],
       // Test-only server handlers use Nitro auto-imports: the server tsconfig checks them.
       exclude: ['../test/fixtures/server/**/*'],
     },
