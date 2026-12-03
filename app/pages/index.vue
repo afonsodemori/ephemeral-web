@@ -1,11 +1,10 @@
 <script setup lang="ts">
   definePageMeta({ middleware: 'guest' });
 
-  useSeoMeta({
-    title: 'Ephemeral: short links and pastes that expire',
-    description:
-      'Shorten a link or share a text paste. Everything expires within 7 days. Sign in with GitHub to create.',
-  });
+  const title = 'Ephemeral: short links and pastes that expire';
+  const description =
+    'Shorten a link or share a text paste. Everything expires within 7 days. Sign in with GitHub to create.';
+  useSeoMeta({ title, description, ogTitle: title, ogDescription: description });
 
   const features = [
     {

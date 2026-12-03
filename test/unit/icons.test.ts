@@ -1,6 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AMBER_400, NEUTRAL_900, PNG_SIGNATURE, faviconSvg, renderIcon } from '../../scripts/icons.ts';
+import {
+  AMBER_400,
+  MASKABLE_MARK_SCALE,
+  NEUTRAL_900,
+  OG_HEIGHT,
+  OG_WIDTH,
+  PNG_SIGNATURE,
+  faviconSvg,
+  manifest,
+  render,
+  renderIcon,
+} from '../../scripts/icons.ts';
 
 const read = (name: string) => readFileSync(new URL(`../../public/${name}`, import.meta.url));
 
@@ -55,5 +66,61 @@ describe('static icons', () => {
 
     const square = renderIcon(size, { rounded: false });
     expect(pixel(square, size, 0, 0)).toEqual([...rgb(NEUTRAL_900), 255]);
+  });
+});
+
+describe('manifest and social preview', () => {
+  it('commits public/site.webmanifest as manifest() writes it (run `npm run icons`)', () => {
+    const text = read('site.webmanifest').toString('utf8');
+    expect(text).toBe(manifest());
+
+    const data = JSON.parse(text);
+    expect(data).toMatchObject({
+      name: 'Ephemeral',
+      short_name: 'Ephemeral',
+      start_url: '/',
+      display: 'standalone',
+      theme_color: NEUTRAL_900,
+      background_color: NEUTRAL_900,
+    });
+    expect(data.icons).toEqual([
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ]);
+  });
+
+  it.each([
+    ['icon-192.png', 192, 192, 6],
+    ['icon-512.png', 512, 512, 6],
+    ['icon-maskable-512.png', 512, 512, 2],
+    ['og-image.png', OG_WIDTH, OG_HEIGHT, 2],
+  ])('commits %s at %i×%i (color type %i)', (name, width, height, colorType) => {
+    const png = read(name);
+    expect(pngSize(png)).toEqual({ width, height });
+    expect(png[25]).toBe(colorType); // 6: RGBA, 2: RGB (opaque)
+  });
+
+  it('keeps the maskable mark inside the safe zone (a circle of radius 40%)', () => {
+    const size = 100;
+    const icon = render(size, size, { rounded: false, markSize: size * MASKABLE_MARK_SCALE });
+    const tile = [...rgb(NEUTRAL_900), 255];
+
+    expect(pixel(icon, size, 0, 0)).toEqual(tile);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) > 0.4 * size) {
+          expect(pixel(icon, size, x, y)).toEqual(tile);
+        }
+      }
+    }
+  });
+
+  it('centers the mark on the social preview image', () => {
+    const [width, height] = [120, 63];
+    const image = render(width, height, { rounded: false, markSize: 36 });
+
+    expect(pixel(image, width, 0, 0)).toEqual([...rgb(NEUTRAL_900), 255]);
+    expect(pixel(image, width, width / 2 - 8, Math.floor(height / 2) + 6)).toEqual([...rgb(AMBER_400), 255]); // face
   });
 });

@@ -158,6 +158,40 @@ link: [
 
 Nitro serves `public/` **before** `server/middleware/host.ts` runs. So the icons answer 200 on every host (app, short-link, user-content), and their paths never reach the short-key route. That's fine for icons. Don't add `public/robots.txt` (see CLAUDE.md).
 
+## Manifest and social preview (#45)
+
+Same fixed brand as the static icons: the amber-400 mark on neutral-900, never the theme. The generator writes every file, the manifest included, because it holds hex colors.
+
+| File                           | Content                                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `public/site.webmanifest`      | The web app manifest (fields below)                                                                |
+| `public/icon-192.png`          | 192 px, the rounded tile with the mark, like the favicons (transparent corners)                    |
+| `public/icon-512.png`          | 512 px, the same                                                                                   |
+| `public/icon-maskable-512.png` | 512 px, opaque, full bleed: the mark at 75% of the icon, centered                                  |
+| `public/og-image.png`          | 1200×630, opaque neutral-900, the mark at 360 px, centered. No text: the meta tags carry the words |
+
+### Manifest
+
+`name` and `short_name` "Ephemeral", `start_url` `/` (it sends signed-in users to `/dashboard`), `display` `standalone`, `theme_color` and `background_color` neutral-900, and the three icons above (the last with `purpose: "maskable"`). Linked once in `nuxt.config.ts` `app.head.link` (`rel="manifest"`), next to the favicons.
+
+The maskable safe zone is a circle with a radius of 40% of the icon. The mark's farthest point is about 22.5 units from its center (of 64), so at 75% it reaches about 26%: well inside.
+
+### Generator
+
+`render(width, height, { rounded, markSize })` draws any canvas: the tile fills it and the mark fills a `markSize` square at its center. `renderIcon(size)` is `render(size, size, { markSize: size })`, so the favicons stay byte-identical. `encodePng` takes a width and a height. `manifest()` returns the manifest's JSON text. Pixels away from the mark on opaque canvases skip supersampling, so the OG image renders in about a second.
+
+### Meta
+
+- `app/app.vue` sets the shared tags once: `og:type` `website`, `og:site_name`, `og:image` (absolute: `new URL('/og-image.png', runtimeConfig.public.appUrl)`, never a hardcoded host) with its width, height and alt, and `twitter:card` `summary_large_image`.
+- Each page sets `og:title` and `og:description` next to its `title` and `description`.
+- Paste pages (`/view/:key`) get a generic preview: "Paste · Ephemeral" and a fixed description. Never the paste's text or key.
+- The short-link and user-content hosts never render the app shell (plain-text 404s), so they carry no app meta. The `public/` files answer there too, as with the favicons.
+
+### Tests
+
+- Unit: the committed `site.webmanifest` equals `manifest()`, with the owner's values; the PNGs' headers give 192, 512, 512 (opaque) and 1200×630 (opaque); the maskable render has no mark outside the safe zone.
+- e2e: the app host's `<head>` links the manifest and has the OG and Twitter meta with an absolute `og:image` on the app host; paste pages have the generic preview; the manifest is served as `application/manifest+json` and the images as `image/png`; the short-link and user-content hosts have no app meta.
+
 ## Tests
 
 Unit tests run in plain Node, with no `@vue/test-utils` or DOM library, and `app.config.ts` needs Nuxt's `defineAppConfig` global. So the theme and the logo are tested end to end on the server-rendered HTML (the `request()` helper in `test/helpers/request.ts`), and no dev dependency is added.
@@ -176,11 +210,12 @@ Unit tests run in plain Node, with no `@vue/test-utils` or DOM library, and `app
 ## Out of scope (separate future issues)
 
 - Animated mark (pixels dissolving or reassembling, for example as a loading indicator)
-- OG and social preview images
 - A light/dark toggle
 - A user-selectable theme color
-- PWA manifest and icons
 - A simplified small-size mark
+- Service worker, offline support and install prompts; per-paste dynamic OG images
+
+The PWA manifest and the OG image are #45 (see above).
 
 ## Acceptance
 
@@ -199,3 +234,4 @@ Suggested order: #39 → #40 → #41.
 | #39   | Theme: amber primary color, system color mode       | #38        |
 | #40   | Logo mark: `AppLogo` in the header and landing page | #39        |
 | #41   | Favicons and app icons (static, dark version)       | #40        |
+| #45   | PWA manifest, OG and social preview images          | #41        |

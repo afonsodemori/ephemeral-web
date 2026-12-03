@@ -8,10 +8,10 @@
     type ReportReason,
   } from '#shared/schemas/report';
 
-  useSeoMeta({
-    title: 'Report abuse · Ephemeral',
-    description: 'Report a short link or paste on Ephemeral that is used for phishing, malware, spam or other abuse.',
-  });
+  const title = 'Report abuse · Ephemeral';
+  const description =
+    'Report a short link or paste on Ephemeral that is used for phishing, malware, spam or other abuse.';
+  useSeoMeta({ title, description, ogTitle: title, ogDescription: description });
 
   const route = useRoute();
   const initialKey = typeof route.query.key === 'string' ? route.query.key : '';

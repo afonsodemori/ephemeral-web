@@ -12,7 +12,13 @@
   const key = String(route.params.key);
   const config = useRuntimeConfig().public;
 
-  useSeoMeta({ title: 'Paste · Ephemeral', robots: 'noindex, nofollow' });
+  // A generic preview: never the paste's text or key.
+  useSeoMeta({
+    title: 'Paste · Ephemeral',
+    ogTitle: 'Paste · Ephemeral',
+    ogDescription: 'A text paste shared with Ephemeral. It expires within 7 days.',
+    robots: 'noindex, nofollow',
+  });
 
   const { data, error } = await useFetch<Paste>(`/api/pastes/${encodeURIComponent(key)}`);
 
