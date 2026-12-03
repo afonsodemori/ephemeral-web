@@ -30,6 +30,12 @@ export default defineNuxtConfig({
     },
   },
   nitro: {
+    // Scheduled tasks run inside the Node server (no external cron).
+    experimental: { tasks: true },
+    scheduledTasks: {
+      // Hourly: tombstone expired items (server/tasks/items/purge.ts).
+      '0 * * * *': ['items:purge'],
+    },
     typescript: {
       tsConfig: { include: ['../test/fixtures/server/**/*'] },
     },
