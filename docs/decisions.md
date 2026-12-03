@@ -4,6 +4,7 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-03
 
+- **`/health.json` on every host reports `host` + `role`, and `version` instead of `commit`** (owner, #52). `host` is the `Host` header as received, and `role` is how the app classified it, so one response tells you which host answered and whether routing saw it right. `version` is the image tag (`<branch-slug>-<sha7>`): it holds the commit plus the branch. `version` and `built_at` are baked in by the image build, because one image serves every environment, while `env` comes from the runtime var `NUXT_ENVIRONMENT`. `status` runs `SELECT 1` (503 `down` on failure), so the route can serve as the container healthcheck and deploy gate.
 - **Accepted keys are broader than generated keys** (owner, #49). Legacy short URLs imported from another project include custom keys, so the short host and the report form accept any key matching `^[0-9A-Za-z_-]{1,32}$`, the pattern planned for user-chosen keys. Generated keys stay random base62, 7–8 chars. The pattern lives in one pure module (`shared/utils/keys.ts`). The DB has no `CHECK` on `key`, so no migration.
 - **PWA manifest: "Ephemeral", `standalone`, starting at `/`** (owner, #45). `/` already sends signed-in users to the dashboard. The generator writes the manifest, since it holds the tile's hex color.
 - **The OG image is the mark only, with no text** (owner, #45). The rasterizer has no font rendering, and drawing the wordmark from path data would add a second geometry source to maintain. `og:title` and `og:description` carry the words.

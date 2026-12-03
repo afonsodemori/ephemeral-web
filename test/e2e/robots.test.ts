@@ -27,8 +27,8 @@ describe('/robots.txt', async () => {
     expect(res.body).toContain('Disallow: /');
   });
 
-  // The container healthcheck requests 127.0.0.1:3000/robots.txt.
-  it('answers 200 for the healthcheck host', async () => {
+  // Servers that haven't switched to /health.json yet still check 127.0.0.1:3000/robots.txt.
+  it('answers 200 on 127.0.0.1', async () => {
     const res = await request('/robots.txt', { host: '127.0.0.1:3000' });
 
     expect(res.status).toBe(200);

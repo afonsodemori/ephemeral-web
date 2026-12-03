@@ -37,7 +37,9 @@ Paste text is never rendered as HTML or markdown (no `v-html`). The app host sho
 - `short`: `/` → 302 to the app host. `/:key` (any key matching `^[0-9A-Za-z_-]{1,32}$`) → redirect. Anything else 404.
 - `content`, `unknown`: 404 for everything.
 
-`/robots.txt` returns 200 on every host, including `127.0.0.1:3000`, the recommended container healthcheck target.
+`/robots.txt` and `/health.json` answer on every host, including `127.0.0.1:3000`.
+
+`/health.json` (#52) is the recommended container healthcheck target. It returns `status` (`up`, or `down` with 503 when `SELECT 1` fails), `service` (`ephemeral-web`), `host` (the `Host` header), `role`, `env` (`NUXT_ENVIRONMENT`), `version` (image tag, `dev` outside a CI image) and `built_at` (image build time, or `null`). It is sent with `Cache-Control: no-store`.
 
 ## Redirects
 

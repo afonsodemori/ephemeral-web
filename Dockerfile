@@ -20,6 +20,11 @@ ENV NODE_ENV=production \
 COPY --from=build --chown=node:node /app/.output ./.output
 # Applied at startup by server/plugins/migrations.ts.
 COPY --from=build --chown=node:node /app/server/db/migrations ./migrations
+# Reported by /health.json. Set by the image workflow; last, so earlier layers stay cached.
+ARG BUILD_VERSION=dev
+ARG BUILD_TIME=
+ENV NUXT_BUILD_VERSION=$BUILD_VERSION \
+    NUXT_BUILD_TIME=$BUILD_TIME
 USER node
 EXPOSE 3000
 CMD ["node", ".output/server/index.mjs"]

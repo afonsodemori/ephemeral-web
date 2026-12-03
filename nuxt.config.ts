@@ -29,6 +29,11 @@ export default defineNuxtConfig({
     emailFrom: '',
     abuseNotifyTo: '',
     emailApiUrl: 'https://api.resend.com/emails',
+    // Reported by /health.json. NUXT_ENVIRONMENT is set per environment (staging, production).
+    // NUXT_BUILD_VERSION (image tag) and NUXT_BUILD_TIME (ISO 8601) are baked in by the image build.
+    environment: 'development',
+    buildVersion: 'dev',
+    buildTime: '',
     public: {
       // Override per environment: NUXT_PUBLIC_APP_URL, NUXT_PUBLIC_SHORT_URL, NUXT_PUBLIC_CONTENT_URL
       appUrl: 'http://ephemeral.localhost:3000',
