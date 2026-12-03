@@ -15,7 +15,12 @@
 
 <template>
   <div>
-    <UHeader title="Ephemeral" to="/">
+    <!-- Keep title: UHeader builds the link's aria-label from the slot's text, and a component has none. -->
+    <UHeader title="ephemeral" to="/">
+      <template #title>
+        <AppLogo wordmark class="text-primary" />
+      </template>
+
       <template #right>
         <div v-if="loggedIn && user" class="flex items-center gap-3">
           <UUser :name="user.login" :avatar="{ src: user.avatarUrl ?? undefined, alt: user.login }" size="sm" />
