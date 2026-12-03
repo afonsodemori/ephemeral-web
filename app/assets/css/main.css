@@ -1,2 +1,16 @@
 @import 'tailwindcss';
 @import '@nuxt/ui';
+
+/*
+ * Primary shade per color mode. Nuxt UI sets --ui-primary (500 light, 400 dark) inside
+ * @layer theme; these rules are unlayered on purpose so they win. White text on
+ * amber-500/600 fails WCAG AA, so light mode uses 700. Same specificity: .dark must
+ * come after :root. They name a shade, not a color, so app.config.ts still picks the color.
+ */
+:root {
+  --ui-primary: var(--ui-color-primary-700);
+}
+
+.dark {
+  --ui-primary: var(--ui-color-primary-400);
+}
