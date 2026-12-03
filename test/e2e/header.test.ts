@@ -10,13 +10,20 @@ describe('header', async () => {
 
   const headerOf = (html: string) => html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? '';
 
+  it('shortens the sign-in label below sm', async () => {
+    const res = await request('/', { host: hosts.app });
+    const button = headerOf(res.body).match(/<a[^>]*href="\/auth\/github"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
+
+    expect(button).toMatch(/<span class="sm:hidden">Sign in<\/span>/);
+    expect(button).toMatch(/<span class="hidden sm:inline">Sign in with GitHub<\/span>/);
+  });
+
   it('has no mobile menu toggle when signed out', async () => {
     const res = await request('/', { host: hosts.app });
     const header = headerOf(res.body);
 
     expect(header).not.toBe('');
     expect(header).not.toContain('data-slot="toggle"');
-    expect(header).toContain('Sign in with GitHub');
   });
 
   describe('signed in', () => {

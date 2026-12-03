@@ -43,7 +43,10 @@
             <span class="hidden sm:inline">{{ user.login }}</span>
           </UButton>
         </UDropdownMenu>
-        <UButton v-else to="/auth/github" external icon="i-lucide-github" label="Sign in with GitHub" color="neutral" />
+        <UButton v-else to="/auth/github" external icon="i-lucide-github" color="neutral">
+          <span class="sm:hidden">Sign in</span>
+          <span class="hidden sm:inline">Sign in with GitHub</span>
+        </UButton>
       </template>
     </UHeader>
 
