@@ -1,0 +1,139 @@
+<script setup lang="ts">
+  useSeoMeta({
+    title: 'Privacy Policy · ephemeral',
+    description: 'What data ephemeral keeps, why, for how long, and your rights.',
+  });
+</script>
+
+<template>
+  <LegalPage title="Privacy Policy">
+    <p>
+      This policy explains what personal data ephemeral keeps, why, and for how long. It also explains your rights under
+      the General Data Protection Regulation (GDPR) and Spanish data protection law.
+    </p>
+
+    <h2>1. Who is responsible</h2>
+    <p>
+      The data controller is {{ legal.operator }}, a private individual in {{ legal.country }}. For anything about your
+      data, write to
+      <a :href="`mailto:${legal.privacyEmail}`">{{ legal.privacyEmail }}</a>
+      and you will get an answer within one month.
+    </p>
+
+    <h2>2. What data is kept</h2>
+    <ul>
+      <li>
+        <strong>Your account:</strong>
+        your numeric GitHub user ID, your GitHub login and the URL of your GitHub avatar. Also when you first and last
+        signed in, and whether your account is banned.
+      </li>
+      <li>
+        <strong>What you create:</strong>
+        the URLs you shorten and the text of your pastes, each with its short key, the account that created it, and when
+        it was created, expires and was deleted.
+      </li>
+      <li>
+        <strong>Abuse reports:</strong>
+        the key reported, the reason and details, and an email address if the reporter chooses to give one. Reports do
+        not store IP addresses, and do not need an account.
+      </li>
+      <li>
+        <strong>Server logs:</strong>
+        the web server logs each request, including the IP address, the address requested and the browser's user agent.
+      </li>
+    </ul>
+    <p>
+      ephemeral asks GitHub only for your public profile. It does not receive or store your email address, and it cannot
+      access your repositories.
+    </p>
+
+    <h2>3. Why, and on what legal basis</h2>
+    <ul>
+      <li>
+        Your account and what you create are needed to provide the service you signed up for: performance of a contract
+        (GDPR art. 6(1)(b)).
+      </li>
+      <li>
+        Abuse reports, bans and server logs protect users and the service from phishing, malware and other abuse:
+        legitimate interest (GDPR art. 6(1)(f)).
+      </li>
+    </ul>
+
+    <h2>4. How long it is kept</h2>
+    <ul>
+      <li>
+        <strong>Links and pastes:</strong>
+        at most {{ legal.maxExpiryDays }} days. Within an hour of expiry, the URL or text and the account that created
+        it are wiped. Only the short key and its timestamps stay, so that the key is never given to someone else. If you
+        delete an item yourself, it is wiped right away.
+      </li>
+      <li>
+        <strong>Your account:</strong>
+        until you ask for it to be deleted.
+      </li>
+      <li>
+        <strong>Abuse reports:</strong>
+        {{ legal.reportRetentionDays }} days.
+      </li>
+      <li>
+        <strong>Server logs:</strong>
+        at most {{ legal.logRetentionDays }} days.
+      </li>
+      <li>
+        <strong>Backups:</strong>
+        the database is backed up and backups are kept for at most {{ legal.backupRetentionDays }} days. Data that has
+        been wiped or deleted can stay in a backup until that backup is removed.
+      </li>
+    </ul>
+
+    <h2>5. Cookies</h2>
+    <p>
+      ephemeral sets only strictly necessary cookies, so it does not ask for consent. One session cookie keeps you
+      signed in, and lasts until you sign out or close your browser. While you sign in, a second cookie protects the
+      GitHub login against forgery, and expires after 10 minutes. There are no analytics, ads or tracking.
+    </p>
+
+    <h2>6. Who else handles your data</h2>
+    <ul>
+      <li>
+        <strong>Oracle Cloud</strong>
+        hosts the servers and the database, in Madrid, Spain.
+      </li>
+      <li>
+        <strong>GitHub</strong>
+        handles the sign-in. Its own privacy statement applies to your GitHub account.
+      </li>
+      <li>
+        <strong>Resend</strong>
+        delivers the email that tells the operator about a new abuse report. That email contains the report.
+      </li>
+      <li>
+        <strong>Cloudflare</strong>
+        protects access to the staging environment, which only the operator uses.
+      </li>
+    </ul>
+    <p>Your data is not sold or shared for advertising.</p>
+
+    <h2>7. Your rights</h2>
+    <p>
+      You can ask for access to your data, and for it to be corrected, deleted or exported. You can also object to its
+      use or ask for it to be restricted. You can delete your links and pastes yourself from your dashboard. To delete
+      your account, or for any other request, write to
+      <a :href="`mailto:${legal.privacyEmail}`">{{ legal.privacyEmail }}</a>
+      and include your GitHub login. You may be asked to show that the account is yours, so that nobody can act on
+      someone else's data.
+    </p>
+    <p>
+      If you think your data is handled unlawfully, you can complain to a data protection authority. In Spain that is
+      the
+      <a href="https://www.aepd.es" rel="noopener" target="_blank">Agencia Española de Protección de Datos</a>
+      (AEPD).
+    </p>
+
+    <h2>8. Changes to this policy</h2>
+    <p>
+      This policy will change when the service changes, for example when new features keep data in new ways. The date at
+      the top shows the latest version.
+    </p>
+  </LegalPage>
+</template>
