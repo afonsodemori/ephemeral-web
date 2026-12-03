@@ -2,7 +2,7 @@
   definePageMeta({ middleware: 'guest' });
 
   useSeoMeta({
-    title: 'ephemeral: short links and pastes that expire',
+    title: 'Ephemeral: short links and pastes that expire',
     description:
       'Shorten a link or share a text paste. Everything expires within 7 days. Sign in with GitHub to create.',
   });

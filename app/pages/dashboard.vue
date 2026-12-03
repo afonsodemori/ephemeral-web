@@ -3,7 +3,7 @@
 
   definePageMeta({ middleware: 'auth' });
 
-  useSeoMeta({ title: 'Dashboard · ephemeral', robots: 'noindex' });
+  useSeoMeta({ title: 'Dashboard · Ephemeral', robots: 'noindex' });
 
   const tabs = [
     { label: 'Link', icon: 'i-lucide-link', slot: 'link' as const },

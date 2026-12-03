@@ -12,7 +12,7 @@
   const key = String(route.params.key);
   const config = useRuntimeConfig().public;
 
-  useSeoMeta({ title: 'Paste · ephemeral', robots: 'noindex, nofollow' });
+  useSeoMeta({ title: 'Paste · Ephemeral', robots: 'noindex, nofollow' });
 
   const { data, error } = await useFetch<Paste>(`/api/pastes/${encodeURIComponent(key)}`);
 
@@ -25,12 +25,12 @@
 
   const gone = computed(() => {
     if (status.value === 404) {
-      return { title: "This paste doesn't exist", description: 'Pastes on ephemeral expire within 7 days.' };
+      return { title: "This paste doesn't exist", description: 'Pastes on Ephemeral expire within 7 days.' };
     }
     if (status.value === 410) {
       return {
         title: 'This paste has expired or was removed',
-        description: 'Pastes on ephemeral expire within 7 days.',
+        description: 'Pastes on Ephemeral expire within 7 days.',
       };
     }
     return { title: 'Something went wrong', description: 'The paste could not be loaded. Try again later.' };
@@ -96,7 +96,7 @@
       v-else
       :title="gone.title"
       :description="gone.description"
-      :links="[{ label: 'Go to ephemeral', to: '/', color: 'neutral', variant: 'outline' }]"
+      :links="[{ label: 'Go to Ephemeral', to: '/', color: 'neutral', variant: 'outline' }]"
     />
   </UContainer>
 </template>

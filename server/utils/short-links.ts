@@ -40,7 +40,7 @@ a { color: inherit; }
 <body>
 <main>
 <h1>${message}</h1>
-<p><a href="${href}">Go to ephemeral</a></p>
+<p><a href="${href}">Go to Ephemeral</a></p>
 </main>
 </body>
 </html>

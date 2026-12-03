@@ -1,21 +1,21 @@
 <script setup lang="ts">
   useSeoMeta({
-    title: 'Terms of Use · ephemeral',
-    description: 'The terms for using ephemeral, a service for short links and text pastes that expire.',
+    title: 'Terms of Use · Ephemeral',
+    description: 'The terms for using Ephemeral, a service for short links and text pastes that expire.',
   });
 </script>
 
 <template>
   <LegalPage title="Terms of Use">
     <p>
-      These terms apply when you use ephemeral. By signing in, you agree to them. The
+      These terms apply when you use Ephemeral. By signing in, you agree to them. The
       <NuxtLink to="/privacy">Privacy Policy</NuxtLink>
       explains what data the service keeps about you.
     </p>
 
     <h2>1. The service</h2>
     <p>
-      ephemeral lets you shorten a link or share a text paste through a short URL. It is operated by
+      Ephemeral lets you shorten a link or share a text paste through a short URL. It is operated by
       {{ legal.operator }}, a private individual in {{ legal.country }}. It is a free service, offered as it is.
     </p>
 
@@ -26,7 +26,7 @@
     </p>
 
     <h2>3. Acceptable use</h2>
-    <p>Do not use ephemeral to create or share:</p>
+    <p>Do not use Ephemeral to create or share:</p>
     <ul>
       <li>phishing, scams or links that pretend to be someone else;</li>
       <li>malware, or links to it;</li>
@@ -46,7 +46,7 @@
     <p>
       Every link and paste expires after at most {{ legal.maxExpiryDays }} days. After that its short URL stops working
       and its content is deleted. Content may also be removed or disabled earlier: by you, from your dashboard, or by
-      the operator, for example after an abuse report. Do not use ephemeral to store anything you need to keep.
+      the operator, for example after an abuse report. Do not use Ephemeral to store anything you need to keep.
     </p>
 
     <h2>5. Disabling content and accounts</h2>
@@ -57,7 +57,7 @@
 
     <h2>6. No warranty, limited liability</h2>
     <p>
-      ephemeral is provided free of charge and without any warranty. It may be unavailable, lose data or stop at any
+      Ephemeral is provided free of charge and without any warranty. It may be unavailable, lose data or stop at any
       time. To the extent the law allows, the operator is not liable for any loss or damage from using the service, or
       from content that other users create. Nothing in these terms limits rights that you have under mandatory consumer
       protection law.
@@ -72,7 +72,7 @@
     <h2>8. Changes to these terms</h2>
     <p>
       These terms may change, for example when the service gains new features. The date at the top shows the latest
-      version. If you keep using ephemeral after a change, the new terms apply.
+      version. If you keep using Ephemeral after a change, the new terms apply.
     </p>
 
     <h2>9. Contact</h2>

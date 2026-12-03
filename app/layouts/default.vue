@@ -15,7 +15,7 @@
 
 <template>
   <div>
-    <UHeader title="ephemeral" to="/">
+    <UHeader title="Ephemeral" to="/">
       <template #right>
         <div v-if="loggedIn && user" class="flex items-center gap-3">
           <UUser :name="user.login" :avatar="{ src: user.avatarUrl ?? undefined, alt: user.login }" size="sm" />

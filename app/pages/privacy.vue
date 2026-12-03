@@ -1,14 +1,14 @@
 <script setup lang="ts">
   useSeoMeta({
-    title: 'Privacy Policy · ephemeral',
-    description: 'What data ephemeral keeps, why, for how long, and your rights.',
+    title: 'Privacy Policy · Ephemeral',
+    description: 'What data Ephemeral keeps, why, for how long, and your rights.',
   });
 </script>
 
 <template>
   <LegalPage title="Privacy Policy">
     <p>
-      This policy explains what personal data ephemeral keeps, why, and for how long. It also explains your rights under
+      This policy explains what personal data Ephemeral keeps, why, and for how long. It also explains your rights under
       the General Data Protection Regulation (GDPR) and Spanish data protection law.
     </p>
 
@@ -43,7 +43,7 @@
       </li>
     </ul>
     <p>
-      ephemeral asks GitHub only for your public profile. It does not receive or store your email address, and it cannot
+      Ephemeral asks GitHub only for your public profile. It does not receive or store your email address, and it cannot
       access your repositories.
     </p>
 
@@ -88,7 +88,7 @@
 
     <h2>5. Cookies</h2>
     <p>
-      ephemeral sets only strictly necessary cookies, so it does not ask for consent. One session cookie keeps you
+      Ephemeral sets only strictly necessary cookies, so it does not ask for consent. One session cookie keeps you
       signed in, and lasts until you sign out or close your browser. While you sign in, a second cookie protects the
       GitHub login against forgery, and expires after 10 minutes. There are no analytics, ads or tracking.
     </p>
