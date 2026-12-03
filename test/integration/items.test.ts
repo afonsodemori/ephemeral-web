@@ -3,7 +3,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { items, type NewItem } from '../../server/db/schema';
 import { openDb, type Db } from '../../server/db/client';
-import { deleteOwnItem, listLiveItems } from '../../server/utils/items';
+import { deleteOwnItem, listLiveItems, purgeExpired } from '../../server/utils/items';
 import { upsertUser } from '../../server/utils/users';
 import { migrationsDir, tempDbPath } from '../helpers/env';
 
@@ -122,5 +122,33 @@ describe('deleteOwnItem', () => {
     expect(deleteOwnItem(db, 'Nope001', 1, now)).toBe(false);
     expect(deleteOwnItem(db, 'Once001', 1, now)).toBe(true);
     expect(deleteOwnItem(db, 'Once001', 1, now)).toBe(false);
+  });
+});
+
+describe('purgeExpired', () => {
+  it('tombstones expired items, disabled ones included, and leaves the rest alone', () => {
+    const earlier = at(-2 * DAY_MS);
+    insert('ExpLink', { expiresAt: at(-1) });
+    insert('ExpPast', { kind: 'paste', targetUrl: null, content: 'secret', expiresAt: at(-DAY_MS) });
+    insert('ExpNow1', { expiresAt: now }); // expires exactly now
+    insert('DisExp1', { disabledAt: at(-2 * 60_000), expiresAt: at(-1) });
+    insert('Live001');
+    insert('DisLive', { disabledAt: at(-1) });
+    insert('Purged1', { targetUrl: null, createdBy: null, expiresAt: at(-DAY_MS), purgedAt: earlier });
+    insert('Forever', { expiresAt: null });
+    const before = db.select().from(items).all();
+
+    expect(purgeExpired(db, now)).toBe(4);
+
+    for (const key of ['ExpLink', 'ExpPast', 'ExpNow1', 'DisExp1']) {
+      const old = before.find((r) => r.key === key)!;
+      expect(row(key)).toEqual({ ...old, targetUrl: null, content: null, createdBy: null, purgedAt: now });
+    }
+    for (const key of ['Live001', 'DisLive', 'Purged1', 'Forever']) {
+      expect(row(key)).toEqual(before.find((r) => r.key === key));
+    }
+    expect(db.select().from(items).all()).toHaveLength(before.length);
+
+    expect(purgeExpired(db, now)).toBe(0);
   });
 });

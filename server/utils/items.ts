@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 
@@ -29,6 +29,22 @@ export function tombstone(db: Db, key: string, now = new Date()): boolean {
     .run();
 
   return result.changes > 0;
+}
+
+/**
+ * Tombstones every expired item that isn't purged yet, in one `UPDATE`, like
+ * `tombstone()` does for one key. Disabled items are included: they keep their
+ * payload (evidence for abuse review) only until they expire. Items without an
+ * `expiresAt` (persistent, later) never match. Returns how many were purged.
+ */
+export function purgeExpired(db: Db, now = new Date()): number {
+  const result = db
+    .update(items)
+    .set({ targetUrl: null, content: null, createdBy: null, purgedAt: now })
+    .where(and(lte(items.expiresAt, now), isNull(items.purgedAt)))
+    .run();
+
+  return result.changes;
 }
 
 /** Items (any kind) the user created strictly after `since`. Used by the create quota. */
