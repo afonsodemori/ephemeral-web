@@ -6,7 +6,7 @@ URL shortener plus expiring text pastes and file sharing. Small solo project: ke
 
 - Nuxt 4 (`app/` for the frontend, `server/` for Nitro), Nuxt UI v4 + Tailwind v4, TypeScript
 - SQLite via Drizzle ORM (drizzle-kit migrations) + better-sqlite3 _(not installed yet)_
-- GitHub OAuth via nuxt-auth-utils (session sealed with `NUXT_APP_SECRET`)
+- Google OAuth via nuxt-auth-utils (scopes `openid profile`, no email; session sealed with `NUXT_APP_SECRET`)
 - Deployed as a Node server (`.output/server/index.mjs`) in Docker (`linux/arm64` image on GHCR). Staging and production each run on their own Oracle Cloud VPS (ARM), behind that VPS's existing nginx. nginx must pass the original host (`proxy_set_header Host $host;`), otherwise host routing breaks.
 
 ## Commands
@@ -55,8 +55,9 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 - Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check liveness on every read through one `isLive()` helper. A scheduled Nitro task purges expired items: it wipes the payload (URL, text, creator, file) and sets `purged_at`, but keeps the row so the key stays taken. Short host: unknown key → 404, expired/disabled/deleted/purged → 410.
 - App pages: `/` public landing (logged in → `/dashboard`), `/dashboard` create form + own items, `/view/:key` paste view (public, noindex). MVP scope and data model: `docs/specs/mvp.md`.
 - Short-link redirects use 302/307, never 301 (browsers cache 301 forever).
-- Creating anything requires GitHub login. File uploads are admin-only.
-- Admin = numeric GitHub user ID listed in `NUXT_ADMIN_GITHUB_IDS`. Check it only through a single `isAdmin()` helper. Never compare usernames.
+- Creating anything requires Google login. File uploads are admin-only.
+- Users are provider-agnostic: `provider` + `provider_user_id` (Google's `sub`, text), never an email or a name. Store no name, email or avatar (the avatar URL lives in the session only). The internal `users.id` never leaves the server: the session, UI, emails and runbook use `users.public_id`.
+- Admin = `provider:id` entry listed in `NUXT_ADMIN_USERS` (e.g. `google:<sub>`). Check it only through a single `isAdmin()` helper. Never compare names or emails.
 - Not yet: creating custom keys, persistent links. Don't build them unless asked.
 
 ## Security

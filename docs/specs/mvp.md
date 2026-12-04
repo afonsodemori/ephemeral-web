@@ -8,7 +8,7 @@ In:
 
 - Shorten a URL or create a text paste. Both always expire 7 days after creation. Keys are automatic.
 - Short links: `<short-host>/:key` redirects to the target URL (link) or to `<app-host>/view/:key` (paste).
-- GitHub login, required to create anything.
+- Google login, required to create anything (GitHub until #54).
 - Landing page, dashboard (create form + your own items), paste view page.
 - Terms of Use, Privacy Policy, Report Abuse.
 
@@ -20,7 +20,7 @@ The Terms of Use and the Privacy Policy (`shared/utils/legal.ts`, `/terms`, `/pr
 
 | Path         | Access          | What                                                                                                |
 | ------------ | --------------- | --------------------------------------------------------------------------------------------------- |
-| `/`          | public          | Landing page and "Sign in with GitHub". Logged-in users are redirected to `/dashboard`.             |
+| `/`          | public          | Landing page and "Sign in with Google". Logged-in users are redirected to `/dashboard`.             |
 | `/dashboard` | logged in       | Create form (Link \| Paste tabs). Below it, your live items: copy, open, delete.                    |
 | `/view/:key` | public, noindex | Paste text as escaped text in a `<pre>`, expiry, copy button, "Report" link. 404 unknown, 410 gone. |
 | `/terms`     | public          | Terms of Use.                                                                                       |
@@ -59,7 +59,7 @@ Drizzle + better-sqlite3, WAL. Timestamps are `integer({ mode: 'timestamp_ms' })
 | `kind`        | `link` \| `paste` \| `file`                              |
 | `target_url`  | links only; wiped on purge                               |
 | `content`     | pastes only; wiped on purge                              |
-| `created_by`  | → `users.github_id`; wiped on purge                      |
+| `created_by`  | → `users.id`; wiped on purge                             |
 | `created_at`  |                                                          |
 | `expires_at`  | nullable (persistent links later); MVP always now + 7 d  |
 | `disabled_at` | set by hand (SQL) after an abuse report                  |
@@ -68,7 +68,7 @@ Drizzle + better-sqlite3, WAL. Timestamps are `integer({ mode: 'timestamp_ms' })
 
 Indexes on `expires_at` and `created_by`.
 
-`users` (issue: GitHub login): `github_id` PK, `login`, `avatar_url`, `created_at`, `last_login_at`, `banned_at`.
+`users` (#14, made provider-agnostic in #54): `id` integer PK (AUTOINCREMENT, never reused, internal only), `public_id` (random base62, 10 chars, unique: the account number users and the operator see), `provider` (`google`), `provider_user_id` (text: Google's `sub`), unique (`provider`, `provider_user_id`), `created_at`, `last_login_at`, `banned_at`. No name, email or avatar.
 
 `reports` (issue: Report Abuse): `id`, `item_key` (free text, not a FK), `reason`, `details`, `reporter_email` (optional), `created_at`, `notified_at`. No IP addresses are stored.
 
@@ -87,10 +87,11 @@ Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{
 
 ## Auth
 
-- nuxt-auth-utils, GitHub OAuth with **no scopes** (public profile only, no email stored). One OAuth app per environment, since the callback URLs differ.
-- Session: `{ user: { githubId, login, avatarUrl } }`, sealed cookie, host-only on the app host.
+- nuxt-auth-utils, Google OAuth with scopes **`openid profile`** (no email). The account is identified by Google's `sub`, never by email. Google also sends the name, which is never read. One OAuth client per environment, since the redirect URIs differ (`<app URL>/auth/google`; [deployment.md](../deployment.md#google-oauth-clients)).
+- Session: `{ user: { publicId, avatarUrl } }`, sealed cookie, host-only on the app host. The avatar URL lives only here, never in the DB. The internal `users.id` never reaches the browser.
+- The header shows the avatar only; the account menu shows `Account <publicId>`, which users quote in privacy requests.
 - The users row is upserted on login. Banned users (`banned_at` set) can't log in, and `requireUser()` checks the ban on every create or delete, because sealed sessions can't be revoked.
-- Admin: `isAdmin()` reads `NUXT_ADMIN_GITHUB_IDS`. In the MVP, admins are only exempt from the quota.
+- Admin: `isAdmin()` reads `NUXT_ADMIN_USERS` (`provider:id` entries, e.g. `google:1102…`). In the MVP, admins are only exempt from the quota.
 
 ## Limits
 
@@ -118,18 +119,18 @@ Validation uses one zod schema per form, shared by `UForm` and `readValidatedBod
 
 ## New environment variables
 
-| Variable                                                         | Issue        |
-| ---------------------------------------------------------------- | ------------ |
-| `NUXT_APP_SECRET` (32+ chars, seals the session cookie)          | GitHub login |
-| `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` | GitHub login |
-| `NUXT_ADMIN_GITHUB_IDS` (comma-separated numeric IDs)            | GitHub login |
-| `NUXT_EMAIL_API_KEY`, `NUXT_EMAIL_FROM`, `NUXT_ABUSE_NOTIFY_TO`  | Report Abuse |
+| Variable                                                         | Issue |
+| ---------------------------------------------------------------- | ----- |
+| `NUXT_APP_SECRET` (32+ chars, seals the session cookie)          | #14   |
+| `NUXT_OAUTH_GOOGLE_CLIENT_ID`, `NUXT_OAUTH_GOOGLE_CLIENT_SECRET` | #54   |
+| `NUXT_ADMIN_USERS` (comma-separated `provider:id` entries)       | #54   |
+| `NUXT_EMAIL_API_KEY`, `NUXT_EMAIL_FROM`, `NUXT_ABUSE_NOTIFY_TO`  | #22   |
 
 `NUXT_DATABASE_PATH` already exists. `NUXT_MIGRATIONS_DIR` (folder of the drizzle migrations applied at startup) is set by the Dockerfile and needs no per-environment value.
 
 ## Issues
 
-Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#20. Branding (#39 → #41, [branding.md](branding.md)) was added after them. #23 comes last.
+Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#20. Branding (#39 → #41, [branding.md](branding.md)) was added after them, then #54 (Google login replaces GitHub). #23 comes last.
 
 | Issue | Title                                                    | Depends on |
 | ----- | -------------------------------------------------------- | ---------- |
@@ -148,4 +149,5 @@ Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#2
 | #39   | Theme: amber primary color, system color mode            | –          |
 | #40   | Logo mark: `AppLogo` in the header and landing page      | #39        |
 | #41   | Favicons and app icons (static, dark version)            | #40        |
+| #54   | Replace GitHub login with Google (provider-agnostic)     | #14        |
 | #23   | Release MVP to production (checklist)                    | all        |

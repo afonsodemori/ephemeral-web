@@ -2,7 +2,7 @@
 
 How to act on abuse reports. There is no admin UI: the operator works with SQL on the VPS of the environment concerned. Rules: [docs/specs/mvp.md](specs/mvp.md) (Abuse handling).
 
-Each report arrives by email (subject `[ephemeral <app host>] Abuse report: <reason> <key>`) with the item's kind, status, target or paste preview, and its creator's GitHub ID and login. The same report is in the `reports` table.
+Each report arrives by email (subject `[ephemeral <app host>] Abuse report: <reason> <key>`) with the item's kind, status, target or paste preview, and its creator's account number (`users.public_id`). The same report is in the `reports` table.
 
 ## Open the database
 
@@ -44,10 +44,10 @@ The reported item and its creator:
 
 ```sql
 SELECT i.key, i.kind, i.target_url, substr(i.content, 1, 200) AS content,
-       i.created_by, u.login, u.banned_at,
+       u.public_id AS creator, u.banned_at,
        datetime(i.expires_at / 1000, 'unixepoch') AS expires,
        i.disabled_at, i.deleted_at, i.purged_at
-FROM items i LEFT JOIN users u ON u.github_id = i.created_by
+FROM items i LEFT JOIN users u ON u.id = i.created_by
 WHERE i.key = 'abc1234';
 ```
 
@@ -66,12 +66,12 @@ It takes effect at once: the short URL answers 410 and the paste page says it wa
 
 ```sql
 UPDATE users SET banned_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
-WHERE github_id = 4242 AND banned_at IS NULL;
+WHERE public_id = 'Ab3dE5gH7k' AND banned_at IS NULL;
 ```
 
-A banned user can't sign in, and can't create or delete anything, even with a session that is still open. Banning doesn't disable their existing items: do that separately (below). Use the numeric GitHub ID, never the login, which can change.
+A banned user can't sign in, and can't create or delete anything, even with a session that is still open. Banning doesn't disable their existing items: do that separately (below). Use the account number (`public_id`): it's what the report email and the user's account menu show. The internal `id` is only for joins.
 
-To lift a ban: `UPDATE users SET banned_at = NULL WHERE github_id = 4242;`
+To lift a ban: `UPDATE users SET banned_at = NULL WHERE public_id = 'Ab3dE5gH7k';`
 
 ## A user's other items
 
@@ -80,14 +80,28 @@ SELECT key, kind, target_url, substr(content, 1, 80) AS content,
        datetime(created_at / 1000, 'unixepoch') AS created,
        datetime(expires_at / 1000, 'unixepoch') AS expires,
        disabled_at, deleted_at, purged_at
-FROM items WHERE created_by = 4242 ORDER BY created_at DESC;
+FROM items WHERE created_by = (SELECT id FROM users WHERE public_id = 'Ab3dE5gH7k')
+ORDER BY created_at DESC;
 ```
 
 Disable all of their live items:
 
 ```sql
 UPDATE items SET disabled_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
-WHERE created_by = 4242 AND disabled_at IS NULL AND deleted_at IS NULL AND purged_at IS NULL;
+WHERE created_by = (SELECT id FROM users WHERE public_id = 'Ab3dE5gH7k')
+  AND disabled_at IS NULL AND deleted_at IS NULL AND purged_at IS NULL;
 ```
 
 Purged items no longer have a creator (`created_by` is wiped), so this only finds items that haven't expired yet.
+
+## Admins
+
+Admins are listed in `NUXT_ADMIN_USERS` as `provider:id` entries, comma-separated, e.g. `google:110248495921238986420`. The ID is the provider's account ID (Google's `sub`), never an email or a name. In the MVP, admins are only exempt from the create quota.
+
+To find your own entry, sign in once, open the account menu to read your account number, then:
+
+```sql
+SELECT provider || ':' || provider_user_id AS admin_entry FROM users WHERE public_id = 'Ab3dE5gH7k';
+```
+
+Set the value in that environment's configuration and restart the app. Each environment has its own database, but the entry is the same everywhere: it comes from Google, not from the database.

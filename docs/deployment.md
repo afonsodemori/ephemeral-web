@@ -48,17 +48,24 @@ No `latest` or other moving tags: a tag always means one commit, so a deploy is 
 
 One-time, by hand.
 
-### GitHub OAuth apps
+### Google OAuth clients
 
-One OAuth app per environment, because each has its own callback URL. The app requests no scopes.
+Sign-in uses Google (scopes `openid` and `profile`: no email). Set it up once in the Google Cloud Console, in one project for the app:
 
-| Environment | Homepage URL                           | Authorization callback URL                         |
+1. **OAuth consent screen** (Google Auth Platform → Branding / Audience / Data access):
+   - User type **External**. App name "Ephemeral", a support email, the logo if you want it shown.
+   - App home page `https://ephemeral.afonso.dev`, privacy policy `https://ephemeral.afonso.dev/privacy`, terms of service `https://ephemeral.afonso.dev/terms`. Authorized domain `afonso.dev`.
+   - Scopes: `openid` and `.../auth/userinfo.profile` only. Both are non-sensitive, so no Google security review is needed.
+   - **Publish the app** (Audience → Publish app, status "In production"). While it is in "Testing", only the listed test users can sign in.
+2. **One OAuth client per environment** (Clients → Create client → Web application), so each environment has its own secret:
+
+| Environment | Authorized JavaScript origin           | Authorized redirect URI                            |
 | ----------- | -------------------------------------- | -------------------------------------------------- |
-| Dev         | `http://ephemeral.localhost:3000`      | `http://ephemeral.localhost:3000/auth/github`      |
-| Staging     | `https://ephemeral.staging.afonso.dev` | `https://ephemeral.staging.afonso.dev/auth/github` |
-| Production  | `https://ephemeral.afonso.dev`         | `https://ephemeral.afonso.dev/auth/github`         |
+| Dev         | `http://localhost:3000`                | `http://localhost:3000/auth/google`                |
+| Staging     | `https://ephemeral.staging.afonso.dev` | `https://ephemeral.staging.afonso.dev/auth/google` |
+| Production  | `https://ephemeral.afonso.dev`         | `https://ephemeral.afonso.dev/auth/google`         |
 
-The app sends `<NUXT_PUBLIC_APP_URL>/auth/github` as the callback, so it must match the URL registered on the OAuth app. Put each app's client ID and secret in that environment's `NUXT_OAUTH_GITHUB_CLIENT_ID` and `NUXT_OAUTH_GITHUB_CLIENT_SECRET`. For dev they go in `.env`.
+The app sends `<NUXT_PUBLIC_APP_URL>/auth/google` as the redirect URI, so it must match the one registered on the client. Google allows plain HTTP only for `localhost`, which is why the dev app host is `localhost:3000` (not a `*.localhost` subdomain). Put each client's ID and secret in that environment's `NUXT_OAUTH_GOOGLE_CLIENT_ID` and `NUXT_OAUTH_GOOGLE_CLIENT_SECRET`. For dev they go in `.env`.
 
 ### Environments
 
@@ -138,7 +145,7 @@ command="<path to the deploy script>",restrict ssh-ed25519 AAAA... github-deploy
 3. Recreate only this service and wait for its healthcheck. If the healthcheck doesn't pass within 120s, put the previous tag back.
 4. Exit non-zero on any failure, so the workflow run fails. Print no container logs, because workflow logs are public.
 
-**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment, and `NUXT_ENVIRONMENT` (`staging` or `production`, reported by `/health.json`). Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GITHUB_CLIENT_ID`, `NUXT_OAUTH_GITHUB_CLIENT_SECRET` and `NUXT_ADMIN_GITHUB_IDS` (numeric GitHub user IDs, comma-separated). For abuse report emails (Resend): `NUXT_EMAIL_API_KEY` (a Resend API key with sending access only), `NUXT_EMAIL_FROM` (an address on a domain verified in Resend, e.g. `Ephemeral <abuse@…>`) and `NUXT_ABUSE_NOTIFY_TO` (the operator's inbox). Without the API key, reports are still stored but the email is only logged.
+**Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment, and `NUXT_ENVIRONMENT` (`staging` or `production`, reported by `/health.json`). Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GOOGLE_CLIENT_ID`, `NUXT_OAUTH_GOOGLE_CLIENT_SECRET` and `NUXT_ADMIN_USERS` (comma-separated `provider:id` entries such as `google:110248495921238986420`; see [operations.md](operations.md#admins)). For abuse report emails (Resend): `NUXT_EMAIL_API_KEY` (a Resend API key with sending access only), `NUXT_EMAIL_FROM` (an address on a domain verified in Resend, e.g. `Ephemeral <abuse@…>`) and `NUXT_ABUSE_NOTIFY_TO` (the operator's inbox). Without the API key, reports are still stored but the email is only logged.
 
 **Reverse proxy.** It must pass the original host, and the visitor's address in `X-Real-IP`, overwriting whatever the client sent:
 
