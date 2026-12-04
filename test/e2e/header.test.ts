@@ -12,10 +12,10 @@ describe('header', async () => {
 
   it('shortens the sign-in label below sm', async () => {
     const res = await request('/', { host: hosts.app });
-    const button = headerOf(res.body).match(/<a[^>]*href="\/auth\/github"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
+    const button = headerOf(res.body).match(/<a[^>]*href="\/auth\/google"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
 
     expect(button).toMatch(/<span class="sm:hidden">Sign in<\/span>/);
-    expect(button).toMatch(/<span class="hidden sm:inline">Sign in with GitHub<\/span>/);
+    expect(button).toMatch(/<span class="hidden sm:inline">Sign in with Google<\/span>/);
   });
 
   it('has no mobile menu toggle when signed out', async () => {

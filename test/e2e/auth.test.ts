@@ -7,7 +7,11 @@ import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 
 describe('auth', async () => {
-  const env = testEnv();
+  const env = {
+    ...testEnv(),
+    NUXT_OAUTH_GOOGLE_CLIENT_ID: 'test-client-id',
+    NUXT_OAUTH_GOOGLE_CLIENT_SECRET: 'test-client-secret',
+  };
   await setup({ env, nuxtConfig: testAuthNuxtConfig });
 
   /** Sets `banned_at` the way the operator does: with SQL on the live database. */
@@ -28,6 +32,23 @@ describe('auth', async () => {
     expect(setCookie[0]).toMatch(/^nuxt-auth-session=/);
     expect(setCookie[0]).toMatch(/;\s*HttpOnly/i);
     expect(setCookie[0]).not.toMatch(/;\s*Domain=/i);
+  });
+
+  it('sends /auth/google to Google with no email scope and the app host callback', async () => {
+    const res = await request('/auth/google', { host: hosts.app });
+
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.location!);
+    expect(location.origin + location.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
+    expect(location.searchParams.get('scope')).toBe('openid profile');
+    expect(location.searchParams.get('client_id')).toBe('test-client-id');
+    expect(location.searchParams.get('redirect_uri')).toBe(`http://${hosts.app}/auth/google`);
+  });
+
+  it('has no GitHub login route', async () => {
+    const res = await request('/auth/github', { host: hosts.app });
+
+    expect(res.status).toBe(404);
   });
 
   it('redirects /dashboard to / when logged out', async () => {

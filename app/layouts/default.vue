@@ -49,9 +49,9 @@
             <UAvatar :src="user.avatarUrl ?? undefined" alt="" size="sm" icon="i-lucide-user" />
           </UButton>
         </UDropdownMenu>
-        <UButton v-else to="/auth/github" external icon="i-lucide-github" color="neutral">
+        <UButton v-else to="/auth/google" external icon="i-logos-google-icon" color="neutral" variant="outline">
           <span class="sm:hidden">Sign in</span>
-          <span class="hidden sm:inline">Sign in with GitHub</span>
+          <span class="hidden sm:inline">Sign in with Google</span>
         </UButton>
       </template>
     </UHeader>

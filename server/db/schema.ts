@@ -9,7 +9,7 @@ export const ITEM_KINDS = ['link', 'paste', 'file'] as const;
 const timestamp = (name: string) => integer(name, { mode: 'timestamp_ms' });
 
 // Sign-in providers. Checked in code only, so adding one needs no table rebuild.
-export const AUTH_PROVIDERS = ['google', 'github'] as const;
+export const AUTH_PROVIDERS = ['google'] as const;
 export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
 
 // One row per account that ever signed in. Upserted on login, never deleted.
