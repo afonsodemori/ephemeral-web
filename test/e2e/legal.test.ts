@@ -18,6 +18,13 @@ describe('legal pages', async () => {
     expect(res.headers['x-robots-tag']).toBeUndefined();
   });
 
+  it.each(['/terms', '/privacy'])('names Google as the sign-in provider on %s, not GitHub', async (path) => {
+    const res = await request(path, { host: hosts.app });
+
+    expect(res.body).toContain('Google account');
+    expect(res.body).not.toMatch(/github/i);
+  });
+
   // `/privacy` is 7 characters, so it reaches the redirect route as an unknown key; `/terms` stops at the middleware.
   it.each(['/terms', '/privacy'])('answers 404 for %s on the short host', async (path) => {
     const res = await request(path, { host: hosts.short });

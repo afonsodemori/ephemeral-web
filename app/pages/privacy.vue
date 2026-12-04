@@ -23,8 +23,9 @@
     <ul>
       <li>
         <strong>Your account:</strong>
-        your numeric GitHub user ID, your GitHub login and the URL of your GitHub avatar. Also when you first and last
-        signed in, and whether your account is banned.
+        the ID that Google gives your Google account (a number, not your email address) and a random account number that
+        Ephemeral creates for you and shows in your account menu. Also when you first and last signed in, and whether
+        your account is banned.
       </li>
       <li>
         <strong>What you create:</strong>
@@ -44,8 +45,10 @@
       </li>
     </ul>
     <p>
-      Ephemeral asks GitHub only for your public profile. It does not receive or store your email address, and it cannot
-      access your repositories.
+      When you sign in, Google sends Ephemeral your Google account ID, your name and the address of your profile
+      picture. Your name is not kept. The address of your picture is kept only in your session cookie, to show the
+      picture in the header, and your browser loads the picture from Google. Ephemeral does not ask for or receive your
+      email address, and it cannot access anything else in your Google account.
     </p>
 
     <h2>3. Why, and on what legal basis</h2>
@@ -91,8 +94,9 @@
     <h2>5. Cookies</h2>
     <p>
       Ephemeral sets only strictly necessary cookies, so it does not ask for consent. One session cookie keeps you
-      signed in, and lasts until you sign out or close your browser. While you sign in, a second cookie protects the
-      GitHub login against forgery, and expires after 10 minutes. There are no analytics, ads or tracking.
+      signed in, and lasts until you sign out or close your browser. It holds your account number and the address of
+      your profile picture. While you sign in, a second cookie protects the Google sign-in against forgery, and expires
+      after 10 minutes. There are no analytics, ads or tracking.
     </p>
 
     <h2>6. Who else handles your data</h2>
@@ -102,8 +106,8 @@
         hosts the servers and the database, in Madrid, Spain.
       </li>
       <li>
-        <strong>GitHub</strong>
-        handles the sign-in. Its own privacy statement applies to your GitHub account.
+        <strong>Google</strong>
+        handles the sign-in and serves your profile picture. Its own privacy policy applies to your Google account.
       </li>
       <li>
         <strong>Resend</strong>
@@ -122,8 +126,8 @@
       use or ask for it to be restricted. You can delete your links and pastes yourself from your dashboard. To delete
       your account, or for any other request, write to
       <a :href="`mailto:${legal.privacyEmail}`">{{ legal.privacyEmail }}</a>
-      and include your GitHub login. You may be asked to show that the account is yours, so that nobody can act on
-      someone else's data.
+      and include your account number, shown in your account menu. You may be asked to show that the account is yours,
+      so that nobody can act on someone else's data.
     </p>
     <p>
       If you think your data is handled unlawfully, you can complain to a data protection authority. In Spain that is

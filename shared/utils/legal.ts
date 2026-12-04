@@ -8,5 +8,5 @@ export const legal = {
   reportRetentionDays: 90,
   logRetentionDays: 30,
   backupRetentionDays: 30,
-  lastUpdated: '2026-12-03',
+  lastUpdated: '2026-12-04',
 } as const;

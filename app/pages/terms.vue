@@ -20,7 +20,7 @@
 
     <h2>2. Your account</h2>
     <p>
-      You sign in with your GitHub account. Anyone can open a short link or a paste, but only signed-in users can create
+      You sign in with your Google account. Anyone can open a short link or a paste, but only signed-in users can create
       them. You are responsible for what you create with your account. You must be at least 14 years old to sign in.
     </p>
 
