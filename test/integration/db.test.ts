@@ -11,7 +11,8 @@ import { migrationsDir, tempDbPath } from '../helpers/env';
 const link = {
   kind: 'link' as const,
   targetUrl: 'https://example.com/',
-  createdBy: 42,
+  // The first user of a fresh database (see beforeEach).
+  createdBy: 1,
   expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
 };
 
@@ -33,8 +34,8 @@ let db: Db;
 beforeEach(() => {
   db = openDb(tempDbPath());
   migrate(db, { migrationsFolder: migrationsDir });
-  // items.created_by references users.github_id.
-  upsertUser(db, { githubId: link.createdBy, login: 'alice', avatarUrl: null });
+  // items.created_by references users.id.
+  upsertUser(db, { provider: 'google', providerUserId: 'alice' });
 });
 
 describe('database', () => {

@@ -12,7 +12,14 @@
   const accountItems = computed<DropdownMenuItem[][]>(() => {
     if (!user.value) return [];
     return [
-      [{ label: user.value.login, type: 'label', avatar: { src: user.value.avatarUrl ?? undefined, alt: '' } }],
+      // The public account number: what users quote in a privacy request. No name is stored.
+      [
+        {
+          label: `Account ${user.value.publicId}`,
+          type: 'label',
+          avatar: { src: user.value.avatarUrl ?? undefined, alt: '' },
+        },
+      ],
       [{ label: 'Sign out', icon: 'i-lucide-log-out', onSelect: signOut }],
     ];
   });
@@ -39,13 +46,12 @@
       <template #right>
         <UDropdownMenu v-if="loggedIn && user" :items="accountItems" :content="{ align: 'end' }">
           <UButton color="neutral" variant="ghost" aria-label="Account menu" data-testid="account-menu">
-            <UAvatar :src="user.avatarUrl ?? undefined" :alt="user.login" size="sm" />
-            <span class="hidden sm:inline">{{ user.login }}</span>
+            <UAvatar :src="user.avatarUrl ?? undefined" alt="" size="sm" icon="i-lucide-user" />
           </UButton>
         </UDropdownMenu>
-        <UButton v-else to="/auth/github" external icon="i-lucide-github" color="neutral">
+        <UButton v-else to="/auth/google" external icon="i-logos-google-icon" color="neutral" variant="outline">
           <span class="sm:hidden">Sign in</span>
-          <span class="hidden sm:inline">Sign in with GitHub</span>
+          <span class="hidden sm:inline">Sign in with Google</span>
         </UButton>
       </template>
     </UHeader>

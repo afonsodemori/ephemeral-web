@@ -10,11 +10,11 @@ export const QUOTA_WINDOW_MS = 24 * 60 * 60 * 1000;
  * window. Admins are exempt. Call it synchronously right before the insert (no
  * `await` in between), so concurrent requests can't both slip under the limit.
  */
-export function enforceCreateQuota(user: Pick<User, 'githubId'>, now = new Date()): void {
-  if (isAdmin(user.githubId)) return;
+export function enforceCreateQuota(user: Pick<User, 'id' | 'provider' | 'providerUserId'>, now = new Date()): void {
+  if (isAdmin(user)) return;
 
   const since = new Date(now.getTime() - QUOTA_WINDOW_MS);
-  if (countCreatedSince(useDb(), user.githubId, since) >= CREATE_QUOTA) {
+  if (countCreatedSince(useDb(), user.id, since) >= CREATE_QUOTA) {
     throw createError({
       status: 429,
       message: `Quota reached: at most ${CREATE_QUOTA} items per 24 hours.`,

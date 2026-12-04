@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { REPORT_REASONS } from '../../shared/schemas/report';
 
 // Data model: docs/specs/mvp.md (Data model, Item lifecycle).
@@ -8,21 +8,33 @@ export const ITEM_KINDS = ['link', 'paste', 'file'] as const;
 
 const timestamp = (name: string) => integer(name, { mode: 'timestamp_ms' });
 
-// One row per GitHub account that ever signed in. Upserted on login, never deleted.
-export const users = sqliteTable('users', {
-  // Numeric GitHub user ID: stable, unlike the login, which can change.
-  githubId: integer('github_id').primaryKey(),
-  login: text('login').notNull(),
-  avatarUrl: text('avatar_url'),
-  createdAt: timestamp('created_at')
-    .notNull()
-    .$defaultFn(() => new Date()),
-  lastLoginAt: timestamp('last_login_at')
-    .notNull()
-    .$defaultFn(() => new Date()),
-  // Set by the operator with SQL. Checked at login and by requireUser().
-  bannedAt: timestamp('banned_at'),
-});
+// Sign-in providers. Checked in code only, so adding one needs no table rebuild.
+export const AUTH_PROVIDERS = ['google'] as const;
+export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
+
+// One row per account that ever signed in. Upserted on login, never deleted.
+// No name, email or avatar: the avatar URL lives only in the session cookie.
+export const users = sqliteTable(
+  'users',
+  {
+    // Internal: foreign keys only. Never leaves the server (use publicId).
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    // Random base62, set at the first sign-in and never changed. Shown to the user, used by the operator.
+    publicId: text('public_id').notNull().unique(),
+    provider: text('provider', { enum: AUTH_PROVIDERS }).notNull(),
+    // The provider's stable account ID (Google's `sub`), never an email. Text: Google's is up to 255 chars.
+    providerUserId: text('provider_user_id').notNull(),
+    createdAt: timestamp('created_at')
+      .notNull()
+      .$defaultFn(() => new Date()),
+    lastLoginAt: timestamp('last_login_at')
+      .notNull()
+      .$defaultFn(() => new Date()),
+    // Set by the operator with SQL. Checked at login and by requireUser().
+    bannedAt: timestamp('banned_at'),
+  },
+  (t) => [uniqueIndex('users_provider_user_idx').on(t.provider, t.providerUserId)],
+);
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
@@ -36,7 +48,7 @@ export const items = sqliteTable(
     // Payload: wiped when the item is purged (tombstoned).
     targetUrl: text('target_url'),
     content: text('content'),
-    createdBy: integer('created_by').references(() => users.githubId),
+    createdBy: integer('created_by').references(() => users.id),
     createdAt: timestamp('created_at')
       .notNull()
       .$defaultFn(() => new Date()),

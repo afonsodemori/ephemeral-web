@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   const item = insertWithUniqueKey(useDb(), {
     kind: 'link',
     targetUrl: url,
-    createdBy: user.githubId,
+    createdBy: user.id,
     createdAt: now,
     expiresAt: new Date(now.getTime() + MAX_TTL_MS),
   });

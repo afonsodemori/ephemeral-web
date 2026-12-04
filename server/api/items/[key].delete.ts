@@ -4,7 +4,7 @@ export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
   const key = getRouterParam(event, 'key') ?? '';
 
-  if (!deleteOwnItem(useDb(), key, user.githubId)) {
+  if (!deleteOwnItem(useDb(), key, user.id)) {
     throw createError({ statusCode: 404, statusMessage: 'Item not found' });
   }
 

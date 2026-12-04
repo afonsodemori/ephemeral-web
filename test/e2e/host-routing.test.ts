@@ -19,7 +19,7 @@ describe('host routing', async () => {
     });
 
     it('has no test login route in a normal build', async () => {
-      const res = await request('/__test/login?githubId=1', { host: hosts.app });
+      const res = await request('/__test/login?providerUserId=1', { host: hosts.app });
 
       expect(res.status).toBe(404);
       expect(res.headers['set-cookie']).toBeUndefined();

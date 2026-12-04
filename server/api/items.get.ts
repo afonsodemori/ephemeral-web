@@ -6,7 +6,7 @@ export default defineEventHandler(async (event): Promise<DashboardItem[]> => {
   setResponseHeader(event, 'Cache-Control', 'no-store');
   const config = useRuntimeConfig(event).public;
 
-  return listLiveItems(useDb(), user.githubId).map((item) => ({
+  return listLiveItems(useDb(), user.id).map((item) => ({
     key: item.key,
     kind: item.kind,
     shortUrl: shortUrlFor(config, item.key),

@@ -15,8 +15,8 @@ const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
 beforeEach(() => {
   db = openDb(tempDbPath());
   migrate(db, { migrationsFolder: migrationsDir });
-  upsertUser(db, { githubId: 1, login: 'alice', avatarUrl: null });
-  upsertUser(db, { githubId: 2, login: 'bob', avatarUrl: null });
+  upsertUser(db, { provider: 'google', providerUserId: 'alice' }); // id 1
+  upsertUser(db, { provider: 'google', providerUserId: 'bob' }); // id 2
 });
 
 function insert(key: string, fields: Partial<NewItem> = {}) {

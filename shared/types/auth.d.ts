@@ -1,8 +1,8 @@
-// Session shape: { user: { githubId, login, avatarUrl } }. See docs/specs/mvp.md (Auth).
+// Session shape: { user: { publicId, avatarUrl } }. See docs/specs/mvp.md (Auth).
+// Never the internal users.id: the session reaches the browser.
 declare module '#auth-utils' {
   interface User {
-    githubId: number;
-    login: string;
+    publicId: string;
     avatarUrl: string | null;
   }
 }

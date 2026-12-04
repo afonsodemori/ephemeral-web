@@ -2,6 +2,17 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-04
+
+- **Google login replaces GitHub login** (owner, #54). GitHub login is removed entirely. Scopes `openid profile`, the minimum that returns the profile picture; no email. Google also sends the name, which is never read. The account is identified by Google's `sub`, never by email.
+- **Users are provider-agnostic: a surrogate `users.id` plus a unique (`provider`, `provider_user_id`)** (#54). A composite primary key would need two foreign key columns on `items`. `id` is AUTOINCREMENT, so it's never reused even if a user row is deleted, like item keys. `provider_user_id` is text: Google's `sub` is up to 255 characters and today longer than `Number.MAX_SAFE_INTEGER`. `provider` is checked in code only (no SQL `CHECK`), so adding a provider needs no table rebuild.
+- **No name, email or avatar in the DB** (owner, #54). The avatar URL lives only in the sealed session cookie, for the header. The header shows the avatar only.
+- **`users.public_id`, the account number** (owner, #54). It's random base62, 10 characters (about 59 bits), set at the first sign-in and never changed. It's the only user identifier that leaves the server: the session and the account menu (`Account <publicId>`, which users quote in privacy requests), abuse emails, the ops runbook. The internal `id` is for joins only. It's generated with the existing `generateKey()`, not nanoid: same strength, no new dependency. There's no retry on a collision (about 1 in 8·10¹⁷ per pair): the unique index keeps it correct, and that sign-in would fail once.
+- **Admins: `NUXT_ADMIN_USERS=google:<sub>,…`** (owner, #54), replacing `NUXT_ADMIN_GITHUB_IDS`. Provider-qualified entries are provider-agnostic, work before the admin first signs in and survive a database reset, unlike internal IDs. The prefix also keeps Nuxt's env parsing from turning a lone ID into a lossy number.
+- **Migration 0003 drops the GitHub-era users and leaves their items ownerless** (owner, #54). That data wasn't worth migrating, and production hadn't launched. Bans are dropped with the users. Sealed sessions from that era still decrypt, so `requireUser()` answers 401 to a session without a `publicId`. Rotating `NUXT_APP_SECRET` when deploying signs those sessions out cleanly.
+- **The sign-in buttons use Google's multicolor "G" (`i-logos-google-icon`) on an outline neutral button** (#54). Google's branding guidelines ask for the standard logo; it loads from Iconify like the other icons.
+- **The dev app host is `localhost:3000`, not `ephemeral.localhost:3000`** (owner, #54). Google exempts only plain `localhost` (and loopback IPs) from HTTPS in OAuth redirect URIs, and the Cloud Console refuses `*.localhost` hosts. Short and content hosts stay `fns.localhost` and `usercontent.localhost`. The session cookie is host-only, so it still never reaches them.
+
 ## 2026-12-03
 
 - **`/health.json` on every host reports `host` + `role`, and `version` instead of `commit`** (owner, #52). `host` is the `Host` header as received, and `role` is how the app classified it, so one response tells you which host answered and whether routing saw it right. `version` is the image tag (`<branch-slug>-<sha7>`): it holds the commit plus the branch. `version` and `built_at` are baked in by the image build, because one image serves every environment, while `env` comes from the runtime var `NUXT_ENVIRONMENT`. `status` runs `SELECT 1` (503 `down` on failure), so the route can serve as the container healthcheck and deploy gate.
@@ -56,7 +67,7 @@ Short log of decisions and why. Newest first.
 - **Paste text is rendered as escaped text only** (`<pre>{{ }}</pre>`, never `v-html` or markdown). The app host shows text and never serves user content as a document. Rendered or raw content belongs on the user-content host, later.
 - **Expired items become tombstones instead of being deleted.** Purging wipes the URL, the paste text and the creator, but keeps the row and its key. This removes the conflict between "never reuse keys" and "purge expired rows", and lets the short host answer 410 (gone) instead of 404 (never existed).
 - **Abuse reports are stored and emailed; acting on them is manual SQL for now.** No admin UI in the MVP. The email goes through an HTTP email API with Nitro's `$fetch`, so no SDK or SMTP dependency. Banning needs a `users` table, because sealed-cookie sessions can't be revoked, so the ban is checked on login and on every write.
-- **GitHub OAuth with no scopes.** Only the public profile is needed; not storing emails keeps the Privacy Policy short.
+- **GitHub OAuth with no scopes.** Only the public profile is needed; not storing emails keeps the Privacy Policy short. _Superseded 2026-12-04 (#54): Google login._
 - **Testing: Vitest + @nuxt/test-utils, unit and e2e (HTTP against a real build), in CI.** No Playwright until the UI settles. The test login route is injected only in the test build, so it can't ship.
 - **No Swagger/OpenAPI.** The API has one client (the app's own forms) and cookie auth, so tests are worth more. Revisit if a token-based public API comes.
 - **zod for validation.** One schema per form, shared by Nuxt UI's `UForm` and the server's `readValidatedBody`.
@@ -90,7 +101,7 @@ Short log of decisions and why. Newest first.
 - **robots.txt depends on the host.** Allowed on the app host, disallowed on short-link and user-content hosts. Served by a server route because one image serves every host and environment.
 - **One key namespace** for links, pastes and files. One key generator, one expiry check, every item gets a short URL.
 - **Everything expires within 7 days for now.** Schema allows `expires_at = NULL` so admin-only persistent links can come later. No custom keys yet.
-- **GitHub login required to create anything. File uploads admin-only.** Admin identified by numeric GitHub user ID (usernames can change).
+- **GitHub login required to create anything. File uploads admin-only.** Admin identified by numeric GitHub user ID (usernames can change). _Superseded 2026-12-04 (#54): Google login, admins in `NUXT_ADMIN_USERS`._
 - **Files on local disk** for now. Object storage (S3/R2) maybe later.
 - **No OpenSpec.** CLAUDE.md + this log + plan-mode specs in `docs/specs/` when worth keeping.
 - **npm scripts are the source of truth; the Makefile only wraps them.** npm runs `postinstall` (`nuxt prepare`) automatically, and tooling (Docker, CI, editors) expects `npm run`.

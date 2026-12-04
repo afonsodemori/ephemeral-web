@@ -10,7 +10,7 @@ Open the repo in the devcontainer (VS Code: "Reopen in Container"). Run npm insi
 
 ```bash
 npm install
-npm run dev   # http://ephemeral.localhost:3000
+npm run dev   # http://localhost:3000
 ```
 
 | Script                                    | What it does               |

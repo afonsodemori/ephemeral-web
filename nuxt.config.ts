@@ -20,8 +20,8 @@ export default defineNuxtConfig({
     // Override per environment: NUXT_DATABASE_PATH, NUXT_MIGRATIONS_DIR
     databasePath: '.data/db.sqlite',
     migrationsDir: 'server/db/migrations',
-    // Comma-separated numeric GitHub user IDs (NUXT_ADMIN_GITHUB_IDS). Read only through isAdmin().
-    adminGithubIds: '',
+    // Comma-separated `provider:id` entries, e.g. google:1234 (NUXT_ADMIN_USERS). Read only through isAdmin().
+    adminUsers: '',
     // Abuse report emails through Resend (server/utils/notify.ts). Without the API key
     // the email is only logged. Override per environment: NUXT_EMAIL_API_KEY,
     // NUXT_EMAIL_FROM, NUXT_ABUSE_NOTIFY_TO. NUXT_EMAIL_API_URL exists for tests.
@@ -36,7 +36,7 @@ export default defineNuxtConfig({
     buildTime: '',
     public: {
       // Override per environment: NUXT_PUBLIC_APP_URL, NUXT_PUBLIC_SHORT_URL, NUXT_PUBLIC_CONTENT_URL
-      appUrl: 'http://ephemeral.localhost:3000',
+      appUrl: 'http://localhost:3000',
       shortUrl: 'http://fns.localhost:3000',
       contentUrl: 'http://usercontent.localhost:3000',
     },

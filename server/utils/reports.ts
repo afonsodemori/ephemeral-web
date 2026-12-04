@@ -43,8 +43,8 @@ export interface ReportedItem {
   targetUrl: string | null;
   /** First `REPORT_PREVIEW_CHARS` characters of a paste, plus `…` if longer. */
   preview: string | null;
-  creatorId: number | null;
-  creatorLogin: string | null;
+  /** The creator's `users.public_id`, or null once the creator is wiped (purge, delete). */
+  creatorPublicId: string | null;
 }
 
 function statusOf(item: Pick<Item, 'expiresAt' | 'disabledAt' | 'deletedAt' | 'purgedAt'>, now: Date): ItemStatus {
@@ -58,14 +58,14 @@ function statusOf(item: Pick<Item, 'expiresAt' | 'disabledAt' | 'deletedAt' | 'p
 /** What the operator needs to judge a report, or null for an unknown key. */
 export function findReportedItem(db: Db, key: string, now = new Date()): ReportedItem | null {
   const row = db
-    .select({ item: items, login: users.login })
+    .select({ item: items, creatorPublicId: users.publicId })
     .from(items)
-    .leftJoin(users, eq(items.createdBy, users.githubId))
+    .leftJoin(users, eq(items.createdBy, users.id))
     .where(eq(items.key, key))
     .get();
   if (!row) return null;
 
-  const { item, login } = row;
+  const { item, creatorPublicId } = row;
   const content = item.content;
   return {
     kind: item.kind,
@@ -77,8 +77,7 @@ export function findReportedItem(db: Db, key: string, now = new Date()): Reporte
         : content.length > REPORT_PREVIEW_CHARS
           ? `${content.slice(0, REPORT_PREVIEW_CHARS)}…`
           : content,
-    creatorId: item.createdBy,
-    creatorLogin: login,
+    creatorPublicId,
   };
 }
 
@@ -105,8 +104,8 @@ export function formatReportEmail({ report, item, appUrl, shortUrl }: ReportEmai
   } else {
     if (item.kind !== 'link') lines.push(`View URL: ${viewUrlFor({ appUrl }, key)}`);
     lines.push(`Kind: ${item.kind}`, `Status: ${item.status}`);
-    if (item.creatorId !== null) {
-      lines.push(`Creator: GitHub ID ${item.creatorId}${item.creatorLogin ? ` (${item.creatorLogin})` : ''}`);
+    if (item.creatorPublicId !== null) {
+      lines.push(`Creator: account ${item.creatorPublicId}`);
     } else {
       lines.push('Creator: unknown (wiped)');
     }
