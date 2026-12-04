@@ -36,23 +36,23 @@ describe('dashboard items API', async () => {
   });
 
   it('lists only the caller’s live items, newest first', async () => {
-    const { cookie } = await testLogin(10);
-    await testLogin(11);
+    const { cookie, user } = await testLogin(10);
+    const { user: other } = await testLogin(11);
     const now = Date.now();
-    seed({ key: 'U10Link', createdBy: 10, createdAt: now - 2000 });
+    seed({ key: 'U10Link', createdBy: user.id, createdAt: now - 2000 });
     seed({
       key: 'U10Pste',
-      createdBy: 10,
+      createdBy: user.id,
       createdAt: now - 1000,
       kind: 'paste',
       targetUrl: null,
       content: 'x'.repeat(150),
     });
-    seed({ key: 'U10Exp1', createdBy: 10, expiresAt: now - 1000 });
-    seed({ key: 'U10Dis1', createdBy: 10, disabledAt: now });
-    seed({ key: 'U10Del1', createdBy: 10, deletedAt: now });
-    seed({ key: 'U10Pur1', createdBy: 10, targetUrl: null, purgedAt: now });
-    seed({ key: 'U11Link', createdBy: 11 });
+    seed({ key: 'U10Exp1', createdBy: user.id, expiresAt: now - 1000 });
+    seed({ key: 'U10Dis1', createdBy: user.id, disabledAt: now });
+    seed({ key: 'U10Del1', createdBy: user.id, deletedAt: now });
+    seed({ key: 'U10Pur1', createdBy: user.id, targetUrl: null, purgedAt: now });
+    seed({ key: 'U11Link', createdBy: other.id });
 
     const res = await list(cookie);
 
@@ -77,8 +77,8 @@ describe('dashboard items API', async () => {
   });
 
   it('lets the owner delete an item: the short host then answers 410', async () => {
-    const { cookie } = await testLogin(20);
-    seed({ key: 'Del2001', createdBy: 20 });
+    const { cookie, user } = await testLogin(20);
+    seed({ key: 'Del2001', createdBy: user.id });
     expect((await request('/Del2001', { host: hosts.short })).status).toBe(302);
 
     const res = await remove('Del2001', cookie);
@@ -94,14 +94,14 @@ describe('dashboard items API', async () => {
   });
 
   it('answers 404 to another user and leaves the item alone', async () => {
-    await testLogin(30);
+    const { user: owner } = await testLogin(30);
     const { cookie } = await testLogin(31);
-    seed({ key: 'Own3001', createdBy: 30 });
+    seed({ key: 'Own3001', createdBy: owner.id });
 
     const res = await remove('Own3001', cookie);
 
     expect(res.status).toBe(404);
-    expect(row('Own3001')).toMatchObject({ created_by: 30, deleted_at: null, purged_at: null });
+    expect(row('Own3001')).toMatchObject({ created_by: owner.id, deleted_at: null, purged_at: null });
     expect((await request('/Own3001', { host: hosts.short })).status).toBe(302);
   });
 
@@ -112,8 +112,8 @@ describe('dashboard items API', async () => {
   });
 
   it('renders the list on the dashboard page', async () => {
-    const { cookie } = await testLogin(60);
-    seed({ key: 'Ssr6001', createdBy: 60, kind: 'paste', targetUrl: null, content: '<b>hi</b>' });
+    const { cookie, user } = await testLogin(60);
+    seed({ key: 'Ssr6001', createdBy: user.id, kind: 'paste', targetUrl: null, content: '<b>hi</b>' });
 
     const res = await request('/dashboard', { host: hosts.app, headers: { cookie } });
 

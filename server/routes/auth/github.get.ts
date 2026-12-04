@@ -8,7 +8,7 @@ export default defineOAuthGitHubEventHandler({
     redirectURL: new URL('/auth/github', useRuntimeConfig().public.appUrl).href,
   },
   async onSuccess(event, { user }) {
-    await signIn(event, { githubId: user.id, login: user.login, avatarUrl: user.avatar_url ?? null });
+    await signIn(event, { provider: 'github', providerUserId: String(user.id) }, user.avatar_url ?? null);
     return sendRedirect(event, '/dashboard');
   },
   onError(event, error) {

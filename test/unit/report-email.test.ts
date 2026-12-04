@@ -14,8 +14,7 @@ describe('formatReportEmail', () => {
         status: 'live',
         targetUrl: 'https://evil.example/login',
         preview: null,
-        creatorId: 42,
-        creatorLogin: 'mallory',
+        creatorPublicId: 'Pub1234567',
       },
     });
 
@@ -23,7 +22,7 @@ describe('formatReportEmail', () => {
     expect(text).toContain('Short URL: https://fns.fyi/abc1234');
     expect(text).toContain('Kind: link');
     expect(text).toContain('Status: live');
-    expect(text).toContain('Creator: GitHub ID 42 (mallory)');
+    expect(text).toContain('Creator: account Pub1234567');
     expect(text).toContain('Target: https://evil.example/login');
     expect(text).toContain('Reason: phishing');
     expect(text).toContain('Reporter email: (none)');
@@ -35,7 +34,7 @@ describe('formatReportEmail', () => {
     const { text } = formatReportEmail({
       ...hosts,
       report: { ...report, reporterEmail: 'me@example.com' },
-      item: { kind: 'paste', status: 'live', targetUrl: null, preview: 'spam text', creatorId: 42, creatorLogin: null },
+      item: { kind: 'paste', status: 'live', targetUrl: null, preview: 'spam text', creatorPublicId: 'Pub1234567' },
     });
 
     expect(text).toContain('View URL: https://ephemeral.afonso.dev/view/abc1234');

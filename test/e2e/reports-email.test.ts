@@ -58,8 +58,8 @@ describe('abuse report email (with an API key)', async () => {
     });
 
   it('emails the operator with the item and its creator, then sets notified_at', async () => {
-    await testLogin(4242, 'mallory');
-    seed(env.NUXT_DATABASE_PATH, { key: 'Mail001', targetUrl: 'https://evil.example/login', createdBy: 4242 });
+    const { user } = await testLogin(4242);
+    seed(env.NUXT_DATABASE_PATH, { key: 'Mail001', targetUrl: 'https://evil.example/login', createdBy: user.id });
 
     const res = await report('http://short.test/Mail001', '10.1.0.1');
 
@@ -73,7 +73,7 @@ describe('abuse report email (with an API key)', async () => {
       subject: '[ephemeral app.test] Abuse report: phishing Mail001',
     });
     expect(email!.body.text).toContain('Target: https://evil.example/login');
-    expect(email!.body.text).toContain('Creator: GitHub ID 4242 (mallory)');
+    expect(email!.body.text).toContain(`Creator: account ${user.publicId}`);
     expect(email!.body.text).toContain('Imitates a bank.');
     expect(notifiedAt('Mail001')).toEqual(expect.any(Number));
   });

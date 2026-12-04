@@ -1,24 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { parseAdminIds } from '../../server/utils/admin';
+import { parseAdminUsers } from '../../server/utils/admin';
 
-describe('parseAdminIds', () => {
-  it('parses comma-separated IDs and ignores spaces', () => {
-    expect(parseAdminIds(' 123, 456 ,789 ')).toEqual(new Set([123, 456, 789]));
+describe('parseAdminUsers', () => {
+  it('parses comma-separated provider:id entries and ignores spaces', () => {
+    expect(parseAdminUsers(' google:123, google:456 ,google:789 ')).toEqual(
+      new Set(['google:123', 'google:456', 'google:789']),
+    );
   });
 
-  it.each([undefined, null, '', ' ', ','])('returns no IDs for %j', (raw) => {
-    expect(parseAdminIds(raw)).toEqual(new Set());
+  it.each([undefined, null, '', ' ', ','])('returns no entries for %j', (raw) => {
+    expect(parseAdminUsers(raw)).toEqual(new Set());
   });
 
-  it('drops entries that are not plain numeric IDs', () => {
-    expect(parseAdminIds('123,afonsodemori,12a,-5,1.5,0x10,,456')).toEqual(new Set([123, 456]));
+  it('keeps long numeric IDs as exact strings', () => {
+    expect(parseAdminUsers('google:110248495921238986420')).toEqual(new Set(['google:110248495921238986420']));
   });
 
-  it('accepts a single ID that Nuxt parsed into a number', () => {
-    expect(parseAdminIds(123)).toEqual(new Set([123]));
+  it('drops entries without a provider or an ID', () => {
+    expect(parseAdminUsers('123,google:,:123,goo gle:1,google:1 2,google:5')).toEqual(new Set(['google:5']));
+  });
+
+  it('lowercases the provider but not the ID', () => {
+    expect(parseAdminUsers('Google:AbC')).toEqual(new Set(['google:AbC']));
   });
 
   it('collapses duplicates', () => {
-    expect(parseAdminIds('1,1, 1')).toEqual(new Set([1]));
+    expect(parseAdminUsers('google:1,google:1, google:1')).toEqual(new Set(['google:1']));
   });
 });

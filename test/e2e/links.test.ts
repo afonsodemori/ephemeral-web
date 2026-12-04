@@ -6,11 +6,12 @@ import { testEnv } from '../helpers/env';
 import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 
-const ADMIN_ID = 900;
+// Google account IDs are long digit strings: this one is beyond Number.MAX_SAFE_INTEGER.
+const ADMIN_SUB = '110248495921238986420';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe('POST /api/links', async () => {
-  const env = { ...testEnv(), NUXT_ADMIN_GITHUB_IDS: String(ADMIN_ID) };
+  const env = { ...testEnv(), NUXT_ADMIN_USERS: `google:${ADMIN_SUB}` };
   await setup({ env, nuxtConfig: testAuthNuxtConfig });
 
   function withDb<T>(fn: (sqlite: Database.Database) => T): T {
@@ -31,20 +32,20 @@ describe('POST /api/links', async () => {
     });
   }
 
-  function countItems(githubId: number): number {
+  function countItems(userId: number): number {
     return withDb(
-      (sqlite) => sqlite.prepare('SELECT COUNT(*) FROM items WHERE created_by = ?').pluck().get(githubId) as number,
+      (sqlite) => sqlite.prepare('SELECT COUNT(*) FROM items WHERE created_by = ?').pluck().get(userId) as number,
     );
   }
 
   /** Inserts `n` link rows created just now, as if the user had used up their quota. */
-  function seedItems(githubId: number, n: number) {
+  function seedItems(userId: number, n: number) {
     withDb((sqlite) => {
       const insert = sqlite.prepare(
         "INSERT INTO items (key, kind, target_url, created_by, created_at, expires_at) VALUES (?, 'link', 'https://example.com', ?, ?, ?)",
       );
       const now = Date.now();
-      for (let i = 0; i < n; i++) insert.run(`s${githubId}x${i}`, githubId, now, now + 7 * DAY_MS);
+      for (let i = 0; i < n; i++) insert.run(`s${userId}x${i}`, userId, now, now + 7 * DAY_MS);
     });
   }
 
@@ -55,7 +56,7 @@ describe('POST /api/links', async () => {
   });
 
   it('creates a link that expires in 7 days', async () => {
-    const { cookie } = await testLogin(1);
+    const { cookie, user } = await testLogin(1);
 
     const res = await createLink('https://example.com/some/path', cookie);
 
@@ -68,7 +69,7 @@ describe('POST /api/links', async () => {
       string,
       unknown
     >;
-    expect(row).toMatchObject({ kind: 'link', target_url: 'https://example.com/some/path', created_by: 1 });
+    expect(row).toMatchObject({ kind: 'link', target_url: 'https://example.com/some/path', created_by: user.id });
     expect((row.expires_at as number) - (row.created_at as number)).toBe(7 * DAY_MS);
     expect(body.expiresAt).toBe(new Date(row.expires_at as number).toISOString());
   });
@@ -78,37 +79,37 @@ describe('POST /api/links', async () => {
     ['our own short host', `http://${hosts.short}/abc1234`],
     ['a non-string', 42],
   ])('rejects %s with 400', async (_, url) => {
-    const { cookie } = await testLogin(2);
+    const { cookie, user } = await testLogin(2);
 
     const res = await createLink(url, cookie);
 
     expect(res.status).toBe(400);
-    expect(countItems(2)).toBe(0);
+    expect(countItems(user.id)).toBe(0);
   });
 
   it('answers 429 once the quota is used up', async () => {
-    const { cookie } = await testLogin(3);
-    seedItems(3, 100);
+    const { cookie, user } = await testLogin(3);
+    seedItems(user.id, 100);
 
     const res = await createLink('https://example.com', cookie);
 
     expect(res.status).toBe(429);
-    expect(countItems(3)).toBe(100);
+    expect(countItems(user.id)).toBe(100);
   });
 
   it('lets an admin create past the quota', async () => {
-    const { cookie } = await testLogin(ADMIN_ID);
-    seedItems(ADMIN_ID, 100);
+    const { cookie, user } = await testLogin(ADMIN_SUB);
+    seedItems(user.id, 100);
 
     const res = await createLink('https://example.com', cookie);
 
     expect(res.status).toBe(200);
-    expect(countItems(ADMIN_ID)).toBe(101);
+    expect(countItems(user.id)).toBe(101);
   });
 
   it('rejects a banned user', async () => {
-    const { cookie } = await testLogin(4);
-    withDb((sqlite) => sqlite.prepare('UPDATE users SET banned_at = ? WHERE github_id = ?').run(Date.now(), 4));
+    const { cookie, user } = await testLogin(4);
+    withDb((sqlite) => sqlite.prepare('UPDATE users SET banned_at = ? WHERE id = ?').run(Date.now(), user.id));
 
     const res = await createLink('https://example.com', cookie);
 

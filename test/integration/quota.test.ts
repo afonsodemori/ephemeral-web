@@ -14,12 +14,12 @@ const since = new Date(now.getTime() - DAY_MS);
 beforeEach(() => {
   db = openDb(tempDbPath());
   migrate(db, { migrationsFolder: migrationsDir });
-  upsertUser(db, { githubId: 1, login: 'alice', avatarUrl: null });
-  upsertUser(db, { githubId: 2, login: 'bob', avatarUrl: null });
+  upsertUser(db, { provider: 'google', providerUserId: 'alice' }); // id 1
+  upsertUser(db, { provider: 'google', providerUserId: 'bob' }); // id 2
 });
 
-function create(githubId: number, ageMs: number, kind: 'link' | 'paste' = 'link') {
-  insertWithUniqueKey(db, { kind, createdBy: githubId, createdAt: new Date(now.getTime() - ageMs) });
+function create(userId: number, ageMs: number, kind: 'link' | 'paste' = 'link') {
+  insertWithUniqueKey(db, { kind, createdBy: userId, createdAt: new Date(now.getTime() - ageMs) });
 }
 
 describe('countCreatedSince', () => {

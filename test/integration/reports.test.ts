@@ -1,6 +1,6 @@
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { items, reports, type NewItem } from '../../server/db/schema';
+import { items, reports, type NewItem, type User } from '../../server/db/schema';
 import { openDb, type Db } from '../../server/db/client';
 import {
   deleteReportsBefore,
@@ -13,6 +13,7 @@ import { upsertUser } from '../../server/utils/users';
 import { migrationsDir, tempDbPath } from '../helpers/env';
 
 let db: Db;
+let alice: User;
 const now = new Date('2026-12-03T12:00:00Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
@@ -20,7 +21,7 @@ const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
 beforeEach(() => {
   db = openDb(tempDbPath());
   migrate(db, { migrationsFolder: migrationsDir });
-  upsertUser(db, { githubId: 1, login: 'alice', avatarUrl: null });
+  alice = upsertUser(db, { provider: 'google', providerUserId: 'alice' }); // id 1
 });
 
 function insertItem(key: string, fields: Partial<NewItem> = {}) {
@@ -67,8 +68,7 @@ describe('findReportedItem', () => {
       status: 'live',
       targetUrl: 'https://example.com/',
       preview: null,
-      creatorId: 1,
-      creatorLogin: 'alice',
+      creatorPublicId: alice.publicId,
     });
   });
 
@@ -92,7 +92,7 @@ describe('findReportedItem', () => {
   it('has no creator once purged', () => {
     insertItem('Gone001', { purgedAt: at(-1000), targetUrl: null, createdBy: null });
 
-    expect(findReportedItem(db, 'Gone001', now)).toMatchObject({ creatorId: null, creatorLogin: null });
+    expect(findReportedItem(db, 'Gone001', now)).toMatchObject({ creatorPublicId: null });
   });
 });
 

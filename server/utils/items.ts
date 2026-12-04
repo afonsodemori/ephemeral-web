@@ -48,11 +48,11 @@ export function purgeExpired(db: Db, now = new Date()): number {
 }
 
 /** Items (any kind) the user created strictly after `since`. Used by the create quota. */
-export function countCreatedSince(db: Db, githubId: number, since: Date): number {
+export function countCreatedSince(db: Db, userId: number, since: Date): number {
   const row = db
     .select({ n: count() })
     .from(items)
-    .where(and(eq(items.createdBy, githubId), gt(items.createdAt, since)))
+    .where(and(eq(items.createdBy, userId), gt(items.createdAt, since)))
     .get();
 
   return row?.n ?? 0;
@@ -87,7 +87,7 @@ export interface ListedItem {
  * The user's live items, newest first, at most `limit`. Loads only the start of
  * each paste (SQLite's `substr` counts characters, so it never splits one).
  */
-export function listLiveItems(db: Db, githubId: number, now = new Date(), limit = LIST_LIMIT): ListedItem[] {
+export function listLiveItems(db: Db, userId: number, now = new Date(), limit = LIST_LIMIT): ListedItem[] {
   const rows = db
     .select({
       key: items.key,
@@ -101,7 +101,7 @@ export function listLiveItems(db: Db, githubId: number, now = new Date(), limit 
       purgedAt: items.purgedAt,
     })
     .from(items)
-    .where(and(eq(items.createdBy, githubId), liveCondition(now)))
+    .where(and(eq(items.createdBy, userId), liveCondition(now)))
     .orderBy(desc(items.createdAt), desc(items.id))
     .limit(limit)
     .all();
@@ -128,11 +128,11 @@ export function listLiveItems(db: Db, githubId: number, now = new Date(), limit 
  * creator wiped, `purgedAt` set). Only a live item of this user can be deleted.
  * Returns false otherwise (unknown key, someone else's item, not live).
  */
-export function deleteOwnItem(db: Db, key: string, githubId: number, now = new Date()): boolean {
+export function deleteOwnItem(db: Db, key: string, userId: number, now = new Date()): boolean {
   const result = db
     .update(items)
     .set({ targetUrl: null, content: null, createdBy: null, deletedAt: now, purgedAt: now })
-    .where(and(eq(items.key, key), eq(items.createdBy, githubId), liveCondition(now)))
+    .where(and(eq(items.key, key), eq(items.createdBy, userId), liveCondition(now)))
     .run();
 
   return result.changes > 0;

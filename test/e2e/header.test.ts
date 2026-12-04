@@ -27,8 +27,8 @@ describe('header', async () => {
   });
 
   describe('signed in', () => {
-    async function header() {
-      const { cookie } = await testLogin(10, 'carol');
+    async function header(options: { avatarUrl?: string } = {}) {
+      const { cookie } = await testLogin(10, options);
       const res = await request('/dashboard', { host: hosts.app, headers: { cookie } });
       expect(res.status).toBe(200);
       return headerOf(res.body);
@@ -38,16 +38,21 @@ describe('header', async () => {
       expect(await header()).not.toContain('data-slot="toggle"');
     });
 
-    it('shows an account menu trigger: avatar always, username from sm up', async () => {
-      const html = await header();
+    it('shows an account menu trigger with the avatar only, no name', async () => {
+      const html = await header({ avatarUrl: 'https://avatars.test/10.png' });
       const trigger = html.match(/<button[^>]*data-testid="account-menu"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
 
       expect(trigger).toContain('aria-label="Account menu"');
-      // The test login has no avatar URL, so UAvatar shows its initial fallback.
-      expect(trigger).toMatch(
-        /<span data-slot="root"[^>]*rounded-full[^>]*>\s*<span data-slot="fallback"[^>]*>c<\/span>/,
-      );
-      expect(trigger).toMatch(/<span class="hidden sm:inline">carol<\/span>/);
+      expect(trigger).toMatch(/<img[^>]*src="https:\/\/avatars\.test\/10\.png"/);
+      expect(trigger).not.toContain('sm:inline');
+    });
+
+    it('falls back to an icon without an avatar URL', async () => {
+      const html = await header();
+      const trigger = html.match(/<button[^>]*data-testid="account-menu"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+
+      expect(trigger).toMatch(/<span data-slot="root"[^>]*rounded-full/);
+      expect(trigger).not.toContain('<img');
     });
 
     it('keeps Sign out inside the closed menu, not inline in the header', async () => {

@@ -34,20 +34,20 @@ describe('POST /api/pastes', async () => {
   const createPaste = (content: unknown, cookie?: string, host?: string) =>
     post('/api/pastes', { content }, cookie, host);
 
-  function countItems(githubId: number): number {
+  function countItems(userId: number): number {
     return withDb(
-      (sqlite) => sqlite.prepare('SELECT COUNT(*) FROM items WHERE created_by = ?').pluck().get(githubId) as number,
+      (sqlite) => sqlite.prepare('SELECT COUNT(*) FROM items WHERE created_by = ?').pluck().get(userId) as number,
     );
   }
 
   /** Inserts `n` link rows created just now, as if the user had created them. */
-  function seedLinks(githubId: number, n: number) {
+  function seedLinks(userId: number, n: number) {
     withDb((sqlite) => {
       const insert = sqlite.prepare(
         "INSERT INTO items (key, kind, target_url, created_by, created_at, expires_at) VALUES (?, 'link', 'https://example.com', ?, ?, ?)",
       );
       const now = Date.now();
-      for (let i = 0; i < n; i++) insert.run(`p${githubId}x${i}`, githubId, now, now + 7 * DAY_MS);
+      for (let i = 0; i < n; i++) insert.run(`p${userId}x${i}`, userId, now, now + 7 * DAY_MS);
     });
   }
 
@@ -58,7 +58,7 @@ describe('POST /api/pastes', async () => {
   });
 
   it('creates a paste that expires in 7 days', async () => {
-    const { cookie } = await testLogin(1);
+    const { cookie, user } = await testLogin(1);
     const content = '  line one\n<b>line two</b> € 😀\n';
 
     const res = await createPaste(content, cookie);
@@ -73,7 +73,7 @@ describe('POST /api/pastes', async () => {
       string,
       unknown
     >;
-    expect(row).toMatchObject({ kind: 'paste', content, target_url: null, created_by: 1 });
+    expect(row).toMatchObject({ kind: 'paste', content, target_url: null, created_by: user.id });
     expect((row.expires_at as number) - (row.created_at as number)).toBe(7 * DAY_MS);
     expect(body.expiresAt).toBe(new Date(row.expires_at as number).toISOString());
   });
@@ -93,25 +93,25 @@ describe('POST /api/pastes', async () => {
     ['100 KB + 1 byte of ASCII', 'a'.repeat(PASTE_MAX_BYTES + 1)],
     ['multi-byte text over 100 KB but under 100 K characters', 'é'.repeat(51_201)],
   ])('rejects %s with 400', async (_, content) => {
-    const { cookie } = await testLogin(3);
+    const { cookie, user } = await testLogin(3);
 
     const res = await createPaste(content, cookie);
 
     expect(res.status).toBe(400);
-    expect(countItems(3)).toBe(0);
+    expect(countItems(user.id)).toBe(0);
   });
 
   it('rejects a body over 1 MiB with 413 before parsing it', async () => {
-    const { cookie } = await testLogin(4);
+    const { cookie, user } = await testLogin(4);
 
     const res = await createPaste('a'.repeat(1024 * 1024 + 1), cookie);
 
     expect(res.status).toBe(413);
-    expect(countItems(4)).toBe(0);
+    expect(countItems(user.id)).toBe(0);
   });
 
   it('rejects a chunked body without Content-Length with 411', async () => {
-    const { cookie } = await testLogin(5);
+    const { cookie, user } = await testLogin(5);
 
     const res = await request('/api/pastes', {
       host: hosts.app,
@@ -121,28 +121,28 @@ describe('POST /api/pastes', async () => {
     });
 
     expect(res.status).toBe(411);
-    expect(countItems(5)).toBe(0);
+    expect(countItems(user.id)).toBe(0);
   });
 
   it('shares the quota with links: 100 links block a paste', async () => {
-    const { cookie } = await testLogin(6);
-    seedLinks(6, 100);
+    const { cookie, user } = await testLogin(6);
+    seedLinks(user.id, 100);
 
     const res = await createPaste('hello', cookie);
 
     expect(res.status).toBe(429);
-    expect(countItems(6)).toBe(100);
+    expect(countItems(user.id)).toBe(100);
   });
 
   it('shares the quota with links: a paste counts against links', async () => {
-    const { cookie } = await testLogin(7);
-    seedLinks(7, 99);
+    const { cookie, user } = await testLogin(7);
+    seedLinks(user.id, 99);
 
     expect((await createPaste('hello', cookie)).status).toBe(200);
     const res = await post('/api/links', { url: 'https://example.com' }, cookie);
 
     expect(res.status).toBe(429);
-    expect(countItems(7)).toBe(100);
+    expect(countItems(user.id)).toBe(100);
   });
 
   it('does not exist on the short host', async () => {
