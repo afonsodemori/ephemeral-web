@@ -2,6 +2,10 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-04
+
+- **The dev app host is `localhost:3000`, not `ephemeral.localhost:3000`** (owner, #54). Google exempts only plain `localhost` (and loopback IPs) from HTTPS in OAuth redirect URIs, and the Cloud Console refuses `*.localhost` hosts. Short and content hosts stay `fns.localhost` and `usercontent.localhost`. The session cookie is host-only, so it still never reaches them.
+
 ## 2026-12-03
 
 - **`/health.json` on every host reports `host` + `role`, and `version` instead of `commit`** (owner, #52). `host` is the `Host` header as received, and `role` is how the app classified it, so one response tells you which host answered and whether routing saw it right. `version` is the image tag (`<branch-slug>-<sha7>`): it holds the commit plus the branch. `version` and `built_at` are baked in by the image build, because one image serves every environment, while `env` comes from the runtime var `NUXT_ENVIRONMENT`. `status` runs `SELECT 1` (503 `down` on failure), so the route can serve as the container healthcheck and deploy gate.

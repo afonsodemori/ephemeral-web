@@ -36,7 +36,7 @@ export default defineNuxtConfig({
     buildTime: '',
     public: {
       // Override per environment: NUXT_PUBLIC_APP_URL, NUXT_PUBLIC_SHORT_URL, NUXT_PUBLIC_CONTENT_URL
-      appUrl: 'http://ephemeral.localhost:3000',
+      appUrl: 'http://localhost:3000',
       shortUrl: 'http://fns.localhost:3000',
       contentUrl: 'http://usercontent.localhost:3000',
     },

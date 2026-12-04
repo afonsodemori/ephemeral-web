@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveHostRole } from '../../server/utils/host-role';
 
 const dev = {
-  appUrl: 'http://ephemeral.localhost:3000',
+  appUrl: 'http://localhost:3000',
   shortUrl: 'http://fns.localhost:3000',
   contentUrl: 'http://usercontent.localhost:3000',
 };
@@ -15,7 +15,7 @@ const prod = {
 
 describe('resolveHostRole', () => {
   it.each([
-    ['ephemeral.localhost:3000', 'app'],
+    ['localhost:3000', 'app'],
     ['fns.localhost:3000', 'short'],
     ['usercontent.localhost:3000', 'content'],
   ] as const)('matches %s with a port as %s', (host, role) => {

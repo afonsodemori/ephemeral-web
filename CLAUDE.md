@@ -44,7 +44,7 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 
 | Role         | Dev                          | Staging                                   | Production                        |
 | ------------ | ---------------------------- | ----------------------------------------- | --------------------------------- |
-| App UI       | `ephemeral.localhost:3000`   | `ephemeral.staging.afonso.dev`            | `ephemeral.afonso.dev`            |
+| App UI       | `localhost:3000`             | `ephemeral.staging.afonso.dev`            | `ephemeral.afonso.dev`            |
 | Short links  | `fns.localhost:3000`         | `staging.fns.fyi`                         | `fns.fyi`                         |
 | User content | `usercontent.localhost:3000` | `ephemeralusercontent.staging.demori.xyz` | `ephemeralusercontent.demori.xyz` |
 
