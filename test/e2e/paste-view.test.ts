@@ -25,11 +25,11 @@ describe('paste view', async () => {
     for (const [, item] of gone) paste(item);
   });
 
-  describe('GET /api/pastes/:key', () => {
+  describe('GET /api/items/:key', () => {
     it('returns a live paste without login', async () => {
       paste({ key: 'ApiLive1', content: 'line 1\nline 2' });
 
-      const res = await request('/api/pastes/ApiLive1', { host: hosts.app });
+      const res = await request('/api/items/ApiLive1', { host: hosts.app });
 
       expect(res.status).toBe(200);
       expect(res.headers['x-robots-tag']).toBe('noindex');
@@ -37,6 +37,8 @@ describe('paste view', async () => {
       const body = JSON.parse(res.body);
       expect(body).toEqual({
         key: 'ApiLive1',
+        kind: 'paste',
+        protected: false,
         content: 'line 1\nline 2',
         createdAt: expect.any(String),
         expiresAt: expect.any(String),
@@ -45,22 +47,22 @@ describe('paste view', async () => {
     });
 
     it('answers 404 for an unknown key', async () => {
-      const res = await request('/api/pastes/Unknown1', { host: hosts.app });
+      const res = await request('/api/items/Unknown1', { host: hosts.app });
 
       expect(res.status).toBe(404);
     });
 
-    it('answers 404 for a link key', async () => {
+    it('answers 404 for an unprotected link key', async () => {
       seed({ key: 'ApiLink1' });
 
-      const res = await request('/api/pastes/ApiLink1', { host: hosts.app });
+      const res = await request('/api/items/ApiLink1', { host: hosts.app });
 
       expect(res.status).toBe(404);
       expect(res.body).not.toContain('example.com');
     });
 
     it.each(gone)('answers 410 for a paste that is %s', async (_, item) => {
-      const res = await request(`/api/pastes/${item.key}`, { host: hosts.app });
+      const res = await request(`/api/items/${item.key}`, { host: hosts.app });
 
       expect(res.status).toBe(410);
       expect(res.body).not.toContain('hello');
@@ -69,7 +71,7 @@ describe('paste view', async () => {
     it('is not served on the short host', async () => {
       paste({ key: 'ApiShrt1' });
 
-      const res = await request('/api/pastes/ApiShrt1', { host: hosts.short });
+      const res = await request('/api/items/ApiShrt1', { host: hosts.short });
 
       expect(res.status).toBe(404);
       expect(res.body).not.toContain('hello');
@@ -112,7 +114,7 @@ describe('paste view', async () => {
 
       expect(res.status).toBe(404);
       expect(res.headers['x-robots-tag']).toBe('noindex');
-      expect(res.body).toContain('This paste doesn&#39;t exist');
+      expect(res.body).toContain('This link or paste doesn&#39;t exist');
     });
 
     it('answers 404 for a link key', async () => {
@@ -129,7 +131,7 @@ describe('paste view', async () => {
 
       expect(res.status).toBe(410);
       expect(res.headers['x-robots-tag']).toBe('noindex');
-      expect(res.body).toContain('This paste has expired or was removed');
+      expect(res.body).toContain('This link or paste has expired or was removed');
     });
   });
 });

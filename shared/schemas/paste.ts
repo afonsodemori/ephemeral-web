@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { expiryFields, requireCustomExpiry } from './expiry';
+import { passwordField } from './password';
 
 // Shared by the dashboard form (UForm) and POST /api/pastes (readValidatedBody).
 // Rules: docs/specs/mvp.md (Limits). Pure module: no Nuxt auto-imports.
@@ -21,6 +22,7 @@ export const pasteSchema = z
       .string()
       .refine((value) => value.trim().length > 0, { message: 'Enter some text.', abort: true })
       .refine((value) => byteLength(value) <= PASTE_MAX_BYTES, { message: 'At most 100 KB.' }),
+    password: passwordField.optional(),
     ...expiryFields,
   })
   .superRefine(requireCustomExpiry);

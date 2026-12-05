@@ -50,6 +50,10 @@
       may also be removed or disabled earlier: by you, from your dashboard, or by the operator, for example after an
       abuse report. Do not use Ephemeral to store anything you need to keep.
     </p>
+    <p>
+      You can protect a link or paste with a password. A password limits who can open it, but the content is not
+      encrypted. Lost passwords cannot be recovered.
+    </p>
 
     <h2>5. Disabling content and accounts</h2>
     <p>

@@ -62,6 +62,14 @@
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex items-center gap-2">
             <UBadge :label="KIND_LABELS[item.kind]" color="neutral" variant="subtle" size="sm" />
+            <UBadge
+              v-if="item.protected"
+              label="Protected"
+              icon="i-lucide-lock"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
             <span class="truncate font-mono text-sm">{{ item.shortUrl }}</span>
             <UButton
               :icon="copied === item.key ? 'i-lucide-check' : 'i-lucide-copy'"

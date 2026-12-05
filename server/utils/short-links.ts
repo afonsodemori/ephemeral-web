@@ -48,8 +48,8 @@ a { color: inherit; }
 }
 
 /**
- * Answers `<short-host>/:key`: 302 to the link's target or to the item's page on
- * the app host, 404 for an unknown key, 410 for an item that isn't live.
+ * Answers `<short-host>/:key`: 302 to an unprotected link's target, or to the
+ * item's page on the app host (pastes, password-protected links), 404 for an unknown key, 410 for an item that isn't live.
  * Never 301, and never cached, so disabling a link takes effect at once.
  */
 export function handleShortKey(event: H3Event, key: string) {
@@ -61,12 +61,13 @@ export function handleShortKey(event: H3Event, key: string) {
   if (!item) return sendStatusPage(event, 404, "This link doesn't exist", appUrl);
   if (!isLive(item)) return sendStatusPage(event, 410, 'This link has expired or was removed', appUrl);
 
-  if (item.kind === 'link') {
+  // Protected links go to the view page, which asks for the password.
+  if (item.kind === 'link' && item.passwordHash === null) {
     // A live link always has a target; treat a missing one as gone rather than crash.
     if (!item.targetUrl) return sendStatusPage(event, 410, 'This link has expired or was removed', appUrl);
     return sendRedirect(event, item.targetUrl, 302);
   }
 
-  // Pastes (and files, later) have their page on the app host.
+  // Pastes, protected links (and files, later) have their page on the app host.
   return sendRedirect(event, viewUrlFor({ appUrl }, key), 302);
 }

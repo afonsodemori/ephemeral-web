@@ -53,16 +53,18 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 - One `items` table and one key namespace for `link`, `paste` and `file`. `<short-host>/:key` redirects to the target URL (link) or to the item's page on the app host (paste, file).
 - Keys: generated keys are random base62, 7–8 chars. Never sequential. The app accepts any key matching `^[0-9A-Za-z_-]{1,32}$` (legacy custom keys, imported), checked only through `shared/utils/keys.ts`. Never reuse a key: rows are tombstoned, never deleted.
 - Expiry: the creator picks it (presets or a custom date). Users: at most 7 days. Admins: up to 365 days, or never (`expires_at` NULL). Rules live in `shared/utils/expiry.ts` and are enforced on the server by `resolveExpiry()`. Check liveness on every read through one `isLive()` helper. A scheduled Nitro task purges expired items: it wipes the payload (URL, text, creator, file) and sets `purged_at`, but keeps the row so the key stays taken. Short host: unknown key → 404, expired/disabled/deleted/purged → 410.
-- App pages: `/` public landing (logged in → `/dashboard`), `/dashboard` create form + own items, `/view/:key` paste view (public, noindex). MVP scope and data model: `docs/specs/mvp.md`.
+- App pages: `/` public landing (logged in → `/dashboard`), `/dashboard` create form + own items, `/view/:key` paste view and password prompt for protected links and pastes (public, noindex). MVP scope and data model: `docs/specs/mvp.md`.
 - Short-link redirects use 302/307, never 301 (browsers cache 301 forever).
 - Creating anything requires Google login. File uploads are admin-only.
 - Users are provider-agnostic: `provider` + `provider_user_id` (Google's `sub`, text), never an email or a name. Store no name, email or avatar (the avatar URL lives in the session only). The internal `users.id` never leaves the server: the session, UI, emails and runbook use `users.public_id`.
 - Admin = `provider:id` entry listed in `NUXT_ADMIN_USERS` (e.g. `google:<sub>`). Check it only through a single `isAdmin()` helper. Never compare names or emails.
+- Password protection (#59): optional per link or paste, for any role. Only a hash is stored (`items.password_hash`, nuxt-auth-utils `hashPassword()`/`verifyPassword()`), wiped with the payload. Protected items never redirect from the short host: they go to `/view/:key`, which unlocks them through `POST /api/items/:key/unlock` (rate-limited in memory). Every visit asks again. Content is not encrypted.
 - Not yet: creating custom keys. Don't build them unless asked.
 
 ## Security
 
 - User content is served only from the user-content host, never from the app host. On the app host, paste text renders as escaped text only (`{{ }}` in a `<pre>`): never `v-html`, markdown or HTML rendering. On the user-content host, send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
+- Never log, store or return an item password, and never return its hash.
 - Session cookie is host-only on the app host (no `Domain` attribute). `/api/*` exists only on the app host.
 - Uploaded files are stored on disk named by key (`uploads/<key>`). The original filename lives only in the DB.
 - Staging hosts are behind Cloudflare Zero Trust. The app adds no extra gate for staging.

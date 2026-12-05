@@ -134,6 +134,16 @@ describe('dashboard items API', async () => {
     expect(res.body).toContain('1 week');
   });
 
+  it('renders the "Password protect" checkbox on the dashboard, unchecked', async () => {
+    const { cookie } = await testLogin(62);
+
+    const res = await request('/dashboard', { host: hosts.app, headers: { cookie } });
+
+    expect(res.body).toContain('Password protect');
+    // The field and its notices show only once the box is checked.
+    expect(res.body).not.toContain('no way to recover');
+  });
+
   it('GET /api/me answers 401 without a session', async () => {
     expect((await request('/api/me', { host: hosts.app })).status).toBe(401);
   });

@@ -117,7 +117,7 @@ describe('POST /api/pastes', async () => {
     const body = JSON.parse(res.body);
     expect(body.expiresAt).toBeNull();
     expect(expiresAtOf(body.key)).toBeNull();
-    const view = await request(`/api/pastes/${body.key}`, { host: hosts.app });
+    const view = await request(`/api/items/${body.key}`, { host: hosts.app });
     expect(JSON.parse(view.body)).toMatchObject({ content: 'x', expiresAt: null });
   });
 

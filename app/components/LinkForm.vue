@@ -7,16 +7,23 @@
     key: string;
     shortUrl: string;
     expiresAt: string | null;
+    protected: boolean;
   }
 
   const props = defineProps<{ isAdmin: boolean }>();
   const emit = defineEmits<{ created: [] }>();
 
   const schema = createLinkSchema(useRuntimeConfig().public);
-  const form = ref<{ url: string; expiry: ExpiryChoice; expiresAt?: string }>({ url: '', expiry: DEFAULT_EXPIRY });
+  const form = ref<{ url: string; expiry: ExpiryChoice; expiresAt?: string; password?: string }>({
+    url: '',
+    expiry: DEFAULT_EXPIRY,
+  });
 
   const loading = ref(false);
   const error = ref<string | null>(null);
+  /** The password of the item just created: shown once in the result card. */
+  const createdPassword = ref<string | null>(null);
+  const passwordCopied = ref(false);
   const created = ref<CreatedLink | null>(null);
   const copied = ref(false);
 
@@ -27,14 +34,24 @@
 
     try {
       created.value = await $fetch<CreatedLink>('/api/links', { method: 'POST', body: event.data });
+      createdPassword.value = event.data.password ?? null;
+      passwordCopied.value = false;
       emit('created');
       form.value.url = '';
+      form.value.password = undefined;
       copied.value = false;
     } catch (e) {
       error.value = errorMessage(e);
     } finally {
       loading.value = false;
     }
+  }
+
+  async function copyPassword() {
+    if (!createdPassword.value) return;
+    await navigator.clipboard.writeText(createdPassword.value);
+    passwordCopied.value = true;
+    setTimeout(() => (passwordCopied.value = false), 2000);
   }
 
   function errorMessage(e: unknown): string {
@@ -70,6 +87,7 @@
         <UButton type="submit" :loading="loading" label="Shorten" />
       </div>
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
+      <PasswordField v-model:password="form.password" />
     </UForm>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
@@ -87,6 +105,21 @@
           size="sm"
           @click="copy"
         />
+      </div>
+      <div v-if="created.protected && createdPassword" class="mt-2 space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-muted">Password</span>
+          <span class="font-mono text-sm">{{ createdPassword }}</span>
+          <UButton
+            :icon="passwordCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+            :aria-label="passwordCopied ? 'Copied' : 'Copy password'"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            @click="copyPassword"
+          />
+        </div>
+        <p class="text-xs text-muted">It won't be shown again.</p>
       </div>
       <p class="mt-1 text-sm text-muted">
         {{ created.expiresAt ? `Expires ${new Date(created.expiresAt).toLocaleString()}` : 'Never expires' }}

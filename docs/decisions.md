@@ -4,6 +4,15 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-05
 
+- **Creators can password-protect links and pastes** (owner, #59). Any role. The UI says the content isn't encrypted and that lost passwords can't be recovered.
+  - Only a hash is stored, from nuxt-auth-utils' `hashPassword()` (scrypt, random salt, PHC string; `verifyPassword()` compares in constant time). It was already installed, so there's no new dependency and no crypto code of our own. The hash is payload: purge and delete wipe it.
+  - Visitors unlock on the app host, at `/view/:key`, for links too (owner). The short host stays redirect-only and never takes a POST body.
+  - Nothing about an unlock is remembered: no cookie, no localStorage, no owner bypass (owner). One code path, and the cookie section of the Privacy Policy stays as it is.
+  - Custom passwords may be anything not blank (owner), trimmed at create and unlock so a copied space doesn't lock anyone out, at most 128 characters to bound the hashing work.
+  - Unlock attempts are rate-limited in memory per IP: 10 per 15 minutes per key, 60 per hour overall. There's no per-key cap across IPs, because it would let anyone lock every visitor out of a key. A weak password can still be guessed from many IPs; that's the trade-off of allowing any password.
+  - `GET /api/items/:key` replaces `GET /api/pastes/:key`, since the view page now serves protected links too. A protected item's metadata never includes its text or target.
+  - The 404/410 copy on `/view/:key` became kind-neutral ("This link or paste…"), since links reach it too.
+
 - **Creators choose when content expires** (owner, #57). Presets: 10 minutes, 1 hour, 1 day, 1 week, 2 weeks, 1 month, 1 year, never, or a custom date and time.
   - Users get 10 minutes to 1 week, plus a custom time from 30 minutes to 7 days. "Never" shows, disabled, with "You're not allowed to create permanent content."
   - Admins get every option, a custom time up to 365 days, and "never" (`expires_at` NULL). The schema was nullable from the start, `isLive()` treats null as persistent and `purgeExpired()` skips it, so there's no migration.

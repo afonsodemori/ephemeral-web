@@ -63,4 +63,18 @@ describe('link schema', () => {
   ])('rejects %s', (_, url) => {
     expect(schema.safeParse({ url }).success).toBe(false);
   });
+
+  describe('password', () => {
+    it('is optional', () => {
+      expect(schema.parse({ url: 'https://example.com' })).not.toHaveProperty('password');
+    });
+
+    it('is trimmed', () => {
+      expect(schema.parse({ url: 'https://example.com', password: ' secret ' })).toMatchObject({ password: 'secret' });
+    });
+
+    it.each(['', '   ', 'a'.repeat(129)])('rejects %j', (password) => {
+      expect(schema.safeParse({ url: 'https://example.com', password }).success).toBe(false);
+    });
+  });
 });

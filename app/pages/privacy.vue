@@ -30,7 +30,9 @@
       <li>
         <strong>What you create:</strong>
         the URLs you shorten and the text of your pastes, each with its short key, the account that created it, and when
-        it was created, expires and was deleted.
+        it was created, expires and was deleted. If you password-protect an item, a one-way hash of the password is
+        kept, never the password itself. Protected items are not encrypted: the password only controls who can open
+        them.
       </li>
       <li>
         <strong>Abuse reports:</strong>
@@ -69,8 +71,8 @@
         <strong>Links and pastes:</strong>
         kept until they expire or you delete them. You choose the expiry when you create an item, at most
         {{ legal.maxExpiryDays }} days away, and it is shown in your dashboard. Within an hour of expiry, the URL or
-        text and the account that created it are wiped. Only the short key and its timestamps stay, so that the key is
-        never given to someone else. If you delete an item yourself, it is wiped right away.
+        text, the password hash and the account that created it are wiped. Only the short key and its timestamps stay,
+        so that the key is never given to someone else. If you delete an item yourself, it is wiped right away.
       </li>
       <li>
         <strong>Your account:</strong>

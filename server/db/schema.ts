@@ -48,6 +48,9 @@ export const items = sqliteTable(
     // Payload: wiped when the item is purged (tombstoned).
     targetUrl: text('target_url'),
     content: text('content'),
+    // scrypt hash (nuxt-auth-utils `hashPassword`) when password-protected, else null.
+    // Never the password itself, never returned or logged.
+    passwordHash: text('password_hash'),
     createdBy: integer('created_by').references(() => users.id),
     createdAt: timestamp('created_at')
       .notNull()
