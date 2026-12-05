@@ -7,8 +7,10 @@ import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 import { seed as seedItem, type Seed } from '../helpers/seed';
 
+const ADMIN_SUB = '110248495921238986420';
+
 describe('dashboard items API', async () => {
-  const env = testEnv();
+  const env = { ...testEnv(), NUXT_ADMIN_USERS: `google:${ADMIN_SUB}` };
   await setup({ env, nuxtConfig: testAuthNuxtConfig });
 
   const seed = (item: Seed) => seedItem(env.NUXT_DATABASE_PATH, item);
@@ -121,6 +123,32 @@ describe('dashboard items API', async () => {
     expect(res.body).toContain(`http://${hosts.short}/Ssr6001`);
     expect(res.body).toContain('&lt;b&gt;hi&lt;/b&gt;');
     expect(res.body).not.toContain('<b>hi</b>');
+  });
+
+  it('renders the expiry select on the dashboard, set to 1 week', async () => {
+    const { cookie } = await testLogin(61);
+
+    const res = await request('/dashboard', { host: hosts.app, headers: { cookie } });
+
+    expect(res.body).toContain('Expires in');
+    expect(res.body).toContain('1 week');
+  });
+
+  it('GET /api/me answers 401 without a session', async () => {
+    expect((await request('/api/me', { host: hosts.app })).status).toBe(401);
+  });
+
+  it.each([
+    ['a user', '70', false],
+    ['an admin', ADMIN_SUB, true],
+  ])('GET /api/me tells %s whether they are an admin', async (_, sub, isAdmin) => {
+    const { cookie } = await testLogin(sub);
+
+    const res = await request('/api/me', { host: hosts.app, headers: { cookie } });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(JSON.parse(res.body)).toEqual({ isAdmin });
   });
 
   it('does not exist on the short host', async () => {

@@ -52,13 +52,13 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 
 - One `items` table and one key namespace for `link`, `paste` and `file`. `<short-host>/:key` redirects to the target URL (link) or to the item's page on the app host (paste, file).
 - Keys: generated keys are random base62, 7–8 chars. Never sequential. The app accepts any key matching `^[0-9A-Za-z_-]{1,32}$` (legacy custom keys, imported), checked only through `shared/utils/keys.ts`. Never reuse a key: rows are tombstoned, never deleted.
-- Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check liveness on every read through one `isLive()` helper. A scheduled Nitro task purges expired items: it wipes the payload (URL, text, creator, file) and sets `purged_at`, but keeps the row so the key stays taken. Short host: unknown key → 404, expired/disabled/deleted/purged → 410.
+- Expiry: the creator picks it (presets or a custom date). Users: at most 7 days. Admins: up to 365 days, or never (`expires_at` NULL). Rules live in `shared/utils/expiry.ts` and are enforced on the server by `resolveExpiry()`. Check liveness on every read through one `isLive()` helper. A scheduled Nitro task purges expired items: it wipes the payload (URL, text, creator, file) and sets `purged_at`, but keeps the row so the key stays taken. Short host: unknown key → 404, expired/disabled/deleted/purged → 410.
 - App pages: `/` public landing (logged in → `/dashboard`), `/dashboard` create form + own items, `/view/:key` paste view (public, noindex). MVP scope and data model: `docs/specs/mvp.md`.
 - Short-link redirects use 302/307, never 301 (browsers cache 301 forever).
 - Creating anything requires Google login. File uploads are admin-only.
 - Users are provider-agnostic: `provider` + `provider_user_id` (Google's `sub`, text), never an email or a name. Store no name, email or avatar (the avatar URL lives in the session only). The internal `users.id` never leaves the server: the session, UI, emails and runbook use `users.public_id`.
 - Admin = `provider:id` entry listed in `NUXT_ADMIN_USERS` (e.g. `google:<sub>`). Check it only through a single `isAdmin()` helper. Never compare names or emails.
-- Not yet: creating custom keys, persistent links. Don't build them unless asked.
+- Not yet: creating custom keys. Don't build them unless asked.
 
 ## Security
 

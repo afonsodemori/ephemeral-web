@@ -39,6 +39,7 @@ describe('items:purge task', async () => {
     seed({ key: 'Expired1', expiresAt: now - 1000 });
     seed({ key: 'ExpPaste', kind: 'paste', targetUrl: null, content: 'secret', expiresAt: now - DAY_MS });
     seed({ key: 'Live0001' });
+    seed({ key: 'Forever1', expiresAt: null });
     seed({ key: 'Disabled', disabledAt: now - 2000, expiresAt: now - 1000 });
     seed({ key: 'Purged01', targetUrl: null, expiresAt: now - DAY_MS, purgedAt: now - 1000 });
     const before = rows();
@@ -57,6 +58,7 @@ describe('items:purge task', async () => {
       expect(after[key]!.disabled_at).toBe(before[key]!.disabled_at);
     }
     expect(after.Live0001).toEqual(before.Live0001);
+    expect(after.Forever1).toEqual(before.Forever1);
     expect(after.Purged01).toEqual(before.Purged01);
 
     // The key stays taken: the short host still answers 410, not 404.

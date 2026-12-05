@@ -2,6 +2,20 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-05
+
+- **Creators choose when content expires** (owner, #57). Presets: 10 minutes, 1 hour, 1 day, 1 week, 2 weeks, 1 month, 1 year, never, or a custom date and time.
+  - Users get 10 minutes to 1 week, plus a custom time from 30 minutes to 7 days. "Never" shows, disabled, with "You're not allowed to create permanent content."
+  - Admins get every option, a custom time up to 365 days, and "never" (`expires_at` NULL). The schema was nullable from the start, `isLive()` treats null as persistent and `purgeExpired()` skips it, so there's no migration.
+  - The default stays 1 week, today's behavior. The API also defaults to it when `expiry` is omitted.
+- **Presets are fixed durations: 1 month = 30 days, 1 year = 365 days** (#57). Calendar months would make the server math depend on time zones and month lengths, for no real gain.
+- **The 30-minute custom minimum applies to admins too** (owner, #57). The presets already cover shorter times.
+- **The server allows 2 minutes under the custom minimum, nothing over the maximum** (#57). The form computes the range when the user picks, so a choice right at 30 minutes would otherwise fail after a moment on the page or a little clock skew. With no slack on the maximum, a user can never get past 7 days.
+- **`GET /api/me` (`{ isAdmin }`) tells the dashboard which options to show; it's not a session flag** (#57). The sealed session would keep a stale role after `NUXT_ADMIN_USERS` changes, and its shape is fixed (`{ publicId, avatarUrl }`). The flag is cosmetic: every create re-checks the role through `isAdmin()`.
+- **The custom picker is `UCalendar` plus `UInputTime`** (#57). The spec asked for a `<UCalendar>` to pick the date and the time, but `UCalendar` picks dates only, so Nuxt UI's time input sits under it in the same popover. The time is in the browser's time zone and is sent as UTC ISO-8601.
+- **`@internationalized/date` is a direct dependency** (owner, #57). `@nuxt/ui` already installs it, and the expiry field imports it to build calendar values and bounds. Declaring it pins what we import instead of relying on a transitive install.
+- **The legal pages still say "at most 7 days"** (#57). They speak to users ("every link and paste you create"), who can choose at most 7 days. Admin items are the operator's own.
+
 ## 2026-12-04
 
 - **Google login replaces GitHub login** (owner, #54). GitHub login is removed entirely. Scopes `openid profile`, the minimum that returns the profile picture; no email. Google also sends the name, which is never read. The account is identified by Google's `sub`, never by email.

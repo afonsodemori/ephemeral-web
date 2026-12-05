@@ -8,9 +8,10 @@ import { request } from '../helpers/request';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PASTE_MAX_BYTES = 100 * 1024;
+const ADMIN_SUB = '110248495921238986420';
 
 describe('POST /api/pastes', async () => {
-  const env = testEnv();
+  const env = { ...testEnv(), NUXT_ADMIN_USERS: `google:${ADMIN_SUB}` };
   await setup({ env, nuxtConfig: testAuthNuxtConfig });
 
   function withDb<T>(fn: (sqlite: Database.Database) => T): T {
@@ -33,6 +34,12 @@ describe('POST /api/pastes', async () => {
 
   const createPaste = (content: unknown, cookie?: string, host?: string) =>
     post('/api/pastes', { content }, cookie, host);
+
+  function expiresAtOf(key: string): number | null {
+    return withDb(
+      (sqlite) => sqlite.prepare('SELECT expires_at FROM items WHERE key = ?').pluck().get(key) as number | null,
+    );
+  }
 
   function countItems(userId: number): number {
     return withDb(
@@ -76,6 +83,42 @@ describe('POST /api/pastes', async () => {
     expect(row).toMatchObject({ kind: 'paste', content, target_url: null, created_by: user.id });
     expect((row.expires_at as number) - (row.created_at as number)).toBe(7 * DAY_MS);
     expect(body.expiresAt).toBe(new Date(row.expires_at as number).toISOString());
+  });
+
+  it('creates a paste that expires at the chosen custom time', async () => {
+    const { cookie } = await testLogin(20);
+    const expiresAt = new Date(Date.now() + 2 * DAY_MS);
+
+    const res = await post(
+      '/api/pastes',
+      { content: 'x', expiry: 'custom', expiresAt: expiresAt.toISOString() },
+      cookie,
+    );
+
+    expect(res.status).toBe(200);
+    expect(expiresAtOf(JSON.parse(res.body).key)).toBe(expiresAt.getTime());
+  });
+
+  it('refuses a user a paste that never expires', async () => {
+    const { cookie, user } = await testLogin(21);
+
+    const res = await post('/api/pastes', { content: 'x', expiry: 'never' }, cookie);
+
+    expect(res.status).toBe(400);
+    expect(countItems(user.id)).toBe(0);
+  });
+
+  it('lets an admin create a paste that never expires', async () => {
+    const { cookie } = await testLogin(ADMIN_SUB);
+
+    const res = await post('/api/pastes', { content: 'x', expiry: 'never' }, cookie);
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.expiresAt).toBeNull();
+    expect(expiresAtOf(body.key)).toBeNull();
+    const view = await request(`/api/pastes/${body.key}`, { host: hosts.app });
+    expect(JSON.parse(view.body)).toMatchObject({ content: 'x', expiresAt: null });
   });
 
   it('accepts exactly 100 KB of multi-byte text', async () => {
