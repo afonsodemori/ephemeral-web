@@ -29,6 +29,13 @@
       "when": 1796383182234,
       "tag": "0003_provider_users",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796498742737,
+      "tag": "0004_item_passwords",
+      "breakpoints": true
     }
   ]
 }

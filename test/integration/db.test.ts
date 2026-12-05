@@ -105,13 +105,27 @@ describe('insertWithUniqueKey', () => {
 
 describe('tombstone', () => {
   it('wipes the payload and keeps the row and key', () => {
-    const { key, id } = insertWithUniqueKey(db, { ...link, kind: 'paste', targetUrl: null, content: 'secret' });
+    const { key, id } = insertWithUniqueKey(db, {
+      ...link,
+      kind: 'paste',
+      targetUrl: null,
+      content: 'secret',
+      passwordHash: '$scrypt$fake-hash',
+    });
     const now = new Date('2026-12-09T00:00:00Z');
 
     expect(tombstone(db, key, now)).toBe(true);
 
     const row = db.select().from(items).where(eq(items.key, key)).get();
-    expect(row).toMatchObject({ id, key, kind: 'paste', targetUrl: null, content: null, createdBy: null });
+    expect(row).toMatchObject({
+      id,
+      key,
+      kind: 'paste',
+      targetUrl: null,
+      content: null,
+      passwordHash: null,
+      createdBy: null,
+    });
     expect(row?.purgedAt).toEqual(now);
     expect(row?.expiresAt).toEqual(link.expiresAt);
   });

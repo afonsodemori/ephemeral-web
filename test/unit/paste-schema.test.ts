@@ -52,4 +52,18 @@ describe('paste schema', () => {
   ])('rejects %s', (_, content) => {
     expect(ok(content)).toBe(false);
   });
+
+  describe('password', () => {
+    it('is optional', () => {
+      expect(pasteSchema.parse({ content: 'x' })).not.toHaveProperty('password');
+    });
+
+    it('is trimmed', () => {
+      expect(pasteSchema.parse({ content: 'x', password: ' secret ' })).toMatchObject({ password: 'secret' });
+    });
+
+    it.each(['', '   ', 'a'.repeat(129)])('rejects %j', (password) => {
+      expect(pasteSchema.safeParse({ content: 'x', password }).success).toBe(false);
+    });
+  });
 });

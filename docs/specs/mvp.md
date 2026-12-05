@@ -18,14 +18,14 @@ The Terms of Use and the Privacy Policy (`shared/utils/legal.ts`, `/terms`, `/pr
 
 ## Pages (app host)
 
-| Path         | Access          | What                                                                                                |
-| ------------ | --------------- | --------------------------------------------------------------------------------------------------- |
-| `/`          | public          | Landing page and "Sign in with Google". Logged-in users are redirected to `/dashboard`.             |
-| `/dashboard` | logged in       | Create form (Link \| Paste tabs). Below it, your live items: copy, open, delete.                    |
-| `/view/:key` | public, noindex | Paste text as escaped text in a `<pre>`, expiry, copy button, "Report" link. 404 unknown, 410 gone. |
-| `/terms`     | public          | Terms of Use.                                                                                       |
-| `/privacy`   | public          | Privacy Policy.                                                                                     |
-| `/report`    | public          | Report Abuse form, prefilled from `?key=`.                                                          |
+| Path         | Access          | What                                                                                                                                                      |
+| ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`          | public          | Landing page and "Sign in with Google". Logged-in users are redirected to `/dashboard`.                                                                   |
+| `/dashboard` | logged in       | Create form (Link \| Paste tabs). Below it, your live items: copy, open, delete.                                                                          |
+| `/view/:key` | public, noindex | Paste text as escaped text in a `<pre>`, expiry, copy button, "Report" link. Password prompt for protected links and pastes (#59). 404 unknown, 410 gone. |
+| `/terms`     | public          | Terms of Use.                                                                                                                                             |
+| `/privacy`   | public          | Privacy Policy.                                                                                                                                           |
+| `/report`    | public          | Report Abuse form, prefilled from `?key=`.                                                                                                                |
 
 Paste text is never rendered as HTML or markdown (no `v-html`). The app host shows the text; serving content as a document is the user-content host's job, later.
 
@@ -43,7 +43,7 @@ Paste text is never rendered as HTML or markdown (no `v-html`). The app host sho
 
 ## Redirects
 
-- Link → `302` to the target. Paste → `302` to `<app-host>/view/:key`. Both with `Cache-Control: no-store`, so disabling a link takes effect at once.
+- Link → `302` to the target. Paste or password-protected link → `302` to `<app-host>/view/:key`. Both with `Cache-Control: no-store`, so disabling a link takes effect at once.
 - Unknown key → `404`. Expired, disabled, deleted or purged → `410`. A small HTML body links back to the app.
 
 ## Data model
@@ -52,19 +52,20 @@ Drizzle + better-sqlite3, WAL. Timestamps are `integer({ mode: 'timestamp_ms' })
 
 `items` (issue: database foundation)
 
-| Column        | Notes                                                    |
-| ------------- | -------------------------------------------------------- |
-| `id`          | integer PK                                               |
-| `key`         | unique, `[0-9A-Za-z_-]{1,32}` (generated: base62, 7–8)   |
-| `kind`        | `link` \| `paste` \| `file`                              |
-| `target_url`  | links only; wiped on purge                               |
-| `content`     | pastes only; wiped on purge                              |
-| `created_by`  | → `users.id`; wiped on purge                             |
-| `created_at`  |                                                          |
-| `expires_at`  | nullable: null = never expires (admins only, #57)        |
-| `disabled_at` | set by hand (SQL) after an abuse report                  |
-| `deleted_at`  | set when the owner deletes the item                      |
-| `purged_at`   | set when the payload is wiped; the row (tombstone) stays |
+| Column          | Notes                                                    |
+| --------------- | -------------------------------------------------------- |
+| `id`            | integer PK                                               |
+| `key`           | unique, `[0-9A-Za-z_-]{1,32}` (generated: base62, 7–8)   |
+| `kind`          | `link` \| `paste` \| `file`                              |
+| `target_url`    | links only; wiped on purge                               |
+| `content`       | pastes only; wiped on purge                              |
+| `password_hash` | scrypt hash if password-protected (#59); wiped on purge  |
+| `created_by`    | → `users.id`; wiped on purge                             |
+| `created_at`    |                                                          |
+| `expires_at`    | nullable: null = never expires (admins only, #57)        |
+| `disabled_at`   | set by hand (SQL) after an abuse report                  |
+| `deleted_at`    | set when the owner deletes the item                      |
+| `purged_at`     | set when the payload is wiped; the row (tombstone) stays |
 
 Indexes on `expires_at` and `created_by`.
 
@@ -75,7 +76,7 @@ Indexes on `expires_at` and `created_by`.
 ### Item lifecycle
 
 - **Live** = not disabled, deleted or purged, and `expires_at > now`. One `isLive()` helper, used on every read.
-- **Tombstones:** purging wipes `target_url`, `content` and `created_by` and sets `purged_at`. The row and its key stay, so a key is never handed out twice and the short host can answer 410 instead of 404.
+- **Tombstones:** purging wipes `target_url`, `content`, `password_hash` and `created_by` and sets `purged_at`. The row and its key stay, so a key is never handed out twice and the short host can answer 410 instead of 404.
 - Owner delete: sets `deleted_at` and tombstones immediately. Only a live item can be deleted; anything else (unknown, not the caller's, expired, disabled, already gone) answers 404, so keys can't be probed and disabled items keep their payload for abuse review.
 - Scheduled task `items:purge` (hourly): tombstones items that have expired, disabled ones included (they keep their payload only until they expire).
 
@@ -103,6 +104,10 @@ Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{
   - Admins: every preset, never included. Custom from 30 minutes to 365 days.
   - The server re-checks every choice (`resolveExpiry()`, 400 if not allowed). It accepts a custom time up to 2 minutes under the minimum, for clock skew, but never past the maximum.
   - The dashboard reads the role from `GET /api/me` (`{ isAdmin }`) only to pick which options to show.
+- Password (#59, `shared/utils/password.ts`, `shared/schemas/password.ts`): optional on create. Anything not blank, trimmed (at create and unlock), at most 128 characters. The form prefills a generated `[a-z]{6}-[a-z]{6}-[a-z]{6}`. Only the hash is stored.
+  - `GET /api/items/:key` (public) feeds the view page: unknown, unprotected link or file → 404; not live → 410; protected → metadata only; unprotected paste → its text.
+  - `POST /api/items/:key/unlock` (public), `{ password }`: 404 unknown or unprotected, 410 not live (even with the right password), 403 wrong password, else the text or the target. Every attempt counts against an in-memory limit: 10 per 15 minutes per IP + key and 60 per hour per IP (429). No per-key cap across IPs, which would let anyone lock visitors out.
+  - Nothing about an unlock is remembered: every visit asks again, the owner included.
 - Report form: honeypot field and an in-memory per-IP rate limit (5 per hour). The IP comes from `X-Real-IP`, which the reverse proxy sets to the visitor's address (restored from the CDN's header when there is one), with the socket address as fallback.
 
 Validation uses one zod schema per form, shared by `UForm` and `readValidatedBody`.
@@ -157,3 +162,4 @@ Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#2
 | #54   | Replace GitHub login with Google (provider-agnostic)     | #14        |
 | #23   | Release MVP to production (checklist)                    | all        |
 | #57   | Let users choose when content expires (after the MVP)    | –          |
+| #59   | Password-protected links and pastes (after the MVP)      | –          |

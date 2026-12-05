@@ -12,6 +12,7 @@ export default defineEventHandler(async (event): Promise<DashboardItem[]> => {
     shortUrl: shortUrlFor(config, item.key),
     targetUrl: item.targetUrl,
     preview: item.preview,
+    protected: item.protected,
     createdAt: item.createdAt.toISOString(),
     expiresAt: item.expiresAt?.toISOString() ?? null,
   }));
