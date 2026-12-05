@@ -66,4 +66,18 @@ describe('paste schema', () => {
       expect(pasteSchema.safeParse({ content: 'x', password }).success).toBe(false);
     });
   });
+
+  describe('customKey', () => {
+    it('is optional', () => {
+      expect(pasteSchema.parse({ content: 'x' })).not.toHaveProperty('customKey');
+    });
+
+    it('is trimmed', () => {
+      expect(pasteSchema.parse({ content: 'x', customKey: ' my-paste ' })).toMatchObject({ customKey: 'my-paste' });
+    });
+
+    it.each(['', 'a.b', 'a b', 'a'.repeat(33)])('rejects %j', (customKey) => {
+      expect(pasteSchema.safeParse({ content: 'x', customKey }).success).toBe(false);
+    });
+  });
 });

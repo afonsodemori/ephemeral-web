@@ -188,6 +188,41 @@ describe('POST /api/pastes', async () => {
     expect(countItems(user.id)).toBe(100);
   });
 
+  it('creates a paste under the chosen key, which goes to its view page', async () => {
+    const { cookie } = await testLogin(40);
+
+    const res = await post('/api/pastes', { content: 'hello', customKey: 'my-paste' }, cookie);
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.key).toBe('my-paste');
+    expect(body.viewUrl).toBe(`http://${hosts.app}/view/my-paste`);
+    const redirect = await request('/my-paste', { host: hosts.short });
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.location).toBe(`http://${hosts.app}/view/my-paste`);
+  });
+
+  it('shares the key namespace with links: 409 for a key a link holds', async () => {
+    const { cookie, user } = await testLogin(41);
+    expect((await post('/api/links', { url: 'https://example.com', customKey: 'shared-key' }, cookie)).status).toBe(
+      200,
+    );
+
+    const res = await post('/api/pastes', { content: 'hello', customKey: 'shared-key' }, cookie);
+
+    expect(res.status).toBe(409);
+    expect(countItems(user.id)).toBe(1);
+  });
+
+  it('refuses a user a key under 6 characters', async () => {
+    const { cookie, user } = await testLogin(42);
+
+    const res = await post('/api/pastes', { content: 'hello', customKey: 'abc' }, cookie);
+
+    expect(res.status).toBe(400);
+    expect(countItems(user.id)).toBe(0);
+  });
+
   it('does not exist on the short host', async () => {
     const { cookie } = await testLogin(8);
 

@@ -4,6 +4,16 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-05
 
+- **Creators can choose the key** (owner, #61). Any role, links and pastes, through the "Custom short URL" checkbox (owner's wording).
+  - Characters: the accepted-key alphabet `[0-9A-Za-z_-]`, not base62 only (owner), so readable slugs like `my-talk` work. At most 32, the accepted-key cap.
+  - Minimum length by role: 6 for users (owner), so short keys stay scarce and admin-only; 1 for admins.
+  - Case-sensitive, like generated keys. Case-insensitive uniqueness would need a new index, and existing generated keys may already differ only by case.
+  - No reserved words: short-host routes that aren't keys (`robots.txt`, `health.json`) contain a `.`, which keys can't.
+  - Taken means any row, tombstones included: keys are never reused.
+  - The request field is `customKey`, not `key`: `key` is reserved in Vue, and the UForm state must match the schema.
+  - Availability is checked on submit only (409). A 409 reveals that a key exists or existed, which the short host's 404/410 already tells anyone, so there's no extra rate limit.
+  - `insertItem()` (409 on conflict) lives in `server/utils/custom-key.ts`, not next to `insertWithUniqueKey`: unit tests import `server/utils/keys.ts` and are typechecked without Nitro's auto-imports.
+
 - **Creators can password-protect links and pastes** (owner, #59). Any role. The UI says the content isn't encrypted and that lost passwords can't be recovered.
   - Only a hash is stored, from nuxt-auth-utils' `hashPassword()` (scrypt, random salt, PHC string; `verifyPassword()` compares in constant time). It was already installed, so there's no new dependency and no crypto code of our own. The hash is payload: purge and delete wipe it.
   - Visitors unlock on the app host, at `/view/:key`, for links too (owner). The short host stays redirect-only and never takes a POST body.

@@ -144,6 +144,16 @@ describe('dashboard items API', async () => {
     expect(res.body).not.toContain('no way to recover');
   });
 
+  it('renders the "Custom short URL" checkbox on the dashboard, unchecked', async () => {
+    const { cookie } = await testLogin(63);
+
+    const res = await request('/dashboard', { host: hosts.app, headers: { cookie } });
+
+    expect(res.body).toContain('Custom short URL');
+    // The key field shows only once the box is checked.
+    expect(res.body).not.toContain('Letters, digits, - and _.');
+  });
+
   it('GET /api/me answers 401 without a session', async () => {
     expect((await request('/api/me', { host: hosts.app })).status).toBe(401);
   });
