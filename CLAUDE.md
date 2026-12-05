@@ -6,55 +6,81 @@ URL shortener plus expiring text pastes and file sharing. Small solo project: ke
 
 - Nuxt 4 (`app/` for the frontend, `server/` for Nitro), Nuxt UI v4 + Tailwind v4, TypeScript
 - SQLite via Drizzle ORM (drizzle-kit migrations) + better-sqlite3 _(not installed yet)_
-- GitHub OAuth via nuxt-auth-utils _(not installed yet)_
-- Deployed as a Node server (`.output/server/index.mjs`) in Docker on an Oracle Cloud VPS (ARM), behind the VPS's existing nginx. nginx must pass the original host (`proxy_set_header Host $host;`), otherwise host routing breaks.
+- Google OAuth via nuxt-auth-utils (scopes `openid profile`, no email; session sealed with `NUXT_APP_SECRET`)
+- Deployed as a Node server (`.output/server/index.mjs`) in Docker (`linux/arm64` image on GHCR). Staging and production each run on their own Oracle Cloud VPS (ARM), behind that VPS's existing nginx. nginx must pass the original host (`proxy_set_header Host $host;`), otherwise host routing breaks.
 
 ## Commands
 
 Run everything inside the devcontainer. `node_modules` is a Docker volume, so never run npm on the host.
 
-- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`
+- npm scripts in `package.json` are the source of truth: `npm run dev`, `npm run build`, `npm run preview`, `npm run lint`, `npm run format` / `format:check`, `npm run typecheck`, `npm run test` (`test:unit`, `test:integration`, `test:e2e`), `npm run db:generate`, `npm run icons` (rewrites the static icons in `public/`)
+- CI runs `lint`, `format:check`, `typecheck`, `test` and `build`. Run them before pushing
 - The Makefile only wraps them (`make dev`, ...). Don't put logic there that npm scripts can hold
 - `postinstall` runs `nuxt prepare`: `.nuxt/` must exist for TypeScript and ESLint to work
+
+## Branches & CI
+
+- Flow: feature branch off `develop` → PR into `develop` → release PR `develop` → `main`. Hotfixes branch off `main` and are merged back into `develop`.
+- Never commit directly to `main` or `develop`.
+- Merge type: squash into `develop` (and hotfixes into `main`); merge commit between `develop` and `main` in either direction. See `docs/deployment.md`.
+- Workflows: `ci.yml` (every push), `image.yml` (manual build, tag `<branch-slug>-<sha7>`), `deploy.yml` (manual; production only accepts `main-*` tags). Details and the VPS contract are in `docs/deployment.md`.
+- Deploys are manual. Don't add auto-deploy or moving tags like `latest` without asking.
+
+## Working on an issue
+
+Work is tracked as GitHub issues (milestone "MVP" for now). Each issue is one PR. When asked to implement an issue:
+
+- Read the issue (`gh issue view <n>`) and the spec it points to (`docs/specs/mvp.md`) first. If an issue listed under "Depends on" isn't merged into `develop` yet, stop and say so.
+- Branch off an up-to-date `develop`: `feature/<n>-<slug>` (or `fix/`, `chore/`, `docs/`).
+- Plan first when the issue spans several areas (DB, auth, a new dependency). Stay within the issue's scope: its "Out of scope" list is binding. Ask before adding a dependency the issue doesn't name.
+- Owner input marked `TODO` in an issue (names, addresses, provider choices): ask, don't invent.
+- Write the tests the issue lists. Run `lint`, `format:check`, `typecheck`, `build` and `test` before pushing.
+- If the implementation departs from the issue or the spec, record why in `docs/decisions.md`, update the spec if it no longer holds, and leave a comment on the issue.
+- Commit locally, then stop. Push and open the PR only when asked. The PR goes into `develop` with `Closes #<n>` in the body. Never merge it.
 
 ## Hosts
 
 One app serves all three hosts. Nitro middleware routes by `Host` header. Never hardcode hosts: read them from `runtimeConfig.public` (`appUrl`, `shortUrl`, `contentUrl`; env `NUXT_PUBLIC_APP_URL`, `NUXT_PUBLIC_SHORT_URL`, `NUXT_PUBLIC_CONTENT_URL`).
 
-| Role         | Dev                          | Preview                                   | Production                        |
+| Role         | Dev                          | Staging                                   | Production                        |
 | ------------ | ---------------------------- | ----------------------------------------- | --------------------------------- |
-| App UI       | `ephemeral.localhost:3000`   | `ephemeral.preview.afonso.dev`            | `ephemeral.afonso.dev`            |
-| Short links  | `fns.localhost:3000`         | `preview.fns.fyi`                         | `fns.fyi`                         |
-| User content | `usercontent.localhost:3000` | `ephemeralusercontent.preview.demori.xyz` | `ephemeralusercontent.demori.xyz` |
+| App UI       | `localhost:3000`             | `ephemeral.staging.afonso.dev`            | `ephemeral.afonso.dev`            |
+| Short links  | `fns.localhost:3000`         | `staging.fns.fyi`                         | `fns.fyi`                         |
+| User content | `usercontent.localhost:3000` | `ephemeralusercontent.staging.demori.xyz` | `ephemeralusercontent.demori.xyz` |
 
 ## Domain rules
 
 - One `items` table and one key namespace for `link`, `paste` and `file`. `<short-host>/:key` redirects to the target URL (link) or to the item's page on the app host (paste, file).
-- Keys: random base62, 7–8 chars. Never sequential. Don't reuse keys of expired items.
-- Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check expiry on every read; a scheduled Nitro task purges expired rows and files.
+- Keys: generated keys are random base62, 7–8 chars. Never sequential. The app accepts any key matching `^[0-9A-Za-z_-]{1,32}$` (legacy custom keys, imported), checked only through `shared/utils/keys.ts`. Never reuse a key: rows are tombstoned, never deleted.
+- Expiry: at most 7 days, enforced in app code. `expires_at` is nullable in the schema so admin-only persistent links can come later. Check liveness on every read through one `isLive()` helper. A scheduled Nitro task purges expired items: it wipes the payload (URL, text, creator, file) and sets `purged_at`, but keeps the row so the key stays taken. Short host: unknown key → 404, expired/disabled/deleted/purged → 410.
+- App pages: `/` public landing (logged in → `/dashboard`), `/dashboard` create form + own items, `/view/:key` paste view (public, noindex). MVP scope and data model: `docs/specs/mvp.md`.
 - Short-link redirects use 302/307, never 301 (browsers cache 301 forever).
-- Creating anything requires GitHub login. File uploads are admin-only.
-- Admin = numeric GitHub user ID listed in `NUXT_ADMIN_GITHUB_IDS`. Check it only through a single `isAdmin()` helper. Never compare usernames.
-- Not yet: custom keys, persistent links. Don't build them unless asked.
+- Creating anything requires Google login. File uploads are admin-only.
+- Users are provider-agnostic: `provider` + `provider_user_id` (Google's `sub`, text), never an email or a name. Store no name, email or avatar (the avatar URL lives in the session only). The internal `users.id` never leaves the server: the session, UI, emails and runbook use `users.public_id`.
+- Admin = `provider:id` entry listed in `NUXT_ADMIN_USERS` (e.g. `google:<sub>`). Check it only through a single `isAdmin()` helper. Never compare names or emails.
+- Not yet: creating custom keys, persistent links. Don't build them unless asked.
 
 ## Security
 
-- User content is served only from the user-content host, never from the app host. Send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
-- Session cookie is host-only on the app host (no `Domain` attribute).
+- User content is served only from the user-content host, never from the app host. On the app host, paste text renders as escaped text only (`{{ }}` in a `<pre>`): never `v-html`, markdown or HTML rendering. On the user-content host, send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
+- Session cookie is host-only on the app host (no `Domain` attribute). `/api/*` exists only on the app host.
 - Uploaded files are stored on disk named by key (`uploads/<key>`). The original filename lives only in the DB.
-- Preview hosts are behind Cloudflare Zero Trust. The app adds no extra gate for preview.
+- Staging hosts are behind Cloudflare Zero Trust. The app adds no extra gate for staging.
 - `/robots.txt` is a server route (`server/routes/robots.txt.ts`): allow on the app host, `Disallow: /` on short-link, user-content and unknown hosts. Don't add `public/robots.txt`, it would shadow the route.
 
 ## Data
 
 - Dev: `.data/db.sqlite` and `.data/uploads/` (gitignored).
-- Preview/production: each environment has its own `/data` volume.
-- Paths always come from env: `NUXT_DATABASE_PATH`, `NUXT_UPLOADS_DIR`.
+- Staging/production: each environment has its own `/data` volume.
+- Paths always come from env: `NUXT_DATABASE_PATH`, `NUXT_UPLOADS_DIR`, `NUXT_MIGRATIONS_DIR`.
+- Schema in `server/db/schema.ts`. After changing it, run `npm run db:generate` and commit the new migration in `server/db/migrations/`. Pending migrations are applied at startup.
 - Open SQLite with `PRAGMA journal_mode = WAL` so it can be backed up while running.
-- Backups, nginx and crons live in the separate infra project, not here.
+- Backups, nginx and crons are managed outside this repo.
 
 ## Conventions
 
 - Prettier formats (see `.prettierrc`), ESLint only lints. Don't enable `@nuxt/eslint` stylistic rules.
+- Components use semantic colors only (`primary`, `neutral`, `text-muted`, `bg-elevated`, …), never palette names (`amber-500`) or hex values. The primary color is set only in `app/app.config.ts` (color) and `app/assets/css/main.css` (shade per mode). Hex values are allowed only in the icon generator and the files it writes.
 - Record non-trivial decisions in `docs/decisions.md` (date, decision, why).
+- Docs and comments state what the app needs from its server (requirements, recommendations), never how the infra repo implements it: no infra paths, file names, users or env names.
 - For bigger features, plan first. If the plan is worth keeping, save it as `docs/specs/<feature>.md`.

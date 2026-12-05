@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # All action bumps in one PR per month.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ['*']
+
+  # Minor and patch bumps in one PR per month; each major bump gets its own PR,
+  # since majors are the ones that can break things.
+  # Security fixes ignore this schedule and arrive as soon as an advisory is published.
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]

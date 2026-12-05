@@ -1,0 +1,63 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        required: true
+      tag:
+        description: Image tag from "Build image" (e.g. main-2f0d677)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    env:
+      TARGET: ${{ inputs.environment }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Validate tag
+        run: |
+          if [[ ! "$TAG" =~ ^[a-z0-9][a-z0-9-]{0,99}-[0-9a-f]{7}$ ]]; then
+            echo "::error::Invalid tag '$TAG'. Expected <branch-slug>-<sha7>."
+            exit 1
+          fi
+          if [[ "$TARGET" == production && "$TAG" != main-* ]]; then
+            echo "::error::Production only accepts images built from main (main-<sha7>)."
+            exit 1
+          fi
+
+      - name: Check image exists
+        run: docker manifest inspect "ghcr.io/${GITHUB_REPOSITORY,,}:$TAG" > /dev/null
+
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          # The server's authorized_keys forces the deploy script; the tag is its only argument.
+          ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT:-22}" \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$TAG"
+
+      - name: Summary
+        run: echo "Deployed \`$TAG\` to **$TARGET**." >> "$GITHUB_STEP_SUMMARY"

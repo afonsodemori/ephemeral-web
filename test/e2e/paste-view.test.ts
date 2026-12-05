@@ -1,0 +1,135 @@
+import { setup } from '@nuxt/test-utils/e2e';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { testEnv } from '../helpers/env';
+import { hosts } from '../helpers/hosts';
+import { request } from '../helpers/request';
+import { DAY_MS, seed as seedItem, type Seed } from '../helpers/seed';
+
+const XSS = '<script>alert(1)</script>';
+
+describe('paste view', async () => {
+  const env = testEnv();
+  await setup({ env });
+
+  const seed = (item: Seed) => seedItem(env.NUXT_DATABASE_PATH, item);
+  const paste = (item: Seed) => seed({ kind: 'paste', targetUrl: null, content: 'hello', ...item });
+
+  const gone: [string, Seed][] = [
+    ['expired', { key: 'PGone01', expiresAt: Date.now() - 1000 }],
+    ['disabled', { key: 'PGone02', disabledAt: Date.now() }],
+    ['deleted', { key: 'PGone03', deletedAt: Date.now() }],
+    ['purged', { key: 'PGone04', content: null, expiresAt: Date.now() - DAY_MS, purgedAt: Date.now() }],
+  ];
+  // After setup's own beforeAll: the server has applied the migrations by then.
+  beforeAll(() => {
+    for (const [, item] of gone) paste(item);
+  });
+
+  describe('GET /api/pastes/:key', () => {
+    it('returns a live paste without login', async () => {
+      paste({ key: 'ApiLive1', content: 'line 1\nline 2' });
+
+      const res = await request('/api/pastes/ApiLive1', { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-robots-tag']).toBe('noindex');
+      expect(res.headers['cache-control']).toBe('no-store');
+      const body = JSON.parse(res.body);
+      expect(body).toEqual({
+        key: 'ApiLive1',
+        content: 'line 1\nline 2',
+        createdAt: expect.any(String),
+        expiresAt: expect.any(String),
+      });
+      expect(new Date(body.expiresAt).getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('answers 404 for an unknown key', async () => {
+      const res = await request('/api/pastes/Unknown1', { host: hosts.app });
+
+      expect(res.status).toBe(404);
+    });
+
+    it('answers 404 for a link key', async () => {
+      seed({ key: 'ApiLink1' });
+
+      const res = await request('/api/pastes/ApiLink1', { host: hosts.app });
+
+      expect(res.status).toBe(404);
+      expect(res.body).not.toContain('example.com');
+    });
+
+    it.each(gone)('answers 410 for a paste that is %s', async (_, item) => {
+      const res = await request(`/api/pastes/${item.key}`, { host: hosts.app });
+
+      expect(res.status).toBe(410);
+      expect(res.body).not.toContain('hello');
+    });
+
+    it('is not served on the short host', async () => {
+      paste({ key: 'ApiShrt1' });
+
+      const res = await request('/api/pastes/ApiShrt1', { host: hosts.short });
+
+      expect(res.status).toBe(404);
+      expect(res.body).not.toContain('hello');
+    });
+  });
+
+  describe('/view/:key', () => {
+    it('renders a live paste without login', async () => {
+      paste({ key: 'ViewLiv1', content: 'Hello from a paste' });
+
+      const res = await request('/view/ViewLiv1', { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toContain('Hello from a paste');
+      expect(res.body).toContain('Report this paste');
+      expect(res.body).toContain('/report?key=ViewLiv1');
+    });
+
+    it('sends noindex as a header and a meta tag', async () => {
+      paste({ key: 'ViewLiv2' });
+
+      const res = await request('/view/ViewLiv2', { host: hosts.app });
+
+      expect(res.headers['x-robots-tag']).toBe('noindex');
+      expect(res.body).toMatch(/<meta name="robots" content="noindex, nofollow">/);
+    });
+
+    it('HTML-escapes the content in the SSR output', async () => {
+      paste({ key: 'ViewXss1', content: XSS });
+
+      const res = await request('/view/ViewXss1', { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+      expect(res.body).not.toContain(XSS);
+    });
+
+    it('answers 404 with a friendly page for an unknown key', async () => {
+      const res = await request('/view/Unknown1', { host: hosts.app });
+
+      expect(res.status).toBe(404);
+      expect(res.headers['x-robots-tag']).toBe('noindex');
+      expect(res.body).toContain('This paste doesn&#39;t exist');
+    });
+
+    it('answers 404 for a link key', async () => {
+      seed({ key: 'ViewLnk1' });
+
+      const res = await request('/view/ViewLnk1', { host: hosts.app });
+
+      expect(res.status).toBe(404);
+      expect(res.body).not.toContain('example.com/target');
+    });
+
+    it.each(gone)('answers 410 with a friendly page for a paste that is %s', async (_, item) => {
+      const res = await request(`/view/${item.key}`, { host: hosts.app });
+
+      expect(res.status).toBe(410);
+      expect(res.headers['x-robots-tag']).toBe('noindex');
+      expect(res.body).toContain('This paste has expired or was removed');
+    });
+  });
+});
