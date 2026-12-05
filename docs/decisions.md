@@ -4,6 +4,13 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-05
 
+- **The short host's 404/410 page is branded and translated** (owner, #63).
+  - It stays hand-written HTML rendered by Nitro, not a Vue page: the short host must never render the app shell, its JS or its session.
+  - The language comes from `Accept-Language`, matched on the primary subtag, one variant per language (owner): en, pt-BR, es-ES, fr-FR, it-IT, ca-ES, English otherwise. About 20 lines and no i18n dependency. It's the only translated surface: site-wide i18n is out of scope.
+  - Fixed colors matching the theme, switched by `prefers-color-scheme`. The theme's color can't be read at runtime without Tailwind's palette, so the page carries the brand like the static icons do, and a unit test locks the shared values to the icon generator. That's the one exception to the hex rule.
+  - Paths on the short host that can never be a key get the same branded 404 instead of plain text (owner). The user-content and unknown hosts keep plain text.
+  - Text content escapes only `&`, `<` and `>`, so the English strings stay as before ("doesn't", not `doesn&#39;t`).
+
 - **Creators can choose the key** (owner, #61). Any role, links and pastes, through the "Custom short URL" checkbox (owner's wording).
   - Characters: the accepted-key alphabet `[0-9A-Za-z_-]`, not base62 only (owner), so readable slugs like `my-talk` work. At most 32, the accepted-key cap.
   - Minimum length by role: 6 for users (owner), so short keys stay scarce and admin-only; 1 for admins.
