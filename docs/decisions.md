@@ -4,6 +4,12 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-05
 
+- **`tar` is overridden to 8.x for the Dependabot alerts** (19 alerts, #4–#24). The override is `^8.0.2` in `package.json`.
+  - `@mapbox/node-pre-gyp`, reached through `nitropack` and `@vercel/nft`, pins `tar ^7.4.0`, and its latest release doesn't move to 8. Every tar 7 advisory is fixed in 8.0.0, one in 8.0.2, so an override is the only way to clear them.
+  - node-pre-gyp only calls `tar.create` and `tar.extract`, and only in its install, package and test commands. Nothing it loads at runtime touches tar, so no shipped behavior changes. tar 8 needs Node 22 or newer; CI and the image run Node 24.
+  - Remove the override once node-pre-gyp depends on tar 8.
+- **esbuild's dev-server advisory is dismissed as `not_used`** (#20, medium). The vulnerable copy (0.18) is nested under drizzle-kit's `@esbuild-kit` loader. The advisory concerns `esbuild serve`, which nothing here starts. Fixing it needs a jump from 0.18 to 0.25 inside that loader, so there's no override. Revisit once drizzle-kit stops using `@esbuild-kit`.
+
 - **The short host's 404/410 page is branded and translated** (owner, #63).
   - It stays hand-written HTML rendered by Nitro, not a Vue page: the short host must never render the app shell, its JS or its session.
   - The language comes from `Accept-Language`, matched on the primary subtag, one variant per language (owner): en, pt-BR, es-ES, fr-FR, it-IT, ca-ES, English otherwise. About 20 lines and no i18n dependency. It's the only translated surface: site-wide i18n is out of scope.
