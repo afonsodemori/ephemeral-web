@@ -97,6 +97,55 @@ describe('short-host redirects', async () => {
     expect(res.headers.location).toBeUndefined();
   });
 
+  it('shows the branded page with the mark and its headers', async () => {
+    const res = await request('/Brand001', { host: hosts.short });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toContain('<span>Ephemeral</span>');
+    expect(res.body).toContain('fill-rule="evenodd"');
+    expect(res.body).toContain('<html lang="en">');
+    expect(res.headers['content-language']).toBe('en');
+    expect(res.headers.vary).toMatch(/Accept-Language/i);
+    expect(res.headers['content-security-policy']).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'",
+    );
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('answers in the browser language', async () => {
+    const res = await request('/Unknown2', { host: hosts.short, headers: { 'accept-language': 'pt-BR,pt;q=0.9' } });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toContain('Este link não existe');
+    expect(res.body).toContain('Ir para Ephemeral');
+    expect(res.body).toContain('<html lang="pt-BR">');
+    expect(res.headers['content-language']).toBe('pt-BR');
+    expect(res.headers.vary).toMatch(/Accept-Language/i);
+  });
+
+  it('answers 410 in the browser language', async () => {
+    seed({ key: 'GoneFr1', expiresAt: Date.now() - 1000 });
+
+    const res = await request('/GoneFr1', { host: hosts.short, headers: { 'accept-language': 'fr-CA' } });
+
+    expect(res.status).toBe(410);
+    expect(res.body).toContain('Ce lien a expiré ou a été supprimé');
+    expect(res.body).toContain('<html lang="fr-FR">');
+  });
+
+  it.each([
+    ['es', 'es-ES', 'Este enlace no existe'],
+    ['it-IT', 'it-IT', 'Questo link non esiste'],
+    ['ca-ES', 'ca-ES', 'Aquest enllaç no existeix'],
+    ['de-DE', 'en', "This link doesn't exist"],
+  ])('answers Accept-Language %s in %s', async (header, locale, message) => {
+    const res = await request('/Unknown3', { host: hosts.short, headers: { 'accept-language': header } });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toContain(message);
+    expect(res.headers['content-language']).toBe(locale);
+  });
+
   it('does not redirect a key on the app host', async () => {
     seed({ key: 'AppHost' });
 

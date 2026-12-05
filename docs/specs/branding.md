@@ -185,7 +185,7 @@ The maskable safe zone is a circle with a radius of 40% of the icon. The mark's 
 - `app/app.vue` sets the shared tags once: `og:type` `website`, `og:site_name`, `og:image` (absolute: `new URL('/og-image.png', runtimeConfig.public.appUrl)`, never a hardcoded host) with its width, height and alt, and `twitter:card` `summary_large_image`.
 - Each page sets `og:title` and `og:description` next to its `title` and `description`.
 - Paste pages (`/view/:key`) get a generic preview: "Paste · Ephemeral" and a fixed description. Never the paste's text or key.
-- The short-link and user-content hosts never render the app shell (plain-text 404s), so they carry no app meta. The `public/` files answer there too, as with the favicons.
+- The short-link and user-content hosts never render the app shell (the short host's own 404/410 page, plain-text 404s elsewhere), so they carry no app meta. The `public/` files answer there too, as with the favicons.
 
 ### Tests
 
@@ -206,6 +206,14 @@ Unit tests run in plain Node, with no `@vue/test-utils` or DOM library, and `app
 - Icons:
   - unit: the committed `favicon.svg` equals `faviconSvg()`; the ICO's directory lists 16 and 32; the PNG's header says 180×180
   - e2e: `<head>` on the app host links all three; `/favicon.svg` is 200 `image/svg+xml`, `/favicon.ico` is 200 and `/apple-touch-icon.png` is 200 `image/png`; on the short host `/favicon.svg` is 200 and a short key still routes
+
+## Short-host status pages (#63)
+
+The short host's 404 and 410 answers are a hand-written HTML page, not a Vue page, because the short host never renders the app shell. `server/utils/status-page.ts` builds it:
+
+- The mark from `shared/logo-mark.ts` (inline SVG, `fill-rule="evenodd"`, `currentColor`, `aria-hidden`) and the wordmark "Ephemeral", in the primary color.
+- Fixed colors that match the app's Nuxt UI tokens (`--ui-bg`, `--ui-text`, `--ui-text-highlighted`, `--ui-primary`): white, neutral-700, neutral-900 and amber-700 in light mode; neutral-900, neutral-200, white and amber-400 in dark mode. `@media (prefers-color-scheme: dark)` switches them, with no script. They don't follow `app.config.ts`. They're the fixed brand, like the static icons, and a unit test locks them to `scripts/icons.ts`.
+- The favicons are linked (`img-src 'self'` in the page's CSP).
 
 ## Out of scope (separate future issues)
 

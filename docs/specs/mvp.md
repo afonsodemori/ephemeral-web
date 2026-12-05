@@ -34,7 +34,7 @@ Paste text is never rendered as HTML or markdown (no `v-html`). The app host sho
 `getHostRole(event)` compares the `Host` header with `runtimeConfig.public` and returns `app`, `short`, `content` or `unknown`. A Nitro middleware enforces:
 
 - `app`: pages and `/api/*`. The API exists only here.
-- `short`: `/` → 302 to the app host. `/:key` (any key matching `^[0-9A-Za-z_-]{1,32}$`) → redirect. Anything else 404.
+- `short`: `/` → 302 to the app host. `/:key` (any key matching `^[0-9A-Za-z_-]{1,32}$`) → redirect. Anything else → the branded 404 page (see Redirects).
 - `content`, `unknown`: 404 for everything.
 
 `/robots.txt` and `/health.json` answer on every host, including `127.0.0.1:3000`.
@@ -44,7 +44,7 @@ Paste text is never rendered as HTML or markdown (no `v-html`). The app host sho
 ## Redirects
 
 - Link → `302` to the target. Paste or password-protected link → `302` to `<app-host>/view/:key`. Both with `Cache-Control: no-store`, so disabling a link takes effect at once.
-- Unknown key → `404`. Expired, disabled, deleted or purged → `410`. A small HTML body links back to the app.
+- Unknown key → `404`. Expired, disabled, deleted or purged → `410`. The body is a small, self-contained HTML page (#63, `server/utils/status-page.ts`): the mark and "Ephemeral", the message and a link back to the app, light or dark from `prefers-color-scheme`, no script. Its language comes from `Accept-Language`, matched on the primary subtag: en, pt-BR, es-ES, fr-FR, it-IT, ca-ES, English otherwise (`Content-Language`, `Vary: Accept-Language`).
 
 ## Data model
 

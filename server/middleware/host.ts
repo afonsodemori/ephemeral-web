@@ -26,10 +26,12 @@ export default defineEventHandler((event) => {
   if (role === 'short') {
     if (path === '/') return sendRedirect(event, useRuntimeConfig(event).public.appUrl, 302);
     if (KEY_PATH.test(path)) return handleShortKey(event, path.slice(1));
+    // Paths that can never be a key get the same branded 404 as an unknown key.
+    return sendStatusPage(event, 404);
   }
 
   // Plain-text 404 instead of createError, so Nuxt's error page (the app shell)
-  // never renders on the short-link, user-content or unknown hosts.
+  // never renders on the user-content or unknown hosts.
   setResponseStatus(event, 404);
   setResponseHeader(event, 'Content-Type', 'text/plain; charset=utf-8');
   return 'Not Found\n';
