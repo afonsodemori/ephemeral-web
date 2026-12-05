@@ -6,13 +6,13 @@ Planned 2026-12-02. Tracked in the GitHub milestone **MVP**. Decisions are also 
 
 In:
 
-- Shorten a URL or create a text paste. Both expire when the creator chooses: at most 7 days for users, up to a year or never for admins (#57). Keys are automatic.
+- Shorten a URL or create a text paste. Both expire when the creator chooses: at most 7 days for users, up to a year or never for admins (#57). Keys are random unless the creator chooses one (#61).
 - Short links: `<short-host>/:key` redirects to the target URL (link) or to `<app-host>/view/:key` (paste).
 - Google login, required to create anything (GitHub until #54).
 - Landing page, dashboard (create form + your own items), paste view page.
 - Terms of Use, Privacy Policy, Report Abuse.
 
-Out (later, only when asked): raw content and file uploads on the user-content host, custom keys, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests.
+Out (later, only when asked): raw content and file uploads on the user-content host, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests.
 
 The Terms of Use and the Privacy Policy (`shared/utils/legal.ts`, `/terms`, `/privacy`) describe current behavior only. Any change to what is stored or for how long (configurable or persistent expiry, file uploads, a new processor) updates both pages and `legal.lastUpdated` in the same PR.
 
@@ -84,7 +84,9 @@ Indexes on `expires_at` and `created_by`.
 
 `crypto.getRandomValues`, base62 with rejection sampling (no modulo bias), 7 chars. On a unique-constraint conflict, retry; after a few conflicts, use 8 chars.
 
-Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{1,32}$` (`shared/utils/keys.ts`). This covers custom keys imported from a legacy project and, later, user-chosen keys. Creating custom keys isn't part of the MVP.
+Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{1,32}$` (`shared/utils/keys.ts`). This covers custom keys imported from a legacy project and user-chosen keys.
+
+Chosen keys (#61): the create form's "Custom short URL" checkbox sends `customKey`. Same characters, case-sensitive, at most 32; at least 6 for users and 1 for admins (`customKeyError()`, re-checked on the server: 400). The insert is tried once under that key: if any row holds it, tombstones included, the answer is 409 and nothing is inserted (no quota used). Availability is checked on submit only. No reserved words: short-host routes that aren't keys contain a `.`.
 
 ## Auth
 
@@ -108,6 +110,7 @@ Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{
   - `GET /api/items/:key` (public) feeds the view page: unknown, unprotected link or file → 404; not live → 410; protected → metadata only; unprotected paste → its text.
   - `POST /api/items/:key/unlock` (public), `{ password }`: 404 unknown or unprotected, 410 not live (even with the right password), 403 wrong password, else the text or the target. Every attempt counts against an in-memory limit: 10 per 15 minutes per IP + key and 60 per hour per IP (429). No per-key cap across IPs, which would let anyone lock visitors out.
   - Nothing about an unlock is remembered: every visit asks again, the owner included.
+- Custom key (#61, `shared/utils/keys.ts`): optional on create, `[0-9A-Za-z_-]`, users 6–32 chars, admins 1–32. Taken → 409 (Keys).
 - Report form: honeypot field and an in-memory per-IP rate limit (5 per hour). The IP comes from `X-Real-IP`, which the reverse proxy sets to the visitor's address (restored from the CDN's header when there is one), with the socket address as fallback.
 
 Validation uses one zod schema per form, shared by `UForm` and `readValidatedBody`.

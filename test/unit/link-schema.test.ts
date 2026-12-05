@@ -77,4 +77,20 @@ describe('link schema', () => {
       expect(schema.safeParse({ url: 'https://example.com', password }).success).toBe(false);
     });
   });
+
+  describe('customKey', () => {
+    it('is optional', () => {
+      expect(schema.parse({ url: 'https://example.com' })).not.toHaveProperty('customKey');
+    });
+
+    it('is trimmed', () => {
+      expect(schema.parse({ url: 'https://example.com', customKey: ' my-talk ' })).toMatchObject({
+        customKey: 'my-talk',
+      });
+    });
+
+    it.each(['', 'a.b', 'a b', 'a'.repeat(33)])('rejects %j', (customKey) => {
+      expect(schema.safeParse({ url: 'https://example.com', customKey }).success).toBe(false);
+    });
+  });
 });

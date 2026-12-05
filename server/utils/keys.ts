@@ -60,3 +60,20 @@ export function insertWithUniqueKey(
 
   throw new Error(`No free key after ${SHORT_ATTEMPTS + LONG_ATTEMPTS} attempts`);
 }
+
+/**
+ * Inserts an item under a chosen key, once (no retry). Null if the key is taken:
+ * any existing row counts, tombstones included, since keys are never reused.
+ */
+export function insertWithKey(db: Db, values: Omit<NewItem, 'id' | 'key'>, key: string): Item | null {
+  try {
+    return db
+      .insert(items)
+      .values({ ...values, key })
+      .returning()
+      .get();
+  } catch (error) {
+    if (isKeyConflict(error)) return null;
+    throw error;
+  }
+}

@@ -4,23 +4,28 @@ import { createLinkSchema } from '#shared/schemas/link';
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
   const config = useRuntimeConfig(event).public;
-  const { url, password, ...expiry } = await readValidatedBody(event, createLinkSchema(config).parse);
+  const { url, customKey, password, ...expiry } = await readValidatedBody(event, createLinkSchema(config).parse);
   // Hashed before the quota check: nothing may await between the check and the insert.
   const passwordHash = password ? await hashPassword(password) : null;
 
   // No await from here on: the quota check and the insert run in one tick.
   const now = new Date();
   const expiresAt = expiresAtFor(expiry, user, now);
+  if (customKey !== undefined) assertCustomKeyAllowed(customKey, user);
   enforceCreateQuota(user, now);
 
-  const item = insertWithUniqueKey(useDb(), {
-    kind: 'link',
-    targetUrl: url,
-    passwordHash,
-    createdBy: user.id,
-    createdAt: now,
-    expiresAt,
-  });
+  const item = insertItem(
+    useDb(),
+    {
+      kind: 'link',
+      targetUrl: url,
+      passwordHash,
+      createdBy: user.id,
+      createdAt: now,
+      expiresAt,
+    },
+    customKey,
+  );
 
   return {
     key: item.key,

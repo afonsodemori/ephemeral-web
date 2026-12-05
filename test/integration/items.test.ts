@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { items, type NewItem } from '../../server/db/schema';
 import { openDb, type Db } from '../../server/db/client';
 import { deleteOwnItem, listLiveItems, purgeExpired } from '../../server/utils/items';
+import { insertWithKey } from '../../server/utils/keys';
 import { upsertUser } from '../../server/utils/users';
 import { migrationsDir, tempDbPath } from '../helpers/env';
 
@@ -180,5 +181,30 @@ describe('purgeExpired', () => {
     expect(db.select().from(items).all()).toHaveLength(before.length);
 
     expect(purgeExpired(db, now)).toBe(0);
+  });
+});
+
+describe('insertWithKey', () => {
+  const values = { kind: 'link' as const, targetUrl: 'https://example.com/', createdBy: 2, createdAt: now };
+
+  it('inserts under the given key', () => {
+    expect(insertWithKey(db, values, 'my-talk')).toMatchObject({ key: 'my-talk', createdBy: 2 });
+    expect(row('my-talk').targetUrl).toBe('https://example.com/');
+  });
+
+  it('returns null for a live key', () => {
+    insert('taken01');
+    expect(insertWithKey(db, values, 'taken01')).toBeNull();
+    expect(row('taken01').createdBy).toBe(1);
+  });
+
+  it('returns null for a tombstoned key', () => {
+    insert('purged1', { targetUrl: null, createdBy: null, purgedAt: at(-1000) });
+    expect(insertWithKey(db, values, 'purged1')).toBeNull();
+  });
+
+  it('is case-sensitive', () => {
+    insert('MyTalk');
+    expect(insertWithKey(db, values, 'mytalk')).toMatchObject({ key: 'mytalk' });
   });
 });

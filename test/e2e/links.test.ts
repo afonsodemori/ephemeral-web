@@ -142,6 +142,68 @@ describe('POST /api/links', async () => {
     expect(expiresAtOf(JSON.parse(res.body).key)).toBe(expiresAt.getTime());
   });
 
+  describe('custom key', () => {
+    const createWithKey = (cookie: string, customKey: unknown) =>
+      createLink('https://example.com/custom', cookie, hosts.app, { customKey });
+
+    it('creates a link under the chosen key, which redirects', async () => {
+      const { cookie } = await testLogin(30);
+
+      const res = await createWithKey(cookie, ' my-talk ');
+
+      expect(res.status).toBe(200);
+      const body = JSON.parse(res.body);
+      expect(body.key).toBe('my-talk');
+      expect(body.shortUrl).toBe(`http://${hosts.short}/my-talk`);
+      const redirect = await request('/my-talk', { host: hosts.short });
+      expect(redirect.status).toBe(302);
+      expect(redirect.headers.location).toBe('https://example.com/custom');
+    });
+
+    it.each([
+      ['5 chars', 'abcde', 'At least 6 characters.'],
+      ['a dot', 'abc.def', 'Use only letters, digits, - and _ (at most 32).'],
+      ['33 chars', 'a'.repeat(33), 'Use only letters, digits, - and _ (at most 32).'],
+    ])('refuses a user %s with 400', async (_, customKey, message) => {
+      const { cookie, user } = await testLogin(31);
+
+      const res = await createWithKey(cookie, customKey);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toContain(message);
+      expect(countItems(user.id)).toBe(0);
+    });
+
+    it('lets an admin choose a 1-char key', async () => {
+      const { cookie } = await testLogin(EXPIRY_ADMIN_SUB);
+
+      const res = await createWithKey(cookie, 'Q');
+
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body).key).toBe('Q');
+    });
+
+    it.each([
+      ['live', 'taken-live', null],
+      ['tombstoned', 'taken-gone', Date.now()],
+    ])('answers 409 for a %s key and inserts nothing', async (_, key, purgedAt) => {
+      withDb((sqlite) =>
+        sqlite
+          .prepare(
+            "INSERT INTO items (key, kind, target_url, created_at, expires_at, purged_at) VALUES (?, 'link', ?, ?, ?, ?)",
+          )
+          .run(key, purgedAt ? null : 'https://example.com', Date.now(), Date.now() + DAY_MS, purgedAt),
+      );
+      const { cookie, user } = await testLogin(32);
+
+      const res = await createWithKey(cookie, key);
+
+      expect(res.status).toBe(409);
+      expect(JSON.parse(res.body).message).toBe('This short URL is already taken. Try another one.');
+      expect(countItems(user.id)).toBe(0);
+    });
+  });
+
   it.each([
     ['a javascript: URL', 'javascript:alert(1)'],
     ['our own short host', `http://${hosts.short}/abc1234`],

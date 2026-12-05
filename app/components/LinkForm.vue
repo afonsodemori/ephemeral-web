@@ -2,6 +2,7 @@
   import type { FormSubmitEvent } from '@nuxt/ui';
   import { createLinkSchema, type LinkInput } from '#shared/schemas/link';
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
+  import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
   interface CreatedLink {
     key: string;
@@ -14,11 +15,12 @@
   const emit = defineEmits<{ created: [] }>();
 
   const schema = createLinkSchema(useRuntimeConfig().public);
-  const form = ref<{ url: string; expiry: ExpiryChoice; expiresAt?: string; password?: string }>({
+  const form = ref<{ url: string; expiry: ExpiryChoice; expiresAt?: string; customKey?: string; password?: string }>({
     url: '',
     expiry: DEFAULT_EXPIRY,
   });
 
+  const formRef = useTemplateRef('formRef');
   const loading = ref(false);
   const error = ref<string | null>(null);
   /** The password of the item just created: shown once in the result card. */
@@ -38,9 +40,15 @@
       passwordCopied.value = false;
       emit('created');
       form.value.url = '';
+      form.value.customKey = undefined;
       form.value.password = undefined;
       copied.value = false;
     } catch (e) {
+      // A taken key marks the key field, and the form keeps what was typed.
+      if ((e as { statusCode?: number }).statusCode === 409) {
+        formRef.value?.setErrors([{ name: 'customKey', message: CUSTOM_KEY_TAKEN_MESSAGE }], 'customKey');
+        return;
+      }
       error.value = errorMessage(e);
     } finally {
       loading.value = false;
@@ -74,8 +82,9 @@
 <template>
   <div class="space-y-4">
     <UForm
+      ref="formRef"
       :schema="schema"
-      :validate="(state) => validateExpiry(state, props.isAdmin)"
+      :validate="(state) => [...validateExpiry(state, props.isAdmin), ...validateCustomKey(state, props.isAdmin)]"
       :state="form"
       class="flex flex-col gap-3"
       @submit="onSubmit"
@@ -87,6 +96,7 @@
         <UButton type="submit" :loading="loading" label="Shorten" />
       </div>
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
+      <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
       <PasswordField v-model:password="form.password" />
     </UForm>
 
