@@ -16,7 +16,7 @@
   useSeoMeta({
     title: 'Paste · Ephemeral',
     ogTitle: 'Paste · Ephemeral',
-    ogDescription: 'A text paste shared with Ephemeral. It expires within 7 days.',
+    ogDescription: 'A text paste shared with Ephemeral.',
     robots: 'noindex, nofollow',
   });
 
@@ -31,12 +31,12 @@
 
   const gone = computed(() => {
     if (status.value === 404) {
-      return { title: "This paste doesn't exist", description: 'Pastes on Ephemeral expire within 7 days.' };
+      return { title: "This paste doesn't exist", description: 'Pastes on Ephemeral expire.' };
     }
     if (status.value === 410) {
       return {
         title: 'This paste has expired or was removed',
-        description: 'Pastes on Ephemeral expire within 7 days.',
+        description: 'Pastes on Ephemeral expire.',
       };
     }
     return { title: 'Something went wrong', description: 'The paste could not be loaded. Try again later.' };
@@ -59,7 +59,8 @@
   <UContainer class="py-12">
     <div v-if="data" class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <p v-if="data.expiresAt" class="text-sm text-muted">
+        <p v-if="!data.expiresAt" class="text-sm text-muted">Never expires</p>
+        <p v-else class="text-sm text-muted">
           Expires
           <UTooltip>
             <NuxtTime :datetime="data.expiresAt" relative class="underline decoration-dotted" />

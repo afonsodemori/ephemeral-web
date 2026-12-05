@@ -4,10 +4,11 @@ import { createLinkSchema } from '#shared/schemas/link';
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
   const config = useRuntimeConfig(event).public;
-  const { url } = await readValidatedBody(event, createLinkSchema(config).parse);
+  const { url, ...expiry } = await readValidatedBody(event, createLinkSchema(config).parse);
 
   // No await from here on: the quota check and the insert run in one tick.
   const now = new Date();
+  const expiresAt = expiresAtFor(expiry, user, now);
   enforceCreateQuota(user, now);
 
   const item = insertWithUniqueKey(useDb(), {
@@ -15,12 +16,12 @@ export default defineEventHandler(async (event) => {
     targetUrl: url,
     createdBy: user.id,
     createdAt: now,
-    expiresAt: new Date(now.getTime() + MAX_TTL_MS),
+    expiresAt,
   });
 
   return {
     key: item.key,
     shortUrl: shortUrlFor(config, item.key),
-    expiresAt: item.expiresAt!.toISOString(),
+    expiresAt: item.expiresAt?.toISOString() ?? null,
   };
 });

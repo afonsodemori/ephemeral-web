@@ -6,13 +6,13 @@ Planned 2026-12-02. Tracked in the GitHub milestone **MVP**. Decisions are also 
 
 In:
 
-- Shorten a URL or create a text paste. Both always expire 7 days after creation. Keys are automatic.
+- Shorten a URL or create a text paste. Both expire when the creator chooses: at most 7 days for users, up to a year or never for admins (#57). Keys are automatic.
 - Short links: `<short-host>/:key` redirects to the target URL (link) or to `<app-host>/view/:key` (paste).
 - Google login, required to create anything (GitHub until #54).
 - Landing page, dashboard (create form + your own items), paste view page.
 - Terms of Use, Privacy Policy, Report Abuse.
 
-Out (later, only when asked): raw content and file uploads on the user-content host, custom keys, persistent links, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests.
+Out (later, only when asked): raw content and file uploads on the user-content host, custom keys, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests.
 
 The Terms of Use and the Privacy Policy (`shared/utils/legal.ts`, `/terms`, `/privacy`) describe current behavior only. Any change to what is stored or for how long (configurable or persistent expiry, file uploads, a new processor) updates both pages and `legal.lastUpdated` in the same PR.
 
@@ -61,7 +61,7 @@ Drizzle + better-sqlite3, WAL. Timestamps are `integer({ mode: 'timestamp_ms' })
 | `content`     | pastes only; wiped on purge                              |
 | `created_by`  | → `users.id`; wiped on purge                             |
 | `created_at`  |                                                          |
-| `expires_at`  | nullable (persistent links later); MVP always now + 7 d  |
+| `expires_at`  | nullable: null = never expires (admins only, #57)        |
 | `disabled_at` | set by hand (SQL) after an abuse report                  |
 | `deleted_at`  | set when the owner deletes the item                      |
 | `purged_at`   | set when the payload is wiped; the row (tombstone) stays |
@@ -91,13 +91,18 @@ Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{
 - Session: `{ user: { publicId, avatarUrl } }`, sealed cookie, host-only on the app host. The avatar URL lives only here, never in the DB. The internal `users.id` never reaches the browser.
 - The header shows the avatar only; the account menu shows `Account <publicId>`, which users quote in privacy requests.
 - The users row is upserted on login. Banned users (`banned_at` set) can't log in, and `requireUser()` checks the ban on every create or delete, because sealed sessions can't be revoked.
-- Admin: `isAdmin()` reads `NUXT_ADMIN_USERS` (`provider:id` entries, e.g. `google:1102…`). In the MVP, admins are only exempt from the quota.
+- Admin: `isAdmin()` reads `NUXT_ADMIN_USERS` (`provider:id` entries, e.g. `google:1102…`). Admins are exempt from the quota and get longer expiry options (Limits).
 
 ## Limits
 
 - URL: at most 2048 chars, `http`/`https` only, no `user:pass@`, not pointing at our own app, short or content hosts.
 - Paste: at most 100 KB (102 400 bytes of UTF-8, not characters), not blank. Request bodies over 1 MiB are refused before parsing (413), and bodies without `Content-Length` with 411.
 - Quota: 100 creates per user per 24 h, counted in the DB. Admins are exempt.
+- Expiry (#57, `shared/utils/expiry.ts`): presets 10 minutes, 1 hour, 1 day, 1 week, 2 weeks, 1 month (30 d), 1 year (365 d), never, or a custom date and time. Default 1 week.
+  - Users: 10 minutes to 1 week, never not allowed. Custom from 30 minutes to 7 days.
+  - Admins: every preset, never included. Custom from 30 minutes to 365 days.
+  - The server re-checks every choice (`resolveExpiry()`, 400 if not allowed). It accepts a custom time up to 2 minutes under the minimum, for clock skew, but never past the maximum.
+  - The dashboard reads the role from `GET /api/me` (`{ isAdmin }`) only to pick which options to show.
 - Report form: honeypot field and an in-memory per-IP rate limit (5 per hour). The IP comes from `X-Real-IP`, which the reverse proxy sets to the visitor's address (restored from the CDN's header when there is one), with the socket address as fallback.
 
 Validation uses one zod schema per form, shared by `UForm` and `readValidatedBody`.
@@ -151,3 +156,4 @@ Suggested order: #11 → #20 in sequence. #21 and #22 can run alongside #15–#2
 | #41   | Favicons and app icons (static, dark version)            | #40        |
 | #54   | Replace GitHub login with Google (provider-agnostic)     | #14        |
 | #23   | Release MVP to production (checklist)                    | all        |
+| #57   | Let users choose when content expires (after the MVP)    | –          |

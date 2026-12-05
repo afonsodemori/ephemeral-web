@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { expiryFields, requireCustomExpiry } from './expiry';
 
 // Shared by the dashboard form (UForm) and POST /api/pastes (readValidatedBody).
 // Rules: docs/specs/mvp.md (Limits). Pure module: no Nuxt auto-imports.
@@ -14,11 +15,14 @@ export function byteLength(value: string): number {
 }
 
 /** Content is stored exactly as typed (no trim), but must not be blank. */
-export const pasteSchema = z.object({
-  content: z
-    .string()
-    .refine((value) => value.trim().length > 0, { message: 'Enter some text.', abort: true })
-    .refine((value) => byteLength(value) <= PASTE_MAX_BYTES, { message: 'At most 100 KB.' }),
-});
+export const pasteSchema = z
+  .object({
+    content: z
+      .string()
+      .refine((value) => value.trim().length > 0, { message: 'Enter some text.', abort: true })
+      .refine((value) => byteLength(value) <= PASTE_MAX_BYTES, { message: 'At most 100 KB.' }),
+    ...expiryFields,
+  })
+  .superRefine(requireCustomExpiry);
 
 export type PasteInput = z.output<typeof pasteSchema>;

@@ -21,7 +21,24 @@ describe('paste schema', () => {
   });
 
   it('keeps surrounding whitespace', () => {
-    expect(pasteSchema.parse({ content: '  x\n' })).toEqual({ content: '  x\n' });
+    expect(pasteSchema.parse({ content: '  x\n' })).toMatchObject({ content: '  x\n' });
+  });
+
+  it('expires in 1 week unless told otherwise', () => {
+    expect(pasteSchema.parse({ content: 'x' })).toEqual({ content: 'x', expiry: '1w' });
+  });
+
+  it('accepts a custom expiry with a time', () => {
+    const input = { content: 'x', expiry: 'custom', expiresAt: '2026-12-06T12:00:00+01:00' };
+    expect(pasteSchema.parse(input)).toEqual(input);
+  });
+
+  it.each([
+    ['an unknown choice', { expiry: '3d' }],
+    ['custom without a time', { expiry: 'custom' }],
+    ['custom with a malformed time', { expiry: 'custom', expiresAt: '2026-13-01' }],
+  ])('rejects %s', (_, fields) => {
+    expect(pasteSchema.safeParse({ content: 'x', ...fields }).success).toBe(false);
   });
 
   it.each([

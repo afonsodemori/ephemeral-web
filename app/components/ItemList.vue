@@ -77,8 +77,8 @@
             v-else-if="item.preview"
             class="line-clamp-2 font-mono text-sm break-all whitespace-pre-wrap text-muted"
             >{{ item.preview }}</pre>
-          <p v-if="item.expiresAt" class="text-xs text-dimmed">
-            Expires {{ new Date(item.expiresAt).toLocaleString() }}
+          <p class="text-xs text-dimmed">
+            {{ item.expiresAt ? `Expires ${new Date(item.expiresAt).toLocaleString()}` : 'Never expires' }}
           </p>
         </div>
         <div class="flex shrink-0 gap-2">

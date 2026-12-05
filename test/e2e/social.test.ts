@@ -22,7 +22,7 @@ describe('manifest and social preview', async () => {
     const manifest = res.body.match(/<link[^>]*href="\/site\.webmanifest"[^>]*>/)?.[0] ?? '';
     expect(manifest).toMatch(/rel="manifest"/);
     expect(meta(res.body, 'og:title')).toBe('Ephemeral: short links and pastes that expire');
-    expect(meta(res.body, 'og:description')).toMatch(/expires within 7 days/);
+    expect(meta(res.body, 'og:description')).toMatch(/expires when you choose, within 7 days/);
     expect(meta(res.body, 'og:image')).toBe(`http://${hosts.app}/og-image.png`);
     expect(meta(res.body, 'og:image:width')).toBe('1200');
     expect(meta(res.body, 'og:image:height')).toBe('630');
@@ -43,7 +43,7 @@ describe('manifest and social preview', async () => {
     const preview = ['og:title', 'og:description', 'og:image'].map((n) => meta(res.body, n) ?? '').join(' ');
 
     expect(meta(res.body, 'og:title')).toBe('Paste · Ephemeral');
-    expect(meta(res.body, 'og:description')).toBe('A text paste shared with Ephemeral. It expires within 7 days.');
+    expect(meta(res.body, 'og:description')).toBe('A text paste shared with Ephemeral.');
     expect(preview).not.toMatch(/secret words|OgPaste1/);
   });
 

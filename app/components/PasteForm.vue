@@ -1,19 +1,24 @@
 <script setup lang="ts">
   import type { FormSubmitEvent } from '@nuxt/ui';
   import { byteLength, PASTE_MAX_BYTES, pasteSchema, type PasteInput } from '#shared/schemas/paste';
+  import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
 
   interface CreatedPaste {
     key: string;
     shortUrl: string;
     viewUrl: string;
-    expiresAt: string;
+    expiresAt: string | null;
   }
 
   type CopyField = 'shortUrl' | 'viewUrl';
 
+  const props = defineProps<{ isAdmin: boolean }>();
   const emit = defineEmits<{ created: [] }>();
 
-  const form = ref({ content: '' });
+  const form = ref<{ content: string; expiry: ExpiryChoice; expiresAt?: string }>({
+    content: '',
+    expiry: DEFAULT_EXPIRY,
+  });
 
   const loading = ref(false);
   const error = ref<string | null>(null);
@@ -45,7 +50,7 @@
     const err = e as { statusCode?: number; data?: { message?: string } };
     if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
     if (err.statusCode === 413) return 'This paste is too large.';
-    if (err.statusCode === 400) return 'This paste is empty or too large.';
+    if (err.statusCode === 400) return err.data?.message ?? 'This paste is empty or too large.';
     if (err.statusCode === 401) return 'Your session has expired. Sign in again.';
     if (err.statusCode === 403) return err.data?.message ?? 'Not allowed.';
     return 'Something went wrong. Try again.';
@@ -63,7 +68,13 @@
 
 <template>
   <div class="space-y-4">
-    <UForm :schema="pasteSchema" :state="form" class="flex flex-col gap-3" @submit="onSubmit">
+    <UForm
+      :schema="pasteSchema"
+      :validate="(state) => validateExpiry(state, props.isAdmin)"
+      :state="form"
+      class="flex flex-col gap-3"
+      @submit="onSubmit"
+    >
       <UFormField name="content">
         <UTextarea
           v-model="form.content"
@@ -80,6 +91,7 @@
           </span>
         </template>
       </UFormField>
+      <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <div>
         <UButton type="submit" :loading="loading" :disabled="tooLarge" label="Create paste" />
       </div>
@@ -106,7 +118,9 @@
           </dd>
         </div>
       </dl>
-      <p class="mt-2 text-sm text-muted">Expires {{ new Date(created.expiresAt).toLocaleString() }}</p>
+      <p class="mt-2 text-sm text-muted">
+        {{ created.expiresAt ? `Expires ${new Date(created.expiresAt).toLocaleString()}` : 'Never expires' }}
+      </p>
     </UCard>
   </div>
 </template>

@@ -23,7 +23,24 @@ describe('link schema', () => {
   });
 
   it('trims surrounding whitespace', () => {
-    expect(schema.parse({ url: '  https://example.com  ' })).toEqual({ url: 'https://example.com' });
+    expect(schema.parse({ url: '  https://example.com  ' })).toMatchObject({ url: 'https://example.com' });
+  });
+
+  it('expires in 1 week unless told otherwise', () => {
+    expect(schema.parse({ url: 'https://example.com' })).toEqual({ url: 'https://example.com', expiry: '1w' });
+  });
+
+  it('accepts a custom expiry with a time', () => {
+    const input = { url: 'https://example.com', expiry: 'custom', expiresAt: '2026-12-06T12:00:00.000Z' };
+    expect(schema.parse(input)).toEqual(input);
+  });
+
+  it.each([
+    ['an unknown choice', { expiry: '3d' }],
+    ['custom without a time', { expiry: 'custom' }],
+    ['custom with a malformed time', { expiry: 'custom', expiresAt: 'tomorrow' }],
+  ])('rejects %s', (_, fields) => {
+    expect(schema.safeParse({ url: 'https://example.com', ...fields }).success).toBe(false);
   });
 
   it.each([

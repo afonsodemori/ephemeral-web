@@ -2,14 +2,11 @@ import { and, count, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 
-/** Longest an item may live: 7 days. Enforced in app code, not in the schema. */
-export const MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
 type Lifecycle = Pick<Item, 'expiresAt' | 'disabledAt' | 'deletedAt' | 'purgedAt'>;
 
 /**
  * Whether an item may be served. Check it on every read.
- * A null `expiresAt` means a persistent item (admin-only, later).
+ * A null `expiresAt` means a persistent item (admin-only, `never` in shared/utils/expiry.ts).
  */
 export function isLive(item: Lifecycle, now = new Date()): boolean {
   if (item.disabledAt || item.deletedAt || item.purgedAt) return false;
@@ -35,7 +32,7 @@ export function tombstone(db: Db, key: string, now = new Date()): boolean {
  * Tombstones every expired item that isn't purged yet, in one `UPDATE`, like
  * `tombstone()` does for one key. Disabled items are included: they keep their
  * payload (evidence for abuse review) only until they expire. Items without an
- * `expiresAt` (persistent, later) never match. Returns how many were purged.
+ * `expiresAt` (persistent, admin-only) never match. Returns how many were purged.
  */
 export function purgeExpired(db: Db, now = new Date()): number {
   const result = db
