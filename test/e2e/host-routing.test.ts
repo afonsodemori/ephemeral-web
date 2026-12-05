@@ -47,11 +47,13 @@ describe('host routing', async () => {
       expect(res.status).toBe(404);
     });
 
-    it('answers 404 for paths that are not keys', async () => {
-      const res = await request('/not.a.key', { host: hosts.short });
+    it.each(['/not.a.key', '/a/b', '/api/anything'])('answers the branded 404 for %s (not a key)', async (path) => {
+      const res = await request(path, { host: hosts.short });
 
       expect(res.status).toBe(404);
-      expect(res.headers['content-type']).toMatch(/^text\/plain/);
+      expect(res.headers['content-type']).toMatch(/^text\/html/);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.body).toContain("This link doesn't exist");
     });
   });
 

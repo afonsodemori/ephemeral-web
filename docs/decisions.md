@@ -2,6 +2,46 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-05
+
+- **The short host's 404/410 page is branded and translated** (owner, #63).
+  - It stays hand-written HTML rendered by Nitro, not a Vue page: the short host must never render the app shell, its JS or its session.
+  - The language comes from `Accept-Language`, matched on the primary subtag, one variant per language (owner): en, pt-BR, es-ES, fr-FR, it-IT, ca-ES, English otherwise. About 20 lines and no i18n dependency. It's the only translated surface: site-wide i18n is out of scope.
+  - Fixed colors matching the theme, switched by `prefers-color-scheme`. The theme's color can't be read at runtime without Tailwind's palette, so the page carries the brand like the static icons do, and a unit test locks the shared values to the icon generator. That's the one exception to the hex rule.
+  - Paths on the short host that can never be a key get the same branded 404 instead of plain text (owner). The user-content and unknown hosts keep plain text.
+  - Text content escapes only `&`, `<` and `>`, so the English strings stay as before ("doesn't", not `doesn&#39;t`).
+
+- **Creators can choose the key** (owner, #61). Any role, links and pastes, through the "Custom short URL" checkbox (owner's wording).
+  - Characters: the accepted-key alphabet `[0-9A-Za-z_-]`, not base62 only (owner), so readable slugs like `my-talk` work. At most 32, the accepted-key cap.
+  - Minimum length by role: 6 for users (owner), so short keys stay scarce and admin-only; 1 for admins.
+  - Case-sensitive, like generated keys. Case-insensitive uniqueness would need a new index, and existing generated keys may already differ only by case.
+  - No reserved words: short-host routes that aren't keys (`robots.txt`, `health.json`) contain a `.`, which keys can't.
+  - Taken means any row, tombstones included: keys are never reused.
+  - The request field is `customKey`, not `key`: `key` is reserved in Vue, and the UForm state must match the schema.
+  - Availability is checked on submit only (409). A 409 reveals that a key exists or existed, which the short host's 404/410 already tells anyone, so there's no extra rate limit.
+  - `insertItem()` (409 on conflict) lives in `server/utils/custom-key.ts`, not next to `insertWithUniqueKey`: unit tests import `server/utils/keys.ts` and are typechecked without Nitro's auto-imports.
+
+- **Creators can password-protect links and pastes** (owner, #59). Any role. The UI says the content isn't encrypted and that lost passwords can't be recovered.
+  - Only a hash is stored, from nuxt-auth-utils' `hashPassword()` (scrypt, random salt, PHC string; `verifyPassword()` compares in constant time). It was already installed, so there's no new dependency and no crypto code of our own. The hash is payload: purge and delete wipe it.
+  - Visitors unlock on the app host, at `/view/:key`, for links too (owner). The short host stays redirect-only and never takes a POST body.
+  - Nothing about an unlock is remembered: no cookie, no localStorage, no owner bypass (owner). One code path, and the cookie section of the Privacy Policy stays as it is.
+  - Custom passwords may be anything not blank (owner), trimmed at create and unlock so a copied space doesn't lock anyone out, at most 128 characters to bound the hashing work.
+  - Unlock attempts are rate-limited in memory per IP: 10 per 15 minutes per key, 60 per hour overall. There's no per-key cap across IPs, because it would let anyone lock every visitor out of a key. A weak password can still be guessed from many IPs; that's the trade-off of allowing any password.
+  - `GET /api/items/:key` replaces `GET /api/pastes/:key`, since the view page now serves protected links too. A protected item's metadata never includes its text or target.
+  - The 404/410 copy on `/view/:key` became kind-neutral ("This link or paste…"), since links reach it too.
+
+- **Creators choose when content expires** (owner, #57). Presets: 10 minutes, 1 hour, 1 day, 1 week, 2 weeks, 1 month, 1 year, never, or a custom date and time.
+  - Users get 10 minutes to 1 week, plus a custom time from 30 minutes to 7 days. "Never" shows, disabled, with "You're not allowed to create permanent content."
+  - Admins get every option, a custom time up to 365 days, and "never" (`expires_at` NULL). The schema was nullable from the start, `isLive()` treats null as persistent and `purgeExpired()` skips it, so there's no migration.
+  - The default stays 1 week, today's behavior. The API also defaults to it when `expiry` is omitted.
+- **Presets are fixed durations: 1 month = 30 days, 1 year = 365 days** (#57). Calendar months would make the server math depend on time zones and month lengths, for no real gain.
+- **The 30-minute custom minimum applies to admins too** (owner, #57). The presets already cover shorter times.
+- **The server allows 2 minutes under the custom minimum, nothing over the maximum** (#57). The form computes the range when the user picks, so a choice right at 30 minutes would otherwise fail after a moment on the page or a little clock skew. With no slack on the maximum, a user can never get past 7 days.
+- **`GET /api/me` (`{ isAdmin }`) tells the dashboard which options to show; it's not a session flag** (#57). The sealed session would keep a stale role after `NUXT_ADMIN_USERS` changes, and its shape is fixed (`{ publicId, avatarUrl }`). The flag is cosmetic: every create re-checks the role through `isAdmin()`.
+- **The custom picker is `UCalendar` plus `UInputTime`** (#57). The spec asked for a `<UCalendar>` to pick the date and the time, but `UCalendar` picks dates only, so Nuxt UI's time input sits under it in the same popover. The time is in the browser's time zone and is sent as UTC ISO-8601.
+- **`@internationalized/date` is a direct dependency** (owner, #57). `@nuxt/ui` already installs it, and the expiry field imports it to build calendar values and bounds. Declaring it pins what we import instead of relying on a transitive install.
+- **The legal pages still say "at most 7 days"** (#57). They speak to users ("every link and paste you create"), who can choose at most 7 days. Admin items are the operator's own.
+
 ## 2026-12-04
 
 - **Google login replaces GitHub login** (owner, #54). GitHub login is removed entirely. Scopes `openid profile`, the minimum that returns the profile picture; no email. Google also sends the name, which is never read. The account is identified by Google's `sub`, never by email.

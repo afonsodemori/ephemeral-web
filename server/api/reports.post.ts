@@ -9,10 +9,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 const limiter = createRateLimiter({ limit: 5, windowMs: 60 * 60 * 1000 });
 
 export default defineEventHandler(async (event) => {
-  // nginx sets X-Real-IP to the visitor's address, overwriting any value the client sent
-  // (docs/deployment.md). Without nginx (dev, tests), the socket address.
-  const ip = getRequestHeader(event, 'x-real-ip') || getRequestIP(event) || 'unknown';
-  if (!limiter.hit(ip)) {
+  if (!limiter.hit(clientIp(event))) {
     throw createError({ status: 429, message: 'Too many reports. Try again later.' });
   }
 

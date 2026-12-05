@@ -1,22 +1,39 @@
 <script setup lang="ts">
   import type { FormSubmitEvent } from '@nuxt/ui';
   import { byteLength, PASTE_MAX_BYTES, pasteSchema, type PasteInput } from '#shared/schemas/paste';
+  import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
+  import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
   interface CreatedPaste {
     key: string;
     shortUrl: string;
     viewUrl: string;
-    expiresAt: string;
+    expiresAt: string | null;
+    protected: boolean;
   }
 
   type CopyField = 'shortUrl' | 'viewUrl';
 
+  const props = defineProps<{ isAdmin: boolean }>();
   const emit = defineEmits<{ created: [] }>();
 
-  const form = ref({ content: '' });
+  const form = ref<{
+    content: string;
+    expiry: ExpiryChoice;
+    expiresAt?: string;
+    customKey?: string;
+    password?: string;
+  }>({
+    content: '',
+    expiry: DEFAULT_EXPIRY,
+  });
 
+  const formRef = useTemplateRef('formRef');
   const loading = ref(false);
   const error = ref<string | null>(null);
+  /** The password of the item just created: shown once in the result card. */
+  const createdPassword = ref<string | null>(null);
+  const passwordCopied = ref(false);
   const created = ref<CreatedPaste | null>(null);
   const copied = ref<CopyField | null>(null);
 
@@ -31,21 +48,37 @@
 
     try {
       created.value = await $fetch<CreatedPaste>('/api/pastes', { method: 'POST', body: event.data });
+      createdPassword.value = event.data.password ?? null;
+      passwordCopied.value = false;
       emit('created');
       form.value.content = '';
+      form.value.customKey = undefined;
+      form.value.password = undefined;
       copied.value = null;
     } catch (e) {
+      // A taken key marks the key field, and the form keeps what was typed.
+      if ((e as { statusCode?: number }).statusCode === 409) {
+        formRef.value?.setErrors([{ name: 'customKey', message: CUSTOM_KEY_TAKEN_MESSAGE }], 'customKey');
+        return;
+      }
       error.value = errorMessage(e);
     } finally {
       loading.value = false;
     }
   }
 
+  async function copyPassword() {
+    if (!createdPassword.value) return;
+    await navigator.clipboard.writeText(createdPassword.value);
+    passwordCopied.value = true;
+    setTimeout(() => (passwordCopied.value = false), 2000);
+  }
+
   function errorMessage(e: unknown): string {
     const err = e as { statusCode?: number; data?: { message?: string } };
     if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
     if (err.statusCode === 413) return 'This paste is too large.';
-    if (err.statusCode === 400) return 'This paste is empty or too large.';
+    if (err.statusCode === 400) return err.data?.message ?? 'This paste is empty or too large.';
     if (err.statusCode === 401) return 'Your session has expired. Sign in again.';
     if (err.statusCode === 403) return err.data?.message ?? 'Not allowed.';
     return 'Something went wrong. Try again.';
@@ -63,7 +96,14 @@
 
 <template>
   <div class="space-y-4">
-    <UForm :schema="pasteSchema" :state="form" class="flex flex-col gap-3" @submit="onSubmit">
+    <UForm
+      ref="formRef"
+      :schema="pasteSchema"
+      :validate="(state) => [...validateExpiry(state, props.isAdmin), ...validateCustomKey(state, props.isAdmin)]"
+      :state="form"
+      class="flex flex-col gap-3"
+      @submit="onSubmit"
+    >
       <UFormField name="content">
         <UTextarea
           v-model="form.content"
@@ -80,6 +120,9 @@
           </span>
         </template>
       </UFormField>
+      <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
+      <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
+      <PasswordField v-model:password="form.password" />
       <div>
         <UButton type="submit" :loading="loading" :disabled="tooLarge" label="Create paste" />
       </div>
@@ -106,7 +149,24 @@
           </dd>
         </div>
       </dl>
-      <p class="mt-2 text-sm text-muted">Expires {{ new Date(created.expiresAt).toLocaleString() }}</p>
+      <div v-if="created.protected && createdPassword" class="mt-2 space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-muted">Password</span>
+          <span class="font-mono text-sm">{{ createdPassword }}</span>
+          <UButton
+            :icon="passwordCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+            :aria-label="passwordCopied ? 'Copied' : 'Copy password'"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            @click="copyPassword"
+          />
+        </div>
+        <p class="text-xs text-muted">It won't be shown again.</p>
+      </div>
+      <p class="mt-2 text-sm text-muted">
+        {{ created.expiresAt ? `Expires ${new Date(created.expiresAt).toLocaleString()}` : 'Never expires' }}
+      </p>
     </UCard>
   </div>
 </template>

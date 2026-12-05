@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { customKeyField } from './custom-key';
+import { expiryFields, requireCustomExpiry } from './expiry';
+import { passwordField } from './password';
 
 // Shared by the dashboard form (UForm) and POST /api/links (readValidatedBody).
 // Rules: docs/specs/mvp.md (Limits). Pure module: no Nuxt auto-imports.
@@ -56,7 +59,9 @@ export function createLinkSchema(hosts: OwnHosts) {
       message: 'Links to this site are not allowed.',
     });
 
-  return z.object({ url });
+  return z
+    .object({ url, customKey: customKeyField.optional(), password: passwordField.optional(), ...expiryFields })
+    .superRefine(requireCustomExpiry);
 }
 
 export type LinkInput = z.output<ReturnType<typeof createLinkSchema>>;

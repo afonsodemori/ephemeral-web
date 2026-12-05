@@ -8,10 +8,13 @@ import { request } from '../helpers/request';
 
 // Google account IDs are long digit strings: this one is beyond Number.MAX_SAFE_INTEGER.
 const ADMIN_SUB = '110248495921238986420';
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** A second admin for the expiry tests, so the quota test's item count stays exact. */
+const EXPIRY_ADMIN_SUB = '110248495921238986421';
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 describe('POST /api/links', async () => {
-  const env = { ...testEnv(), NUXT_ADMIN_USERS: `google:${ADMIN_SUB}` };
+  const env = { ...testEnv(), NUXT_ADMIN_USERS: `google:${ADMIN_SUB},google:${EXPIRY_ADMIN_SUB}` };
   await setup({ env, nuxtConfig: testAuthNuxtConfig });
 
   function withDb<T>(fn: (sqlite: Database.Database) => T): T {
@@ -23,13 +26,22 @@ describe('POST /api/links', async () => {
     }
   }
 
-  function createLink(url: unknown, cookie?: string, host: string = hosts.app) {
+  function createLink(url: unknown, cookie?: string, host: string = hosts.app, extra: object = {}) {
     return request('/api/links', {
       host,
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, ...extra }),
     });
+  }
+
+  const createWithExpiry = (cookie: string, expiry: object) =>
+    createLink('https://example.com', cookie, hosts.app, expiry);
+
+  function expiresAtOf(key: string): number | null {
+    return withDb(
+      (sqlite) => sqlite.prepare('SELECT expires_at FROM items WHERE key = ?').pluck().get(key) as number | null,
+    );
   }
 
   function countItems(userId: number): number {
@@ -72,6 +84,124 @@ describe('POST /api/links', async () => {
     expect(row).toMatchObject({ kind: 'link', target_url: 'https://example.com/some/path', created_by: user.id });
     expect((row.expires_at as number) - (row.created_at as number)).toBe(7 * DAY_MS);
     expect(body.expiresAt).toBe(new Date(row.expires_at as number).toISOString());
+  });
+
+  it('creates a link that expires at the chosen preset', async () => {
+    const { cookie } = await testLogin(10);
+    const before = Date.now();
+
+    const res = await createWithExpiry(cookie, { expiry: '1h' });
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    const expiresAt = expiresAtOf(body.key)!;
+    expect(expiresAt).toBeGreaterThanOrEqual(before + HOUR_MS);
+    expect(expiresAt).toBeLessThanOrEqual(Date.now() + HOUR_MS);
+  });
+
+  it.each([
+    ['never', { expiry: 'never' }, 'Permanent content is not allowed.'],
+    ['an admin-only preset', { expiry: '1mo' }, 'Content can expire in at most 7 days.'],
+    [
+      'a custom time past 7 days',
+      { expiry: 'custom', expiresAt: new Date(Date.now() + 8 * DAY_MS).toISOString() },
+      'Choose a time between 30 minutes and 7 days from now.',
+    ],
+  ])('refuses a user %s with 400', async (_, expiry, message) => {
+    const { cookie, user } = await testLogin(11);
+
+    const res = await createWithExpiry(cookie, expiry);
+
+    expect(res.status).toBe(400);
+    expect(JSON.parse(res.body).message).toBe(message);
+    expect(countItems(user.id)).toBe(0);
+  });
+
+  it('lets an admin create a link that never expires', async () => {
+    const { cookie } = await testLogin(EXPIRY_ADMIN_SUB);
+
+    const res = await createWithExpiry(cookie, { expiry: 'never' });
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.expiresAt).toBeNull();
+    expect(expiresAtOf(body.key)).toBeNull();
+
+    const list = JSON.parse((await request('/api/items', { host: hosts.app, headers: { cookie } })).body);
+    expect(list.find((item: { key: string }) => item.key === body.key)).toMatchObject({ expiresAt: null });
+    expect((await request(`/${body.key}`, { host: hosts.short })).status).toBe(302);
+  });
+
+  it('lets an admin pick a custom time months ahead', async () => {
+    const { cookie } = await testLogin(EXPIRY_ADMIN_SUB);
+    const expiresAt = new Date(Date.now() + 300 * DAY_MS);
+
+    const res = await createWithExpiry(cookie, { expiry: 'custom', expiresAt: expiresAt.toISOString() });
+
+    expect(res.status).toBe(200);
+    expect(expiresAtOf(JSON.parse(res.body).key)).toBe(expiresAt.getTime());
+  });
+
+  describe('custom key', () => {
+    const createWithKey = (cookie: string, customKey: unknown) =>
+      createLink('https://example.com/custom', cookie, hosts.app, { customKey });
+
+    it('creates a link under the chosen key, which redirects', async () => {
+      const { cookie } = await testLogin(30);
+
+      const res = await createWithKey(cookie, ' my-talk ');
+
+      expect(res.status).toBe(200);
+      const body = JSON.parse(res.body);
+      expect(body.key).toBe('my-talk');
+      expect(body.shortUrl).toBe(`http://${hosts.short}/my-talk`);
+      const redirect = await request('/my-talk', { host: hosts.short });
+      expect(redirect.status).toBe(302);
+      expect(redirect.headers.location).toBe('https://example.com/custom');
+    });
+
+    it.each([
+      ['5 chars', 'abcde', 'At least 6 characters.'],
+      ['a dot', 'abc.def', 'Use only letters, digits, - and _ (at most 32).'],
+      ['33 chars', 'a'.repeat(33), 'Use only letters, digits, - and _ (at most 32).'],
+    ])('refuses a user %s with 400', async (_, customKey, message) => {
+      const { cookie, user } = await testLogin(31);
+
+      const res = await createWithKey(cookie, customKey);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toContain(message);
+      expect(countItems(user.id)).toBe(0);
+    });
+
+    it('lets an admin choose a 1-char key', async () => {
+      const { cookie } = await testLogin(EXPIRY_ADMIN_SUB);
+
+      const res = await createWithKey(cookie, 'Q');
+
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body).key).toBe('Q');
+    });
+
+    it.each([
+      ['live', 'taken-live', null],
+      ['tombstoned', 'taken-gone', Date.now()],
+    ])('answers 409 for a %s key and inserts nothing', async (_, key, purgedAt) => {
+      withDb((sqlite) =>
+        sqlite
+          .prepare(
+            "INSERT INTO items (key, kind, target_url, created_at, expires_at, purged_at) VALUES (?, 'link', ?, ?, ?, ?)",
+          )
+          .run(key, purgedAt ? null : 'https://example.com', Date.now(), Date.now() + DAY_MS, purgedAt),
+      );
+      const { cookie, user } = await testLogin(32);
+
+      const res = await createWithKey(cookie, key);
+
+      expect(res.status).toBe(409);
+      expect(JSON.parse(res.body).message).toBe('This short URL is already taken. Try another one.');
+      expect(countItems(user.id)).toBe(0);
+    });
   });
 
   it.each([

@@ -2,14 +2,11 @@ import { and, count, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 
-/** Longest an item may live: 7 days. Enforced in app code, not in the schema. */
-export const MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
 type Lifecycle = Pick<Item, 'expiresAt' | 'disabledAt' | 'deletedAt' | 'purgedAt'>;
 
 /**
  * Whether an item may be served. Check it on every read.
- * A null `expiresAt` means a persistent item (admin-only, later).
+ * A null `expiresAt` means a persistent item (admin-only, `never` in shared/utils/expiry.ts).
  */
 export function isLive(item: Lifecycle, now = new Date()): boolean {
   if (item.disabledAt || item.deletedAt || item.purgedAt) return false;
@@ -17,14 +14,14 @@ export function isLive(item: Lifecycle, now = new Date()): boolean {
 }
 
 /**
- * Wipes an item's payload and creator and sets `purgedAt`. The row and its key
+ * Wipes an item's payload (password hash included) and creator and sets `purgedAt`. The row and its key
  * stay, so the key is never handed out again and the short host can answer 410.
  * Returns false if the key doesn't exist or was already purged.
  */
 export function tombstone(db: Db, key: string, now = new Date()): boolean {
   const result = db
     .update(items)
-    .set({ targetUrl: null, content: null, createdBy: null, purgedAt: now })
+    .set({ targetUrl: null, content: null, passwordHash: null, createdBy: null, purgedAt: now })
     .where(and(eq(items.key, key), isNull(items.purgedAt)))
     .run();
 
@@ -35,12 +32,12 @@ export function tombstone(db: Db, key: string, now = new Date()): boolean {
  * Tombstones every expired item that isn't purged yet, in one `UPDATE`, like
  * `tombstone()` does for one key. Disabled items are included: they keep their
  * payload (evidence for abuse review) only until they expire. Items without an
- * `expiresAt` (persistent, later) never match. Returns how many were purged.
+ * `expiresAt` (persistent, admin-only) never match. Returns how many were purged.
  */
 export function purgeExpired(db: Db, now = new Date()): number {
   const result = db
     .update(items)
-    .set({ targetUrl: null, content: null, createdBy: null, purgedAt: now })
+    .set({ targetUrl: null, content: null, passwordHash: null, createdBy: null, purgedAt: now })
     .where(and(lte(items.expiresAt, now), isNull(items.purgedAt)))
     .run();
 
@@ -79,6 +76,8 @@ export interface ListedItem {
   targetUrl: string | null;
   /** First `PREVIEW_CHARS` characters of a paste, plus `…` if longer. Null for other kinds. */
   preview: string | null;
+  /** Whether the item has a password. The hash itself never leaves the DB layer. */
+  protected: boolean;
   createdAt: Date;
   expiresAt: Date | null;
 }
@@ -94,6 +93,7 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
       kind: items.kind,
       targetUrl: items.targetUrl,
       head: sql<string | null>`substr(${items.content}, 1, ${PREVIEW_CHARS + 1})`,
+      hasPassword: sql<number>`${items.passwordHash} IS NOT NULL`,
       createdAt: items.createdAt,
       expiresAt: items.expiresAt,
       disabledAt: items.disabledAt,
@@ -108,7 +108,7 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
 
   return rows
     .filter((row) => isLive(row, now))
-    .map(({ key, kind, targetUrl, head, createdAt, expiresAt }) => ({
+    .map(({ key, kind, targetUrl, head, hasPassword, createdAt, expiresAt }) => ({
       key,
       kind,
       targetUrl,
@@ -118,6 +118,7 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
             ? `${head.slice(0, PREVIEW_CHARS)}…`
             : head
           : null,
+      protected: hasPassword === 1,
       createdAt,
       expiresAt,
     }));
@@ -131,7 +132,7 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
 export function deleteOwnItem(db: Db, key: string, userId: number, now = new Date()): boolean {
   const result = db
     .update(items)
-    .set({ targetUrl: null, content: null, createdBy: null, deletedAt: now, purgedAt: now })
+    .set({ targetUrl: null, content: null, passwordHash: null, createdBy: null, deletedAt: now, purgedAt: now })
     .where(and(eq(items.key, key), eq(items.createdBy, userId), liveCondition(now)))
     .run();
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { items, type NewItem } from '../../server/db/schema';
 import { openDb, type Db } from '../../server/db/client';
 import { deleteOwnItem, listLiveItems, purgeExpired } from '../../server/utils/items';
+import { insertWithKey } from '../../server/utils/keys';
 import { upsertUser } from '../../server/utils/users';
 import { migrationsDir, tempDbPath } from '../helpers/env';
 
@@ -54,6 +55,7 @@ describe('listLiveItems', () => {
       kind: 'link',
       targetUrl: 'https://example.com/',
       preview: null,
+      protected: false,
       createdAt: at(-60_000),
       expiresAt: at(DAY_MS),
     });
@@ -83,14 +85,30 @@ describe('listLiveItems', () => {
   });
 });
 
+describe('listLiveItems: password protection', () => {
+  it('flags protected items and never returns the hash', () => {
+    insert('Prot001', { passwordHash: '$scrypt$fake-hash' });
+    insert('Open001', { createdAt: at(-2 * 60_000) });
+
+    const list = listLiveItems(db, 1, now);
+
+    expect(list.map((i) => [i.key, i.protected])).toEqual([
+      ['Prot001', true],
+      ['Open001', false],
+    ]);
+    expect(JSON.stringify(list)).not.toContain('scrypt');
+  });
+});
+
 describe('deleteOwnItem', () => {
   it('sets deletedAt and tombstones the owner’s live item', () => {
-    insert('Mine001', { kind: 'paste', targetUrl: null, content: 'secret' });
+    insert('Mine001', { kind: 'paste', targetUrl: null, content: 'secret', passwordHash: '$scrypt$fake-hash' });
 
     expect(deleteOwnItem(db, 'Mine001', 1, now)).toBe(true);
     expect(row('Mine001')).toMatchObject({
       targetUrl: null,
       content: null,
+      passwordHash: null,
       createdBy: null,
       deletedAt: now,
       purgedAt: now,
@@ -129,7 +147,13 @@ describe('purgeExpired', () => {
   it('tombstones expired items, disabled ones included, and leaves the rest alone', () => {
     const earlier = at(-2 * DAY_MS);
     insert('ExpLink', { expiresAt: at(-1) });
-    insert('ExpPast', { kind: 'paste', targetUrl: null, content: 'secret', expiresAt: at(-DAY_MS) });
+    insert('ExpPast', {
+      kind: 'paste',
+      targetUrl: null,
+      content: 'secret',
+      passwordHash: '$scrypt$fake-hash',
+      expiresAt: at(-DAY_MS),
+    });
     insert('ExpNow1', { expiresAt: now }); // expires exactly now
     insert('DisExp1', { disabledAt: at(-2 * 60_000), expiresAt: at(-1) });
     insert('Live001');
@@ -142,7 +166,14 @@ describe('purgeExpired', () => {
 
     for (const key of ['ExpLink', 'ExpPast', 'ExpNow1', 'DisExp1']) {
       const old = before.find((r) => r.key === key)!;
-      expect(row(key)).toEqual({ ...old, targetUrl: null, content: null, createdBy: null, purgedAt: now });
+      expect(row(key)).toEqual({
+        ...old,
+        targetUrl: null,
+        content: null,
+        passwordHash: null,
+        createdBy: null,
+        purgedAt: now,
+      });
     }
     for (const key of ['Live001', 'DisLive', 'Purged1', 'Forever']) {
       expect(row(key)).toEqual(before.find((r) => r.key === key));
@@ -150,5 +181,30 @@ describe('purgeExpired', () => {
     expect(db.select().from(items).all()).toHaveLength(before.length);
 
     expect(purgeExpired(db, now)).toBe(0);
+  });
+});
+
+describe('insertWithKey', () => {
+  const values = { kind: 'link' as const, targetUrl: 'https://example.com/', createdBy: 2, createdAt: now };
+
+  it('inserts under the given key', () => {
+    expect(insertWithKey(db, values, 'my-talk')).toMatchObject({ key: 'my-talk', createdBy: 2 });
+    expect(row('my-talk').targetUrl).toBe('https://example.com/');
+  });
+
+  it('returns null for a live key', () => {
+    insert('taken01');
+    expect(insertWithKey(db, values, 'taken01')).toBeNull();
+    expect(row('taken01').createdBy).toBe(1);
+  });
+
+  it('returns null for a tombstoned key', () => {
+    insert('purged1', { targetUrl: null, createdBy: null, purgedAt: at(-1000) });
+    expect(insertWithKey(db, values, 'purged1')).toBeNull();
+  });
+
+  it('is case-sensitive', () => {
+    insert('MyTalk');
+    expect(insertWithKey(db, values, 'mytalk')).toMatchObject({ key: 'mytalk' });
   });
 });

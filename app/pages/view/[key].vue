@@ -1,10 +1,10 @@
 <script setup lang="ts">
-  interface Paste {
-    key: string;
-    content: string;
-    createdAt: string;
-    expiresAt: string | null;
-  }
+  import type { FormSubmitEvent } from '@nuxt/ui';
+  import { unlockSchema, type UnlockInput } from '#shared/schemas/password';
+  import type { UnlockedItem, ViewItem } from '#shared/types/items';
+
+  // Paste view, and the password prompt for protected links and pastes.
+  // Nothing about an unlock is kept: every visit asks again.
 
   type CopyTarget = 'text' | 'link';
 
@@ -12,42 +12,85 @@
   const key = String(route.params.key);
   const config = useRuntimeConfig().public;
 
-  // A generic preview: never the paste's text or key.
+  const { data, error } = await useFetch<ViewItem>(`/api/items/${encodeURIComponent(key)}`);
+
+  const kindLabel = computed(() => (data.value?.kind === 'link' ? 'Link' : 'Paste'));
+
+  // A generic preview: never the item's text, target or key.
   useSeoMeta({
-    title: 'Paste · Ephemeral',
-    ogTitle: 'Paste · Ephemeral',
-    ogDescription: 'A text paste shared with Ephemeral. It expires within 7 days.',
+    title: () => `${kindLabel.value} · Ephemeral`,
+    ogTitle: () => `${kindLabel.value} · Ephemeral`,
+    ogDescription: () =>
+      data.value?.kind === 'link' ? 'A link shared with Ephemeral.' : 'A text paste shared with Ephemeral.',
     robots: 'noindex, nofollow',
   });
 
-  const { data, error } = await useFetch<Paste>(`/api/pastes/${encodeURIComponent(key)}`);
-
-  const status = computed(() => error.value?.statusCode);
+  const fetchStatus = computed(() => error.value?.statusCode);
+  /** Set when the item expires or is removed while the prompt is open. */
+  const goneAfterUnlock = ref(false);
+  const status = computed(() => (goneAfterUnlock.value ? 410 : fetchStatus.value));
 
   // Send the real status with the SSR response, not a 200 with an error message.
-  if (import.meta.server && status.value) {
-    setResponseStatus(useRequestEvent()!, status.value);
+  if (import.meta.server && fetchStatus.value) {
+    setResponseStatus(useRequestEvent()!, fetchStatus.value);
   }
 
   const gone = computed(() => {
     if (status.value === 404) {
-      return { title: "This paste doesn't exist", description: 'Pastes on Ephemeral expire within 7 days.' };
+      return { title: "This link or paste doesn't exist", description: 'Links and pastes on Ephemeral expire.' };
     }
     if (status.value === 410) {
       return {
-        title: 'This paste has expired or was removed',
-        description: 'Pastes on Ephemeral expire within 7 days.',
+        title: 'This link or paste has expired or was removed',
+        description: 'Links and pastes on Ephemeral expire.',
       };
     }
-    return { title: 'Something went wrong', description: 'The paste could not be loaded. Try again later.' };
+    return { title: 'Something went wrong', description: 'This page could not be loaded. Try again later.' };
+  });
+
+  // Unlock: the server checks the password and returns the content or the target.
+  const unlockForm = ref<{ password: string }>({ password: '' });
+  const unlocking = ref(false);
+  const unlockError = ref<string | null>(null);
+  const unlocked = ref<UnlockedItem | null>(null);
+
+  async function onUnlock(event: FormSubmitEvent<UnlockInput>) {
+    unlocking.value = true;
+    unlockError.value = null;
+
+    try {
+      const result = await $fetch<UnlockedItem>(`/api/items/${encodeURIComponent(key)}/unlock`, {
+        method: 'POST',
+        body: event.data,
+      });
+      unlocked.value = result;
+      // Replace, so Back doesn't land on the prompt again.
+      if (result.kind === 'link') window.location.replace(result.targetUrl);
+    } catch (e) {
+      const err = e as { statusCode?: number; data?: { message?: string } };
+      if (err.statusCode === 404 || err.statusCode === 410) goneAfterUnlock.value = true;
+      else if (err.statusCode === 403) unlockError.value = 'Wrong password.';
+      else if (err.statusCode === 429) unlockError.value = err.data?.message ?? 'Too many attempts. Try again later.';
+      else unlockError.value = 'Something went wrong. Try again.';
+    } finally {
+      unlocking.value = false;
+    }
+  }
+
+  /** The paste's text, once it's readable: unprotected, or unlocked. */
+  const content = computed(() => {
+    if (unlocked.value?.kind === 'paste') return unlocked.value.content;
+    if (data.value && !data.value.protected) return data.value.content;
+    return null;
   });
 
   const shortUrl = shortUrlFor(config, key);
   const copied = ref<CopyTarget | null>(null);
 
   async function copy(target: CopyTarget) {
-    if (!data.value) return;
-    await navigator.clipboard.writeText(target === 'text' ? data.value.content : shortUrl);
+    const value = target === 'text' ? content.value : shortUrl;
+    if (value === null) return;
+    await navigator.clipboard.writeText(value);
     copied.value = target;
     setTimeout(() => {
       if (copied.value === target) copied.value = null;
@@ -57,44 +100,71 @@
 
 <template>
   <UContainer class="py-12">
-    <div v-if="data" class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <p v-if="data.expiresAt" class="text-sm text-muted">
-          Expires
-          <UTooltip>
-            <NuxtTime :datetime="data.expiresAt" relative class="underline decoration-dotted" />
-            <template #content>
-              <NuxtTime :datetime="data.expiresAt" date-style="medium" time-style="short" />
-            </template>
-          </UTooltip>
-        </p>
-        <div class="flex gap-2">
-          <UButton
-            :icon="copied === 'text' ? 'i-lucide-check' : 'i-lucide-copy'"
-            :label="copied === 'text' ? 'Copied' : 'Copy text'"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            @click="copy('text')"
-          />
-          <UButton
-            :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-            :label="copied === 'link' ? 'Copied' : 'Copy link'"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            @click="copy('link')"
-          />
-        </div>
-      </div>
+    <div v-if="data && !goneAfterUnlock" class="space-y-4">
+      <p v-if="unlocked?.kind === 'link'" class="text-sm">
+        Redirecting to
+        <a :href="unlocked.targetUrl" class="break-all text-primary underline">{{ unlocked.targetUrl }}</a>
+        …
+      </p>
 
-      <UCard :ui="{ body: 'p-0 sm:p-0' }">
-        <!-- Escaped text only. Never v-html: see CLAUDE.md (Security). -->
-        <pre class="overflow-x-auto p-4 font-mono text-sm whitespace-pre-wrap">{{ data.content }}</pre>
+      <UCard v-else-if="content === null" class="mx-auto max-w-md">
+        <template #header>
+          <div class="flex items-center gap-2">
+            <UIcon name="i-lucide-lock" class="size-5 text-muted" />
+            <h1 class="font-semibold">This {{ kindLabel.toLowerCase() }} is password protected</h1>
+          </div>
+        </template>
+        <UForm :schema="unlockSchema" :state="unlockForm" class="space-y-3" @submit="onUnlock">
+          <UFormField name="password" label="Password">
+            <UInput v-model="unlockForm.password" type="password" autocomplete="off" autofocus class="w-full" />
+          </UFormField>
+          <UAlert v-if="unlockError" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="unlockError" />
+          <UButton type="submit" :loading="unlocking" label="Unlock" />
+        </UForm>
       </UCard>
 
+      <template v-else>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p v-if="!data.expiresAt" class="text-sm text-muted">Never expires</p>
+          <p v-else class="text-sm text-muted">
+            Expires
+            <UTooltip>
+              <NuxtTime :datetime="data.expiresAt" relative class="underline decoration-dotted" />
+              <template #content>
+                <NuxtTime :datetime="data.expiresAt" date-style="medium" time-style="short" />
+              </template>
+            </UTooltip>
+          </p>
+          <div class="flex gap-2">
+            <UButton
+              :icon="copied === 'text' ? 'i-lucide-check' : 'i-lucide-copy'"
+              :label="copied === 'text' ? 'Copied' : 'Copy text'"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              @click="copy('text')"
+            />
+            <UButton
+              :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
+              :label="copied === 'link' ? 'Copied' : 'Copy link'"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              @click="copy('link')"
+            />
+          </div>
+        </div>
+
+        <UCard :ui="{ body: 'p-0 sm:p-0' }">
+          <!-- Escaped text only. Never v-html: see CLAUDE.md (Security). -->
+          <pre class="overflow-x-auto p-4 font-mono text-sm whitespace-pre-wrap">{{ content }}</pre>
+        </UCard>
+      </template>
+
       <p class="text-sm">
-        <ULink :to="{ path: '/report', query: { key } }" class="text-muted hover:text-default">Report this paste</ULink>
+        <ULink :to="{ path: '/report', query: { key } }" class="text-muted hover:text-default">
+          Report this {{ kindLabel.toLowerCase() }}
+        </ULink>
       </p>
     </div>
 

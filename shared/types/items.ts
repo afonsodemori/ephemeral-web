@@ -7,6 +7,16 @@ export interface DashboardItem {
   targetUrl: string | null;
   /** Pastes only: the first 100 characters, plus `…` if longer. */
   preview: string | null;
+  /** Password-protected. */
+  protected: boolean;
   createdAt: string;
   expiresAt: string | null;
 }
+
+/** `GET /api/items/:key`, read by the view page. Content only for an unprotected paste. */
+export type ViewItem =
+  | { key: string; kind: 'link' | 'paste'; protected: true; createdAt: string; expiresAt: string | null }
+  | { key: string; kind: 'paste'; protected: false; content: string; createdAt: string; expiresAt: string | null };
+
+/** `POST /api/items/:key/unlock`. */
+export type UnlockedItem = { kind: 'link'; targetUrl: string } | { kind: 'paste'; content: string };

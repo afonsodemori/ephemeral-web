@@ -16,21 +16,24 @@
   ];
 
   const { data: items, error, refresh } = await useFetch<DashboardItem[]>('/api/items', { default: () => [] });
+  // Only picks which expiry options to show: the server checks the role on every create.
+  const { data: me } = await useFetch<{ isAdmin: boolean }>('/api/me');
+  const isAdmin = computed(() => me.value?.isAdmin ?? false);
 </script>
 
 <template>
   <UContainer class="py-12">
-    <UPageHeader title="Dashboard" description="Create a short link or a text paste. It expires after 7 days." />
+    <UPageHeader title="Dashboard" description="Create a short link or a text paste, and choose when it expires." />
 
     <UTabs :items="tabs" variant="link" class="mt-8">
       <template #link>
         <div class="pt-4">
-          <LinkForm @created="refresh()" />
+          <LinkForm :is-admin="isAdmin" @created="refresh()" />
         </div>
       </template>
       <template #paste>
         <div class="pt-4">
-          <PasteForm @created="refresh()" />
+          <PasteForm :is-admin="isAdmin" @created="refresh()" />
         </div>
       </template>
     </UTabs>

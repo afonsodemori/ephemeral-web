@@ -1,0 +1,281 @@
+import Database from 'better-sqlite3';
+import { setup } from '@nuxt/test-utils/e2e';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { testAuthNuxtConfig, testLogin } from '../helpers/auth';
+import { testEnv } from '../helpers/env';
+import { hosts } from '../helpers/hosts';
+import { request } from '../helpers/request';
+
+// Password-protected links and pastes (#59): create, short-host redirect, view, unlock.
+
+const PASSWORD = 'abcdef-ghijkl-mnopqr';
+const TARGET = 'https://example.com/secret-target';
+const TEXT = 'secret paste text';
+
+describe('password-protected items', async () => {
+  const env = testEnv();
+  await setup({ env, nuxtConfig: testAuthNuxtConfig });
+
+  function withDb<T>(fn: (sqlite: Database.Database) => T): T {
+    const sqlite = new Database(env.NUXT_DATABASE_PATH);
+    try {
+      return fn(sqlite);
+    } finally {
+      sqlite.close();
+    }
+  }
+
+  const hashOf = (key: string) =>
+    withDb((sqlite) => sqlite.prepare('SELECT password_hash FROM items WHERE key = ?').pluck().get(key)) as
+      string | null;
+
+  let cookie = '';
+  // Each test gets its own IP, so the unlock rate limit of one test never affects another.
+  let ipCounter = 0;
+  const nextIp = () => `203.0.113.${++ipCounter}`;
+
+  function post(path: string, body: unknown, headers: Record<string, string> = {}) {
+    return request(path, {
+      host: hosts.app,
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function create(kind: 'link' | 'paste', password?: string) {
+    const body = kind === 'link' ? { url: TARGET, password } : { content: TEXT, password };
+    const res = await post(`/api/${kind}s`, body, { cookie });
+    expect(res.status).toBe(200);
+    return JSON.parse(res.body) as { key: string; protected: boolean };
+  }
+
+  const unlock = (key: string, password: unknown, ip = nextIp()) =>
+    post(`/api/items/${key}/unlock`, { password }, { 'x-real-ip': ip });
+
+  beforeAll(async () => {
+    ({ cookie } = await testLogin('59000000000000000001'));
+  });
+
+  describe('create', () => {
+    it.each(['link', 'paste'] as const)('stores only a scrypt hash for a protected %s', async (kind) => {
+      const created = await create(kind, PASSWORD);
+
+      expect(created.protected).toBe(true);
+      const hash = hashOf(created.key);
+      expect(hash).toMatch(/^\$scrypt\$/);
+      expect(hash).not.toContain(PASSWORD);
+    });
+
+    it.each(['link', 'paste'] as const)('stores no hash for an unprotected %s', async (kind) => {
+      const created = await create(kind);
+
+      expect(created.protected).toBe(false);
+      expect(hashOf(created.key)).toBeNull();
+    });
+
+    it('trims the password, at create and at unlock', async () => {
+      const { key } = await create('paste', `  ${PASSWORD}  `);
+
+      const res = await unlock(key, ` ${PASSWORD}\n`);
+
+      expect(res.status).toBe(200);
+    });
+
+    it('refuses a blank password and inserts nothing', async () => {
+      const before = withDb((sqlite) => sqlite.prepare('SELECT COUNT(*) FROM items').pluck().get());
+
+      const res = await post('/api/pastes', { content: TEXT, password: '   ' }, { cookie });
+
+      expect(res.status).toBe(400);
+      expect(withDb((sqlite) => sqlite.prepare('SELECT COUNT(*) FROM items').pluck().get())).toBe(before);
+    });
+
+    it('lists protected items with the flag and never the hash', async () => {
+      const { key } = await create('link', PASSWORD);
+
+      const res = await request('/api/items', { host: hosts.app, headers: { cookie } });
+
+      expect(res.status).toBe(200);
+      expect(res.body).not.toContain('$scrypt$');
+      expect(res.body).not.toContain('passwordHash');
+      const items = JSON.parse(res.body) as { key: string; protected: boolean }[];
+      expect(items.find((item) => item.key === key)?.protected).toBe(true);
+      expect(items.every((item) => typeof item.protected === 'boolean')).toBe(true);
+    });
+  });
+
+  describe('short host', () => {
+    it('sends a protected link to the view page, not the target', async () => {
+      const { key } = await create('link', PASSWORD);
+
+      const res = await request(`/${key}`, { host: hosts.short });
+
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(`http://${hosts.app}/view/${key}`);
+      expect(res.body).not.toContain('secret-target');
+    });
+
+    it('still sends an unprotected link to its target', async () => {
+      const { key } = await create('link');
+
+      const res = await request(`/${key}`, { host: hosts.short });
+
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(TARGET);
+    });
+
+    it('sends a protected paste to the view page', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      const res = await request(`/${key}`, { host: hosts.short });
+
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(`http://${hosts.app}/view/${key}`);
+    });
+  });
+
+  describe('GET /api/items/:key', () => {
+    it('returns a protected paste without its content', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      const res = await request(`/api/items/${key}`, { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toEqual({
+        key,
+        kind: 'paste',
+        protected: true,
+        createdAt: expect.any(String),
+        expiresAt: expect.any(String),
+      });
+      expect(res.body).not.toContain(TEXT);
+    });
+
+    it('returns a protected link without its target', async () => {
+      const { key } = await create('link', PASSWORD);
+
+      const res = await request(`/api/items/${key}`, { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      const body = JSON.parse(res.body);
+      expect(body).toMatchObject({ key, kind: 'link', protected: true });
+      expect(body).not.toHaveProperty('targetUrl');
+      expect(res.body).not.toContain('secret-target');
+    });
+
+    it('answers 410 for an expired protected item', async () => {
+      const { key } = await create('paste', PASSWORD);
+      withDb((sqlite) => sqlite.prepare('UPDATE items SET expires_at = ? WHERE key = ?').run(Date.now() - 1000, key));
+
+      const res = await request(`/api/items/${key}`, { host: hosts.app });
+
+      expect(res.status).toBe(410);
+    });
+  });
+
+  describe('POST /api/items/:key/unlock', () => {
+    it('returns the paste for the right password', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      const res = await unlock(key, PASSWORD);
+
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(JSON.parse(res.body)).toEqual({ kind: 'paste', content: TEXT });
+    });
+
+    it('returns the target for the right password', async () => {
+      const { key } = await create('link', PASSWORD);
+
+      const res = await unlock(key, PASSWORD);
+
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toEqual({ kind: 'link', targetUrl: TARGET });
+    });
+
+    it('answers 403 for a wrong password', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      const res = await unlock(key, 'wrong-password');
+
+      expect(res.status).toBe(403);
+      expect(res.body).not.toContain(TEXT);
+    });
+
+    it('answers 400 for a blank password', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      const res = await unlock(key, '  ');
+
+      expect(res.status).toBe(400);
+    });
+
+    it('answers 404 for an unprotected item and for an unknown key', async () => {
+      const { key } = await create('paste');
+
+      expect((await unlock(key, PASSWORD)).status).toBe(404);
+      expect((await unlock('Unknown59', PASSWORD)).status).toBe(404);
+    });
+
+    it('answers 410 for an expired item, even with the right password', async () => {
+      const { key } = await create('link', PASSWORD);
+      withDb((sqlite) => sqlite.prepare('UPDATE items SET expires_at = ? WHERE key = ?').run(Date.now() - 1000, key));
+
+      const res = await unlock(key, PASSWORD);
+
+      expect(res.status).toBe(410);
+      expect(res.body).not.toContain('secret-target');
+    });
+
+    it('allows 10 attempts per IP and key in 15 minutes, then 429', async () => {
+      const { key } = await create('paste', PASSWORD);
+      const ip = nextIp();
+
+      for (let i = 0; i < 10; i++) expect((await unlock(key, 'wrong', ip)).status).toBe(403);
+      const limited = await unlock(key, PASSWORD, ip);
+
+      expect(limited.status).toBe(429);
+      expect(limited.body).not.toContain(TEXT);
+      // Another IP still gets through.
+      expect((await unlock(key, PASSWORD)).status).toBe(200);
+    });
+
+    it('is not served on the short host', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      const res = await request(`/api/items/${key}/unlock`, {
+        host: hosts.short,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: PASSWORD }),
+      });
+
+      expect(res.status).toBe(404);
+      expect(res.body).not.toContain(TEXT);
+    });
+  });
+
+  describe('/view/:key', () => {
+    it('shows the prompt and never the content of a protected paste', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      const res = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toContain('This paste is password protected');
+      expect(res.body).not.toContain(TEXT);
+    });
+
+    it('shows the prompt and never the target of a protected link', async () => {
+      const { key } = await create('link', PASSWORD);
+
+      const res = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toContain('This link is password protected');
+      expect(res.body).toContain('<title>Link · Ephemeral</title>');
+      expect(res.body).not.toContain('secret-target');
+    });
+  });
+});

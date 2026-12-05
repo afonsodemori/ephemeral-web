@@ -23,7 +23,24 @@ describe('link schema', () => {
   });
 
   it('trims surrounding whitespace', () => {
-    expect(schema.parse({ url: '  https://example.com  ' })).toEqual({ url: 'https://example.com' });
+    expect(schema.parse({ url: '  https://example.com  ' })).toMatchObject({ url: 'https://example.com' });
+  });
+
+  it('expires in 1 week unless told otherwise', () => {
+    expect(schema.parse({ url: 'https://example.com' })).toEqual({ url: 'https://example.com', expiry: '1w' });
+  });
+
+  it('accepts a custom expiry with a time', () => {
+    const input = { url: 'https://example.com', expiry: 'custom', expiresAt: '2026-12-06T12:00:00.000Z' };
+    expect(schema.parse(input)).toEqual(input);
+  });
+
+  it.each([
+    ['an unknown choice', { expiry: '3d' }],
+    ['custom without a time', { expiry: 'custom' }],
+    ['custom with a malformed time', { expiry: 'custom', expiresAt: 'tomorrow' }],
+  ])('rejects %s', (_, fields) => {
+    expect(schema.safeParse({ url: 'https://example.com', ...fields }).success).toBe(false);
   });
 
   it.each([
@@ -45,5 +62,35 @@ describe('link schema', () => {
     ['too long', urlOfLength(LINK_URL_MAX + 1)],
   ])('rejects %s', (_, url) => {
     expect(schema.safeParse({ url }).success).toBe(false);
+  });
+
+  describe('password', () => {
+    it('is optional', () => {
+      expect(schema.parse({ url: 'https://example.com' })).not.toHaveProperty('password');
+    });
+
+    it('is trimmed', () => {
+      expect(schema.parse({ url: 'https://example.com', password: ' secret ' })).toMatchObject({ password: 'secret' });
+    });
+
+    it.each(['', '   ', 'a'.repeat(129)])('rejects %j', (password) => {
+      expect(schema.safeParse({ url: 'https://example.com', password }).success).toBe(false);
+    });
+  });
+
+  describe('customKey', () => {
+    it('is optional', () => {
+      expect(schema.parse({ url: 'https://example.com' })).not.toHaveProperty('customKey');
+    });
+
+    it('is trimmed', () => {
+      expect(schema.parse({ url: 'https://example.com', customKey: ' my-talk ' })).toMatchObject({
+        customKey: 'my-talk',
+      });
+    });
+
+    it.each(['', 'a.b', 'a b', 'a'.repeat(33)])('rejects %j', (customKey) => {
+      expect(schema.safeParse({ url: 'https://example.com', customKey }).success).toBe(false);
+    });
   });
 });

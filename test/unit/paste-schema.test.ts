@@ -21,7 +21,24 @@ describe('paste schema', () => {
   });
 
   it('keeps surrounding whitespace', () => {
-    expect(pasteSchema.parse({ content: '  x\n' })).toEqual({ content: '  x\n' });
+    expect(pasteSchema.parse({ content: '  x\n' })).toMatchObject({ content: '  x\n' });
+  });
+
+  it('expires in 1 week unless told otherwise', () => {
+    expect(pasteSchema.parse({ content: 'x' })).toEqual({ content: 'x', expiry: '1w' });
+  });
+
+  it('accepts a custom expiry with a time', () => {
+    const input = { content: 'x', expiry: 'custom', expiresAt: '2026-12-06T12:00:00+01:00' };
+    expect(pasteSchema.parse(input)).toEqual(input);
+  });
+
+  it.each([
+    ['an unknown choice', { expiry: '3d' }],
+    ['custom without a time', { expiry: 'custom' }],
+    ['custom with a malformed time', { expiry: 'custom', expiresAt: '2026-13-01' }],
+  ])('rejects %s', (_, fields) => {
+    expect(pasteSchema.safeParse({ content: 'x', ...fields }).success).toBe(false);
   });
 
   it.each([
@@ -34,5 +51,33 @@ describe('paste schema', () => {
     ['missing', undefined],
   ])('rejects %s', (_, content) => {
     expect(ok(content)).toBe(false);
+  });
+
+  describe('password', () => {
+    it('is optional', () => {
+      expect(pasteSchema.parse({ content: 'x' })).not.toHaveProperty('password');
+    });
+
+    it('is trimmed', () => {
+      expect(pasteSchema.parse({ content: 'x', password: ' secret ' })).toMatchObject({ password: 'secret' });
+    });
+
+    it.each(['', '   ', 'a'.repeat(129)])('rejects %j', (password) => {
+      expect(pasteSchema.safeParse({ content: 'x', password }).success).toBe(false);
+    });
+  });
+
+  describe('customKey', () => {
+    it('is optional', () => {
+      expect(pasteSchema.parse({ content: 'x' })).not.toHaveProperty('customKey');
+    });
+
+    it('is trimmed', () => {
+      expect(pasteSchema.parse({ content: 'x', customKey: ' my-paste ' })).toMatchObject({ customKey: 'my-paste' });
+    });
+
+    it.each(['', 'a.b', 'a b', 'a'.repeat(33)])('rejects %j', (customKey) => {
+      expect(pasteSchema.safeParse({ content: 'x', customKey }).success).toBe(false);
+    });
   });
 });

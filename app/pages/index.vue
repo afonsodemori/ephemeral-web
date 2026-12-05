@@ -3,7 +3,7 @@
 
   const title = 'Ephemeral: short links and pastes that expire';
   const description =
-    'Shorten a link or share a text paste. Everything expires within 7 days. Sign in with Google to create.';
+    'Shorten a link or share a text paste that expires when you choose, within 7 days. Sign in with Google to create.';
   useSeoMeta({ title, description, ogTitle: title, ogDescription: description });
 
   const features = [
@@ -20,7 +20,7 @@
     {
       icon: 'i-lucide-timer',
       title: 'Everything expires',
-      description: 'Links and pastes stop working after at most 7 days.',
+      description: 'Choose when links and pastes stop working: from 10 minutes to 7 days.',
     },
   ];
 </script>
@@ -29,7 +29,7 @@
   <div>
     <UPageHero
       title="Short links and pastes that expire"
-      description="Shorten a link or share a text paste. Everything is gone within 7 days. Sign in with Google to create one."
+      description="Shorten a link or share a text paste. You choose when it's gone, within 7 days. Sign in with Google to create one."
     >
       <template #headline>
         <AppLogo :size="96" class="text-primary" />
