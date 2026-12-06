@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { contentDisposition, detectFileType, downloadName, sanitizeFileName } from '../../server/utils/file-types';
-import { avif, gif, jpeg, png, webp } from '../helpers/files';
+import {
+  contentDisposition,
+  detectFileType,
+  detectTextFile,
+  downloadName,
+  sanitizeFileName,
+  servedType,
+} from '../../server/utils/file-types';
+import { avif, gif, jpeg, pdf, png, webp } from '../helpers/files';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -19,11 +26,18 @@ describe('detectFileType', () => {
   });
 
   it.each([
+    ['%PDF-1.7', bytes('%PDF-1.7\n')],
+    ['a whole minimal PDF', pdf()],
+  ])('detects a PDF (%s)', (_, head) => {
+    expect(detectFileType(head)).toEqual({ class: 'pdf', mime: 'application/pdf', extension: 'pdf' });
+  });
+
+  it.each([
     ['a PE executable', bytes('MZ\x90\x00\x03\x00\x00\x00')],
     ['an SVG', bytes('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
     ['an SVG with an XML declaration', bytes('<?xml version="1.0"?><svg></svg>')],
     ['an HTML page', bytes('<!DOCTYPE html><html></html>')],
-    ['a PDF (not accepted yet)', bytes('%PDF-1.7\n')],
+    ['PDF without its dash', bytes('%PDF1.7\n')],
     ['plain text', bytes('hello world')],
     ['empty input', new Uint8Array()],
     ['a truncated JPEG', jpeg().subarray(0, 2)],
@@ -35,6 +49,63 @@ describe('detectFileType', () => {
     ['a truncated ftyp box', avif().subarray(0, 10)],
   ])('rejects %s', (_, head) => {
     expect(detectFileType(head)).toBeNull();
+  });
+});
+
+describe('detectTextFile', () => {
+  const text = (extension: string) => ({ class: 'text', mime: 'text/plain', extension });
+
+  it.each([
+    ['notes.txt', 'Olá, mundo 😀\n', 'txt'],
+    ['README.md', '# Title\n\nSome *text*.\n', 'md'],
+    ['notes.markdown', '# Title\n', 'markdown'],
+    ['data.csv', 'a,b\n1,2\n', 'csv'],
+    ['data.tsv', 'a\tb\n1\t2\n', 'tsv'],
+    ['config.json', '{"a": 1}\n', 'json'],
+    ['server.log', '2026-12-06 started\n', 'log'],
+    ['NOTES.TXT', 'shouting\n', 'txt'],
+    ['empty.txt', '', 'txt'],
+  ])('accepts UTF-8 %s as text with its own extension', (name, content, extension) => {
+    expect(detectTextFile(bytes(content), name)).toEqual(text(extension));
+  });
+
+  it('accepts a UTF-8 BOM', () => {
+    const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...bytes('hello\n')]);
+    expect(detectTextFile(withBom, 'notes.txt')).toEqual(text('txt'));
+  });
+
+  it.each([
+    ['a lone 0xFF', new Uint8Array([...bytes('hello '), 0xff, ...bytes(' world')])],
+    ['a truncated multi-byte character', bytes('café').subarray(0, 4)],
+    ['a NUL byte', bytes('hello\u0000world')],
+    ['a UTF-16 file', new Uint8Array([0xff, 0xfe, 0x68, 0x00, 0x69, 0x00])],
+  ])('refuses %s', (_, content) => {
+    expect(detectTextFile(content, 'notes.txt')).toBeNull();
+  });
+
+  it.each([
+    ['page.html', '<!DOCTYPE html><html></html>'],
+    ['icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>'],
+    ['feed.xml', '<?xml version="1.0"?><feed/>'],
+    ['app.js', 'alert(1)'],
+    ['notes', 'no extension'],
+    ['.txt', 'a leading dot is no extension'],
+    ['notes.txt.html', '<p>last extension wins</p>'],
+  ])('refuses valid UTF-8 named %s', (name, content) => {
+    expect(detectTextFile(bytes(content), name)).toBeNull();
+  });
+});
+
+describe('servedType', () => {
+  it('serves text as UTF-8 plain text under its own extension', () => {
+    const type = { class: 'text', mime: 'text/plain', extension: 'txt' } as const;
+    expect(servedType(type, 'notes.md')).toEqual({ contentType: 'text/plain; charset=utf-8', extension: 'md' });
+    expect(servedType(type, 'DATA.CSV')).toEqual({ contentType: 'text/plain; charset=utf-8', extension: 'csv' });
+  });
+
+  it('serves everything else under its canonical type and extension', () => {
+    const type = { class: 'pdf', mime: 'application/pdf', extension: 'pdf' } as const;
+    expect(servedType(type, 'report.txt')).toEqual({ contentType: 'application/pdf', extension: 'pdf' });
   });
 });
 

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { fileSchema } from '../../shared/schemas/file';
-import { FILE_ACCEPT, MAX_FILE_BYTES, capFor, classForMime, formatBytes } from '../../shared/utils/files';
+import {
+  FILE_ACCEPT,
+  MAX_FILE_BYTES,
+  capFor,
+  classForMime,
+  fileClassFor,
+  formatBytes,
+  textExtension,
+} from '../../shared/utils/files';
 
 describe('formatBytes', () => {
   it.each([
@@ -33,7 +41,18 @@ describe('classForMime', () => {
     },
   );
 
-  it.each(['image/svg+xml', 'application/pdf', 'application/octet-stream', 'image/heic', ''])(
+  it('application/pdf is a pdf', () => {
+    expect(classForMime('application/pdf')).toBe('pdf');
+  });
+
+  it.each(['text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values', 'application/json'])(
+    '%s is text',
+    (mime) => {
+      expect(classForMime(mime)).toBe('text');
+    },
+  );
+
+  it.each(['image/svg+xml', 'text/html', 'text/xml', 'text/javascript', 'application/octet-stream', 'image/heic', ''])(
     '%s has no class',
     (mime) => {
       expect(classForMime(mime)).toBeUndefined();
@@ -41,20 +60,53 @@ describe('classForMime', () => {
   );
 });
 
+describe('textExtension', () => {
+  it.each([
+    ['notes.txt', 'txt'],
+    ['README.MD', 'md'],
+    ['archive.tar.log', 'log'],
+    ['page.html', undefined],
+    ['notes', undefined],
+    ['.txt', undefined],
+    ['notes.', undefined],
+  ])('%s → %s', (name, expected) => {
+    expect(textExtension(name)).toBe(expected);
+  });
+});
+
+describe('fileClassFor', () => {
+  it('prefers the browser type, then the text extension', () => {
+    expect(fileClassFor('image/png', 'photo.txt')).toBe('image');
+    expect(fileClassFor('', 'server.log')).toBe('text');
+    expect(fileClassFor('application/octet-stream', 'data.tsv')).toBe('text');
+    expect(fileClassFor('', 'page.html')).toBeUndefined();
+  });
+});
+
 describe('capFor', () => {
-  it('gives an image the image cap', () => {
-    expect(capFor('image/png')).toBe(20 * 1024 * 1024);
+  it.each([
+    ['image/png', 'photo.png', 20],
+    ['application/pdf', 'report.pdf', 50],
+    ['text/plain', 'notes.txt', 5],
+    ['text/markdown', 'README.md', 5],
+    ['', 'server.log', 5],
+  ])('gives %j (%s) its class cap', (mime, name, megabytes) => {
+    expect(capFor(mime, name)).toBe(megabytes * 1024 * 1024);
   });
 
-  it.each(['', 'application/pdf', 'image/svg+xml'])('gives an unknown type (%j) the largest cap', (mime) => {
+  it.each(['', 'image/svg+xml', 'text/html'])('gives an unknown type (%j) the largest cap', (mime) => {
+    expect(capFor(mime, 'file.bin')).toBe(MAX_FILE_BYTES);
     expect(capFor(mime)).toBe(MAX_FILE_BYTES);
   });
 });
 
 describe('accepted types', () => {
-  it('caps files at 20 MB and never accepts SVG', () => {
-    expect(MAX_FILE_BYTES).toBe(20 * 1024 * 1024);
-    expect(FILE_ACCEPT).toBe('image/jpeg,image/png,image/gif,image/webp,image/avif');
+  it('caps files at 50 MB (PDF) and never accepts SVG or HTML', () => {
+    expect(MAX_FILE_BYTES).toBe(50 * 1024 * 1024);
+    expect(FILE_ACCEPT).toBe(
+      'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,text/plain,' +
+        'text/markdown,text/csv,application/json,.txt,.md,.markdown,.csv,.tsv,.json,.log',
+    );
   });
 });
 
@@ -77,7 +129,7 @@ describe('fileSchema', () => {
     ['a name over 255 characters', { ...valid, name: 'a'.repeat(256) }],
     ['an empty file', { ...valid, size: 0 }],
     ['a fractional size', { ...valid, size: 1.5 }],
-    ['a size over 20 MB', { ...valid, size: MAX_FILE_BYTES + 1 }],
+    ['a size over 50 MB', { ...valid, size: MAX_FILE_BYTES + 1 }],
     ['a size as a string', { ...valid, size: '1234' }],
     ['a custom expiry without a date', { ...valid, expiry: 'custom' }],
   ])('rejects %s', (_, input) => {

@@ -4,6 +4,94 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-06
 
+- **User content is never framed: `frame-ancestors 'none'` for every file, and `/view/:key` links to PDFs and text instead of embedding them** (#70, owner; spec: [specs/files.md](specs/files.md#user-content-host)). This departs from the issue, which planned an `<iframe>` for PDFs (without `sandbox`) and an `<iframe sandbox>` for text, and a narrower CSP for PDFs if needed.
+  - Owner's check (tables below): Chrome 158, Firefox 161 and Safari 27.3 on macOS, plus Safari 27.2 and Firefox 161.1 on iOS 18.7.
+    - **Top-level:** a PDF renders in every browser with every header tested, `sandbox; default-src 'none'` included.
+    - **`<iframe>`:** blocked whenever the header has no `frame-ancestors`, with or without `sandbox`. With `default-src 'none'; frame-ancestors <app>` (no `sandbox`), it renders on desktop but only partly on iOS.
+    - **`<embed>`/`<object>`:** Chrome and Firefox on macOS block them without `frame-ancestors`. Safari (macOS and iOS) and Firefox on iOS (WebKit) render them with every header.
+    - So a framed preview would need `sandbox` dropped for PDFs, and it would still fail on iOS. This matches the public reports (crbug.com/1187122, Jira and Redmine excluding PDFs from `sandbox`).
+  - Caveat: the test responses also sent `X-Frame-Options`, so the "blocked" results reflect that header as well as the viewers. `sandbox` combined with `frame-ancestors <app origin>` wasn't tested. It only needs testing if framing comes back.
+  - Result: one header for all user content, `sandbox; default-src 'none'; frame-ancestors 'none'`, with no PDF exception. The app's view page shows a file card with **Open** (the content URL in a new tab, `rel="noopener noreferrer"`) and Download for PDFs and text. Images keep `<img>`, which isn't framing.
+  - Text is read whole only when its name has a text extension and it fits the 5 MB cap. A larger file with a text extension gets 413 without being read, and any other unrecognized file gets 415. Magic bytes are checked first, so a PDF or PNG named `.txt` is detected as what it is.
+  - The File tab picks the cap and icon from the browser's type and, failing that, the extension (a `.log` often has no browser type). The server still decides from the bytes. The server's 415 message lists the accepted formats, the same text the File tab shows.
+
+  PDF rendering results, as the owner recorded them. `{app}` is the test page's origin, and the `sandbox; default-src 'none'` row appears twice in each run, as recorded.
+
+  **Firefox 161 — 2026-12-06**
+
+  UA: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:161.0) Gecko/20100101 Firefox/161.0`
+
+  | Content-Security-Policy                                       | Top-level | iframe  | embed   | object  |
+  | ------------------------------------------------------------- | --------- | ------- | ------- | ------- |
+  | `(none)`                                                      | renders   | blocked | blocked | blocked |
+  | `sandbox; default-src 'none'`                                 | renders   | blocked | blocked | blocked |
+  | `sandbox; default-src 'none'`                                 | renders   | blocked | blocked | blocked |
+  | `default-src 'none'`                                          | renders   | blocked | blocked | blocked |
+  | `default-src 'none'; frame-ancestors http://localhost:8080`   | renders   | renders | blocked | blocked |
+  | `sandbox allow-scripts; default-src 'none'`                   | renders   | blocked | blocked | blocked |
+  | `sandbox allow-scripts allow-same-origin; default-src 'none'` | renders   | blocked | blocked | blocked |
+  | `default-src 'none'; frame-ancestors {app}`                   | renders   | renders | blocked | blocked |
+
+  **Safari 27.3 — 2026-12-06**
+
+  UA: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15`
+
+  | Content-Security-Policy                                       | Top-level | iframe  | embed   | object  |
+  | ------------------------------------------------------------- | --------- | ------- | ------- | ------- |
+  | `(none)`                                                      | renders   | blocked | renders | renders |
+  | `sandbox; default-src 'none'`                                 | renders   | blocked | renders | renders |
+  | `sandbox; default-src 'none'`                                 | renders   | blocked | renders | renders |
+  | `default-src 'none'`                                          | renders   | blocked | renders | renders |
+  | `default-src 'none'; frame-ancestors http://localhost:8080`   | renders   | renders | renders | renders |
+  | `sandbox allow-scripts; default-src 'none'`                   | renders   | blocked | renders | renders |
+  | `sandbox allow-scripts allow-same-origin; default-src 'none'` | renders   | blocked | renders | renders |
+  | `default-src 'none'; frame-ancestors {app}`                   | renders   | renders | renders | renders |
+
+  **Chrome 158 — 2026-12-06**
+
+  UA: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36`
+
+  | Content-Security-Policy                                       | Top-level | iframe  | embed   | object  |
+  | ------------------------------------------------------------- | --------- | ------- | ------- | ------- |
+  | `(none)`                                                      | renders   | blocked | blocked | blocked |
+  | `sandbox; default-src 'none'`                                 | renders   | blocked | blocked | blocked |
+  | `sandbox; default-src 'none'`                                 | renders   | blocked | blocked | blocked |
+  | `default-src 'none'`                                          | renders   | blocked | blocked | blocked |
+  | `default-src 'none'; frame-ancestors http://localhost:8080`   | renders   | renders | renders | renders |
+  | `sandbox allow-scripts; default-src 'none'`                   | renders   | blocked | blocked | blocked |
+  | `sandbox allow-scripts allow-same-origin; default-src 'none'` | renders   | blocked | blocked | blocked |
+  | `default-src 'none'; frame-ancestors {app}`                   | renders   | renders | renders | renders |
+
+  **Firefox (iOS) — 2026-12-06**
+
+  UA: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/161.1 Mobile/15E148 Safari/604.1`
+
+  | Content-Security-Policy                                         | Top-level | iframe  | embed   | object  |
+  | --------------------------------------------------------------- | --------- | ------- | ------- | ------- |
+  | `(none)`                                                        | renders   | blocked | renders | renders |
+  | `sandbox; default-src 'none'`                                   | renders   | blocked | renders | renders |
+  | `sandbox; default-src 'none'`                                   | renders   | blocked | renders | renders |
+  | `default-src 'none'`                                            | renders   | blocked | renders | renders |
+  | `default-src 'none'; frame-ancestors http://192.168.0.104:8080` | renders   | partial | renders | renders |
+  | `sandbox allow-scripts; default-src 'none'`                     | renders   | blocked | renders | renders |
+  | `sandbox allow-scripts allow-same-origin; default-src 'none'`   | renders   | blocked | renders | renders |
+  | `default-src 'none'; frame-ancestors {app}`                     | renders   | partial | renders | renders |
+
+  **Safari 27.2 (iOS) — 2026-12-06**
+
+  UA: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1`
+
+  | Content-Security-Policy                                         | Top-level | iframe  | embed   | object  |
+  | --------------------------------------------------------------- | --------- | ------- | ------- | ------- |
+  | `(none)`                                                        | renders   | blocked | renders | renders |
+  | `sandbox; default-src 'none'`                                   | renders   | blocked | renders | renders |
+  | `sandbox; default-src 'none'`                                   | renders   | blocked | renders | renders |
+  | `default-src 'none'`                                            | renders   | blocked | renders | renders |
+  | `default-src 'none'; frame-ancestors http://192.168.0.104:8080` | renders   | partial | renders | renders |
+  | `sandbox allow-scripts; default-src 'none'`                     | renders   | blocked | renders | renders |
+  | `sandbox allow-scripts allow-same-origin; default-src 'none'`   | renders   | blocked | renders | renders |
+  | `default-src 'none'; frame-ancestors {app}`                     | renders   | partial | renders | renders |
+
 - **Uploaded images lose their metadata without re-encoding** (#69, owner decisions in the issue; spec: [specs/files.md](specs/files.md#metadata)).
   - A small hand-written stripper drops whole metadata blocks (Exif, XMP, IPTC, comments, text chunks) from JPEG, PNG, WebP and GIF and copies every other byte. exiftool (Perl in the image) and sharp (it re-encodes) were not chosen: no quality loss, no dependency.
   - A JPEG keeps its Orientation in a minimal Exif segment (one IFD, one tag) so phone photos don't show rotated.

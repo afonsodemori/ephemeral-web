@@ -6,7 +6,8 @@
 
   // Paste view, file view, and the password prompt for protected links and pastes.
   // Nothing about an unlock is kept: every visit asks again.
-  // File bytes come only from the content host: this page embeds or links to them.
+  // File bytes come only from the content host: this page shows images with <img> and
+  // links to everything else. User content is never framed (frame-ancestors 'none').
 
   type CopyTarget = 'text' | 'link' | 'direct';
 
@@ -96,7 +97,9 @@
 
   /** The file's metadata, for a file item. */
   const file = computed(() => (data.value?.kind === 'file' ? data.value : null));
-  const isImage = computed(() => !!file.value && classForMime(file.value.mimeType) === 'image');
+  const fileClass = computed(() => (file.value ? classForMime(file.value.mimeType) : undefined));
+  /** PDFs and text open in the browser from the content host, in a new tab. */
+  const canOpen = computed(() => fileClass.value === 'pdf' || fileClass.value === 'text');
 
   const shortUrl = shortUrlFor(config, key);
   const copied = ref<CopyTarget | null>(null);
@@ -141,6 +144,18 @@
           </div>
           <div class="flex flex-wrap gap-2">
             <UButton
+              v-if="canOpen"
+              :to="file.contentUrl"
+              external
+              target="_blank"
+              rel="noopener noreferrer"
+              icon="i-lucide-external-link"
+              label="Open"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
+            <UButton
               :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
               :label="copied === 'link' ? 'Copied' : 'Copy link'"
               color="neutral"
@@ -170,14 +185,14 @@
           </div>
         </div>
 
-        <div v-if="isImage" class="flex justify-center">
+        <div v-if="fileClass === 'image'" class="flex justify-center">
           <img :src="file.contentUrl" :alt="file.name" class="max-h-screen max-w-full rounded-md object-contain" />
         </div>
 
-        <!-- Classes without a preview yet. -->
+        <!-- No preview: PDFs and text are opened from the content host (Open), never framed. -->
         <UCard v-else class="mx-auto max-w-md">
           <div class="flex items-center gap-3">
-            <UIcon name="i-lucide-file" class="size-8 shrink-0 text-muted" />
+            <UIcon :name="fileIcon(fileClass)" class="size-8 shrink-0 text-muted" />
             <div class="min-w-0">
               <p class="truncate font-medium">{{ file.name }}</p>
               <p class="text-sm text-muted">{{ formatBytes(file.size) }}</p>

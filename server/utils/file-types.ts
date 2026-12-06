@@ -1,7 +1,7 @@
 // File type detection and file names. Spec: docs/specs/files.md (Type detection).
 // Pure, kept free of Nitro auto-imports so unit tests can import it.
 
-import { acceptedFileType, type AcceptedFileType } from '../../shared/utils/files';
+import { acceptedFileType, textExtension, type AcceptedFileType } from '../../shared/utils/files';
 
 /** Bytes to read from the start of a file for detection. */
 export const DETECT_BYTES = 4096;
@@ -44,6 +44,7 @@ const SIGNATURES: [mime: string, matches: (head: Uint8Array) => boolean][] = [
   ['image/gif', (h) => startsWith(h, ascii('GIF87a')) || startsWith(h, ascii('GIF89a'))],
   ['image/webp', (h) => startsWith(h, ascii('RIFF')) && startsWith(h, ascii('WEBP'), 8)],
   ['image/avif', isAvif],
+  ['application/pdf', (h) => startsWith(h, ascii('%PDF-'))],
 ];
 
 /**
@@ -56,6 +57,36 @@ export function detectFileType(head: Uint8Array): AcceptedFileType | null {
     if (matches(head)) return acceptedFileType(mime) ?? null;
   }
   return null;
+}
+
+/**
+ * Text has no magic bytes: `bytes` (the whole file) is text only if `name` has an
+ * extension on the text list, it holds no NUL byte, and it decodes as UTF-8 (a BOM is
+ * allowed). Returns the text type with the file's own extension, or null.
+ * Call it only for a file that `detectFileType()` didn't recognize.
+ */
+export function detectTextFile(bytes: Uint8Array, name: string): AcceptedFileType | null {
+  const extension = textExtension(name);
+  if (!extension || bytes.includes(0)) return null;
+
+  try {
+    // fatal: invalid UTF-8 throws instead of becoming U+FFFD. A leading BOM is skipped.
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+  return { ...acceptedFileType('text/plain')!, extension };
+}
+
+/**
+ * The `Content-Type` and download extension for a stored file. Text is always served as
+ * UTF-8 plain text, under its own extension from the list (`notes.md` stays `.md`).
+ */
+export function servedType(type: AcceptedFileType, fileName: string): { contentType: string; extension: string } {
+  if (type.class === 'text') {
+    return { contentType: 'text/plain; charset=utf-8', extension: textExtension(fileName) ?? type.extension };
+  }
+  return { contentType: type.mime, extension: type.extension };
 }
 
 export const FILE_NAME_MAX_BYTES = 255;

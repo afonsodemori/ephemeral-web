@@ -7,14 +7,16 @@ import { setup, url } from '@nuxt/test-utils/e2e';
 import { describe, expect, it } from 'vitest';
 import { testAuthNuxtConfig, testLogin } from '../helpers/auth';
 import { testEnv } from '../helpers/env';
-import { GPS_LATITUDE, jpeg, jpegWithMetadata, png } from '../helpers/files';
+import { GPS_LATITUDE, jpeg, jpegWithMetadata, pdf, png } from '../helpers/files';
 import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
 
 const ADMIN_SUB = 'files-admin';
 const OTHER_ADMIN_SUB = 'files-admin-2';
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const TEXT_MAX_BYTES = 5 * 1024 * 1024;
+const CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
 const HOUR_MS = 60 * 60 * 1000;
 
 describe('file uploads', async () => {
@@ -142,7 +144,7 @@ describe('file uploads', async () => {
       expect((await request(`/api/items/${body.key}`, { host: hosts.app })).status).toBe(410);
     });
 
-    it('refuses a declared size over 20 MB with 400', async () => {
+    it('refuses a declared size over 50 MB with 400', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
 
       expect((await create({ name: 'big.png', size: MAX_FILE_BYTES + 1 }, cookie)).status).toBe(400);
@@ -187,7 +189,7 @@ describe('file uploads', async () => {
         'content-type': 'image/png',
         'content-length': String(bytes.length),
         'x-content-type-options': 'nosniff',
-        'content-security-policy': `sandbox; default-src 'none'; frame-ancestors http://${hosts.app}`,
+        'content-security-policy': CSP,
         'content-disposition': `inline; filename="cafe.png"; filename*=UTF-8''caf%C3%A9.png`,
         'cache-control': 'private, max-age=300',
         'x-robots-tag': 'noindex, nofollow',
@@ -258,15 +260,24 @@ describe('file uploads', async () => {
     });
 
     it.each([
-      ['an SVG', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')],
-      ['plain text', Buffer.from('just some text\n')],
-    ])('refuses %s with 415 and tombstones the item', async (_, bytes) => {
+      [
+        'an SVG',
+        'bad-svg',
+        'image.png',
+        Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+      ],
+      ['an SVG named .svg', 'bad-svg-name', 'image.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
+      ['text named .png', 'bad-text-png', 'image.png', Buffer.from('just some text\n')],
+      ['invalid UTF-8 named .txt', 'bad-utf8', 'notes.txt', Buffer.from([0x68, 0x69, 0xff, 0x0a])],
+      ['a NUL byte named .txt', 'bad-nul', 'notes.txt', Buffer.from('a\u0000b\n')],
+      ['valid UTF-8 HTML', 'bad-html', 'page.html', Buffer.from('<!DOCTYPE html><script>alert(1)</script>\n')],
+    ])('refuses %s with 415 and tombstones the item', async (_, customKey, name, bytes) => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const customKey = `bad-${bytes.length}`;
 
-      const { key, res } = await upload(cookie, bytes, 'image.png', { customKey });
+      const { key, res } = await upload(cookie, bytes, name, { customKey });
 
       expect(res.status).toBe(415);
+      expect(JSON.parse(res.body).message).toMatch(/^This file type isn't supported\./);
       expect(key).toBe(customKey);
       expect(row(key)!.purged_at).toEqual(expect.any(Number));
       expect(existsSync(filePath(key))).toBe(false);
@@ -333,6 +344,93 @@ describe('file uploads', async () => {
       for (let i = 0; i < 40 && row(key)!.purged_at === null; i++) await wait(50);
       expect(row(key)!.purged_at).toEqual(expect.any(Number));
       expect(existsSync(partialPath(key))).toBe(false);
+    });
+  });
+
+  describe('PDF and text files', () => {
+    it('stores a PDF and serves it inline as application/pdf, sandboxed and never framed', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = pdf();
+
+      const { key, res: putRes } = await upload(cookie, bytes, 'report.pdf');
+      expect(putRes.status).toBe(200);
+      expect(JSON.parse(putRes.body).mimeType).toBe('application/pdf');
+
+      const res = await content(key);
+      expect(res.status).toBe(200);
+      expect(res.raw.equals(bytes)).toBe(true);
+      expect(res.headers).toMatchObject({
+        'content-type': 'application/pdf',
+        'content-length': String(bytes.length),
+        'content-security-policy': CSP,
+        'content-disposition': `inline; filename="report.pdf"; filename*=UTF-8''report.pdf`,
+        'x-content-type-options': 'nosniff',
+      });
+    });
+
+    it.each([
+      ['notes.txt', 'Olá, mundo! Ça va? 😀\n'],
+      ['README.md', '\ufeff# Título\n\n<script>alert(1)</script>\n'],
+    ])('serves %s as UTF-8 plain text, bytes unchanged, under its own extension', async (name, text) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = Buffer.from(text, 'utf8');
+
+      const { key, res: putRes } = await upload(cookie, bytes, name);
+      expect(putRes.status).toBe(200);
+      expect(JSON.parse(putRes.body)).toMatchObject({ mimeType: 'text/plain', size: bytes.length, name });
+      expect(row(key)).toMatchObject({ mime_type: 'text/plain', file_size: bytes.length });
+
+      const res = await content(key);
+      expect(res.status).toBe(200);
+      expect(res.raw.equals(bytes)).toBe(true);
+      expect(res.headers).toMatchObject({
+        'content-type': 'text/plain; charset=utf-8',
+        'content-length': String(bytes.length),
+        'content-security-policy': CSP,
+        'content-disposition': `inline; filename="${name}"; filename*=UTF-8''${name}`,
+      });
+
+      const download = await content(key, 'GET', '?download');
+      expect(download.headers['content-disposition']).toBe(`attachment; filename="${name}"; filename*=UTF-8''${name}`);
+    });
+
+    it('detects a PDF named .txt by its bytes', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, pdf(), 'notes.txt');
+
+      expect(JSON.parse(res.body).mimeType).toBe('application/pdf');
+      expect((await content(key)).headers['content-disposition']).toMatch(/filename="notes\.pdf"/);
+    });
+
+    it('refuses a text file over 5 MB with 413 and tombstones the item', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, Buffer.alloc(TEXT_MAX_BYTES + 1, 'a'), 'big.txt');
+
+      expect(res.status).toBe(413);
+      expect(row(key)!.purged_at).toEqual(expect.any(Number));
+      expect(existsSync(filePath(key))).toBe(false);
+      expect(existsSync(partialPath(key))).toBe(false);
+    });
+
+    it.each([
+      ['a PDF', 'view.pdf', () => pdf()],
+      ['a text file', 'view.txt', () => Buffer.from('hello\n')],
+    ])('links %s from its view page with Open, and never frames it', async (_, name, bytes) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, bytes(), name);
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(page.status).toBe(200);
+      expect(page.body).toContain(name);
+      expect(page.body).not.toContain('<iframe');
+      const open = page.body.match(new RegExp(`<a[^>]*href="http://${hosts.content}/${key}"[^>]*>`))?.[0];
+      expect(open).toBeDefined();
+      expect(open).toContain('target="_blank"');
+      expect(open).toContain('rel="noopener noreferrer"');
+      expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
     });
   });
 

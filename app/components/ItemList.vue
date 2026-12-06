@@ -27,8 +27,8 @@
     }, 2000);
   }
 
-  function fileIcon(item: DashboardItem): string {
-    return item.mimeType && classForMime(item.mimeType) === 'image' ? 'i-lucide-image' : 'i-lucide-file';
+  function itemFileIcon(item: DashboardItem): string {
+    return fileIcon(item.mimeType ? classForMime(item.mimeType) : undefined);
   }
 
   function openUrl(item: DashboardItem): string {
@@ -87,7 +87,7 @@
           </div>
           <p v-if="item.targetUrl" class="truncate text-sm text-muted">{{ item.targetUrl }}</p>
           <p v-else-if="item.kind === 'file'" class="flex min-w-0 items-center gap-1.5 text-sm text-muted">
-            <UIcon :name="fileIcon(item)" class="size-4 shrink-0" />
+            <UIcon :name="itemFileIcon(item)" class="size-4 shrink-0" />
             <span class="truncate">{{ item.fileName }}</span>
             <span v-if="item.fileSize !== null" class="shrink-0 text-dimmed">· {{ formatBytes(item.fileSize) }}</span>
           </p>
