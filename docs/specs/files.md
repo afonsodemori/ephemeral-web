@@ -92,7 +92,9 @@ The hourly task tombstones pending uploads that never finish (6 hours after crea
 
 `server/utils/file-types.ts`, pure (unit-tested, no Nitro imports). A hand-written table of magic bytes, with no dependency. It maps each format to a class, a canonical MIME type and a canonical extension.
 
-- Text has no magic bytes. A text file must decode as UTF-8 with `TextDecoder('utf-8', { fatal: true })`, contain no NUL byte, and have an extension on the text list.
+- PDF: `%PDF-` at offset 0, served as `application/pdf`.
+- Text has no magic bytes (`detectTextFile(bytes, name)`, run only when no signature matches). A text file must have an extension on the closed list (`txt`, `md`, `markdown`, `csv`, `tsv`, `json`, `log`, from the declared name, case ignored), contain no NUL byte, and decode as UTF-8 with `TextDecoder('utf-8', { fatal: true })` (a BOM is allowed). It's read whole, only when it fits the 5 MB text cap; a larger file with a text extension gets 413. `.html`, `.svg`, `.xml` and `.js` are never text (415), even as valid UTF-8.
+- Text is stored as `text/plain` and always served as `text/plain; charset=utf-8`. Its canonical extension is its own from the list: `notes.md` stays `notes.md`.
 - Download name: the sanitized original name (no path separators or control characters, at most 255 bytes) with the canonical extension of the detected type. `photo.png` that is really a JPEG is downloaded as `photo.jpg`.
 - `Content-Disposition` carries the name as an ASCII fallback plus `filename*=UTF-8''…` (RFC 5987). Names never appear in URLs or logs.
 
@@ -125,7 +127,7 @@ The hourly task tombstones pending uploads that never finish (6 hours after crea
 | ------------------------------ | -------------------------------------------------------------------------------------- |
 | `Content-Type`                 | the detected type (`text/plain; charset=utf-8` for the text class)                     |
 | `X-Content-Type-Options`       | `nosniff`                                                                              |
-| `Content-Security-Policy`      | `sandbox; default-src 'none'; frame-ancestors <app origin>`, plus what the class needs |
+| `Content-Security-Policy`      | `sandbox; default-src 'none'; frame-ancestors 'none'`                                  |
 | `Content-Disposition`          | `inline` for image, pdf, text, video, audio; `attachment` for archives and `?download` |
 | `Cache-Control`                | `private, max-age=300` (never in a shared cache); `no-store` for protected files       |
 | `X-Robots-Tag`                 | `noindex, nofollow`                                                                    |
@@ -133,24 +135,24 @@ The hourly task tombstones pending uploads that never finish (6 hours after crea
 | `Cross-Origin-Resource-Policy` | `cross-origin` (the app host, another site, embeds the files)                          |
 | `Content-Length`               | the file size                                                                          |
 
-- `frame-ancestors` lets only the app host frame a file, so no other site can show it in a frame.
-- PDFs: browsers' built-in viewers may refuse to render in a sandboxed document (Chrome blocks its viewer there). #70 checks this. If it's true, PDFs get the same headers without `sandbox`, still on the isolated domain, and the exception is recorded in decisions.md.
+- `frame-ancestors 'none'`: no site frames a file, the app included.
+- PDFs keep `sandbox`: the owner's check (#70, decisions.md 2026-12-06) found that every tested browser renders a PDF top-level with this header, while framed PDFs were blocked or only partly shown. So PDFs are opened, never framed, and need no exception.
 - Range requests (#73): one range per request, `206` with `Content-Range`, `416` when unsatisfiable, `Accept-Ranges: bytes`. Safari won't play video or audio without them.
 
 ## Viewing on the app host
 
 `/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link", "Copy direct link" (unprotected only), "Download" (`<content-url>?download`) and "Report". The content itself comes from the content host only:
 
-| Class   | On the view page                                                                                             |
-| ------- | ------------------------------------------------------------------------------------------------------------ |
-| image   | `<img>` from the content URL                                                                                 |
-| pdf     | `<iframe>` from the content URL (no `sandbox` attribute, Chrome's viewer needs that), plus Open and Download |
-| text    | `<iframe sandbox>` from the content URL                                                                      |
-| video   | `<video controls preload="metadata" playsinline>`, the browser's own player                                  |
-| audio   | `<audio controls preload="metadata">`                                                                        |
-| archive | a file card with Download                                                                                    |
+| Class   | On the view page                                                                                |
+| ------- | ----------------------------------------------------------------------------------------------- |
+| image   | `<img>` from the content URL                                                                    |
+| pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download |
+| text    | a file card, plus Open and Download                                                             |
+| video   | `<video controls preload="metadata" playsinline>`, the browser's own player                     |
+| audio   | `<audio controls preload="metadata">`                                                           |
+| archive | a file card with Download                                                                       |
 
-Framing the content host is safe because it's another registrable domain: a framed file can't reach the app's cookies or DOM. Mobile browsers don't render PDFs in frames reliably, so Open and Download are always there.
+The app never frames user content (`frame-ancestors 'none'`): framed PDFs were blocked or only partly shown in the tested browsers, mobile included, and text follows the same rule. Open shows the file on the content host in a new tab.
 
 OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): never the name, the image or the key.
 

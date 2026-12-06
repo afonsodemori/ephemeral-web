@@ -5,11 +5,17 @@ import { Transform, type TransformCallback } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { H3Event } from 'h3';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { FILE_CLASSES, UNREADABLE_IMAGE_MESSAGE } from '../../shared/utils/files';
+import {
+  FILE_CLASSES,
+  textExtension,
+  UNREADABLE_IMAGE_MESSAGE,
+  UNSUPPORTED_FILE_MESSAGE,
+  type AcceptedFileType,
+} from '../../shared/utils/files';
 import { isValidKey } from '../../shared/utils/keys';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
-import { DETECT_BYTES, detectFileType } from './file-types';
+import { DETECT_BYTES, detectFileType, detectTextFile } from './file-types';
 import { MalformedImageError, STRIPPED_IMAGE_TYPES, stripImageMetadata } from './image-metadata';
 import { isLive, tombstone } from './items';
 
@@ -176,6 +182,21 @@ async function stripPartial(key: string, mime: string): Promise<number> {
 }
 
 /**
+ * The type of a received file: magic bytes first, then text (docs/specs/files.md, Type detection).
+ * Only a file named with a text extension is read whole, and only up to the text cap.
+ */
+async function detectReceived(item: Item, head: Uint8Array, size: number): Promise<AcceptedFileType | null> {
+  const type = detectFileType(head);
+  const name = item.fileName ?? '';
+  if (type || !textExtension(name)) return type;
+
+  if (size > FILE_CLASSES.text.maxBytes) {
+    throw createError({ status: 413, message: 'The file is too large for its type.' });
+  }
+  return detectTextFile(await readFile(partialPath(item.key)), name);
+}
+
+/**
  * Receives a pending file's bytes from the request body: streams them to the
  * partial file (never buffered in memory), checks the size and the detected type
  * against its class cap, strips image metadata, then moves the file into place
@@ -196,9 +217,9 @@ export async function receiveUpload(event: H3Event, item: Item): Promise<Item> {
       throw createError({ status: 400, message: "The file doesn't match its declared size." });
     }
 
-    const type = detectFileType(meter.head);
+    const type = await detectReceived(item, meter.head, meter.bytes);
     if (!type) {
-      throw createError({ status: 415, message: 'This file type is not accepted.' });
+      throw createError({ status: 415, message: UNSUPPORTED_FILE_MESSAGE });
     }
     if (meter.bytes > FILE_CLASSES[type.class].maxBytes) {
       throw createError({ status: 413, message: 'The file is too large for its type.' });

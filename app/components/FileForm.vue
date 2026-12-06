@@ -4,7 +4,14 @@
   import { customKeyField } from '#shared/schemas/custom-key';
   import { expiryFields, requireCustomExpiry } from '#shared/schemas/expiry';
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
-  import { capFor, FILE_ACCEPT, formatBytes, UNREADABLE_IMAGE_MESSAGE } from '#shared/utils/files';
+  import {
+    capFor,
+    FILE_ACCEPT,
+    fileClassFor,
+    formatBytes,
+    UNREADABLE_IMAGE_MESSAGE,
+    UNSUPPORTED_FILE_MESSAGE,
+  } from '#shared/utils/files';
   import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
   // Two steps, as docs/specs/files.md (Upload protocol) describes: POST /api/files
@@ -29,8 +36,6 @@
     { field: 'viewUrl', label: 'View URL', copyLabel: 'Copy view URL' },
     { field: 'contentUrl', label: 'Direct URL', copyLabel: 'Copy direct URL' },
   ];
-
-  const UNSUPPORTED_MESSAGE = "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF.";
 
   /** The expiry and key fields, checked the same way as on the server. The file is checked in `validate`. */
   const metadataSchema = z
@@ -59,8 +64,11 @@
   const copied = ref<CopyField | null>(null);
   let controller: AbortController | null = null;
 
-  // The browser's type only picks the cap: an unknown type gets the largest one.
-  const cap = computed(() => (form.value.file ? capFor(form.value.file.type) : null));
+  // The browser's type and the name only pick the cap and the icon: an unknown type gets the largest cap.
+  const cap = computed(() => (form.value.file ? capFor(form.value.file.type, form.value.file.name) : null));
+  const pickedIcon = computed(() =>
+    fileIcon(form.value.file ? fileClassFor(form.value.file.type, form.value.file.name) : undefined),
+  );
   const tooLarge = computed(() => !!form.value.file && cap.value !== null && form.value.file.size > cap.value);
   const tooLargeMessage = (max: number) => `This file is too large (max ${formatBytes(max)}).`;
 
@@ -76,7 +84,7 @@
 
   /** Dropped files the `accept` list leaves out. Picked files reach the server, which answers 415. */
   function onReject() {
-    error.value = UNSUPPORTED_MESSAGE;
+    error.value = UNSUPPORTED_FILE_MESSAGE;
   }
 
   async function onSubmit() {
@@ -132,9 +140,9 @@
 
   function errorMessage(e: unknown, file: File): string {
     const err = e as { statusCode?: number; data?: { message?: string } };
-    if (err.statusCode === 413) return tooLargeMessage(capFor(file.type));
+    if (err.statusCode === 413) return tooLargeMessage(capFor(file.type, file.name));
     if (err.statusCode === 415) {
-      return err.data?.message === UNREADABLE_IMAGE_MESSAGE ? UNREADABLE_IMAGE_MESSAGE : UNSUPPORTED_MESSAGE;
+      return err.data?.message === UNREADABLE_IMAGE_MESSAGE ? UNREADABLE_IMAGE_MESSAGE : UNSUPPORTED_FILE_MESSAGE;
     }
     if (err.statusCode === 507) return 'Storage is full. Try again later.';
     if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
@@ -168,8 +176,9 @@
         <UFileUpload
           v-model="form.file"
           :accept="FILE_ACCEPT"
-          label="Drop an image here"
-          description="JPEG, PNG, GIF, WebP or AVIF"
+          label="Drop a file here"
+          description="Images, PDF or UTF-8 text"
+          :file-icon="pickedIcon"
           layout="list"
           :disabled="loading"
           class="min-h-40 w-full"

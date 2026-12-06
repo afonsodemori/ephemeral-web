@@ -2,11 +2,13 @@
 // Pure module: no Nuxt auto-imports. Types are detected on the server
 // (server/utils/file-types.ts), never taken from the client.
 
-export type FileClass = 'image';
+export type FileClass = 'image' | 'pdf' | 'text';
 
 /** Size cap per class, checked on create (declared size) and once the bytes are in (real size). */
 export const FILE_CLASSES: Record<FileClass, { maxBytes: number }> = {
   image: { maxBytes: 20 * 1024 * 1024 },
+  pdf: { maxBytes: 50 * 1024 * 1024 },
+  text: { maxBytes: 5 * 1024 * 1024 },
 };
 
 /** The largest cap of any class: the most a create may declare. */
@@ -16,18 +18,48 @@ export interface AcceptedFileType {
   class: FileClass;
   /** Canonical MIME type, sent as `Content-Type`. */
   mime: string;
-  /** Canonical extension, without the dot: the download name ends with it. */
+  /**
+   * Canonical extension, without the dot: the download name ends with it.
+   * For text, the file's own extension from `TEXT_EXTENSIONS` (`txt` in the table).
+   */
   extension: string;
 }
 
-/** Every accepted format. SVG is never accepted: it can carry scripts. */
+/**
+ * Every accepted format. SVG is never accepted: it can carry scripts.
+ * Text is stored as `text/plain` and served as `text/plain; charset=utf-8`.
+ */
 export const ACCEPTED_FILE_TYPES: readonly AcceptedFileType[] = [
   { class: 'image', mime: 'image/jpeg', extension: 'jpg' },
   { class: 'image', mime: 'image/png', extension: 'png' },
   { class: 'image', mime: 'image/gif', extension: 'gif' },
   { class: 'image', mime: 'image/webp', extension: 'webp' },
   { class: 'image', mime: 'image/avif', extension: 'avif' },
+  { class: 'pdf', mime: 'application/pdf', extension: 'pdf' },
+  { class: 'text', mime: 'text/plain', extension: 'txt' },
 ];
+
+/**
+ * Text has no magic bytes: a file is text only with one of these extensions (closed list).
+ * `.html`, `.svg`, `.xml` and `.js` are never text, even as valid UTF-8.
+ */
+export const TEXT_EXTENSIONS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log'] as const;
+
+export type TextExtension = (typeof TEXT_EXTENSIONS)[number];
+
+/**
+ * The extension of `name` (lowercased, after the last dot) if it's on the text list.
+ * A leading dot isn't an extension: `.txt` alone has none.
+ */
+export function textExtension(name: string): TextExtension | undefined {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) return undefined;
+  const extension = name.slice(dot + 1).toLowerCase();
+  return TEXT_EXTENSIONS.find((allowed) => allowed === extension);
+}
+
+/** Types browsers give text files (`File.type`). Only a client hint: stored types are canonical. */
+const BROWSER_TEXT_TYPES = ['text/markdown', 'text/csv', 'text/tab-separated-values', 'application/json'];
 
 /** The accepted type for a stored `mime_type`, or undefined. */
 export function acceptedFileType(mime: string): AcceptedFileType | undefined {
@@ -36,23 +68,43 @@ export function acceptedFileType(mime: string): AcceptedFileType | undefined {
 
 /** The class of an accepted MIME type, or undefined for anything else. */
 export function classForMime(mime: string): FileClass | undefined {
-  return acceptedFileType(mime.toLowerCase())?.class;
+  const type = mime.toLowerCase();
+  if (BROWSER_TEXT_TYPES.includes(type)) return 'text';
+  return acceptedFileType(type)?.class;
 }
 
 /**
- * The size cap for a MIME type: its class's cap, or the largest cap for an unknown type.
- * The form checks the browser's `file.type` with it before sending; the server decides from the bytes.
+ * The likely class of a file the browser picked: from its MIME type, else `text` by its extension.
+ * Only a hint for the form: the server decides from the bytes.
  */
-export function capFor(mime: string): number {
-  const fileClass = classForMime(mime);
+export function fileClassFor(mime: string, name: string): FileClass | undefined {
+  return classForMime(mime) ?? (textExtension(name) ? 'text' : undefined);
+}
+
+/**
+ * The size cap for a picked file: its likely class's cap, or the largest cap when unknown.
+ * The form checks the browser's `file.type` and name with it before sending; the server decides from the bytes.
+ */
+export function capFor(mime: string, name = ''): number {
+  const fileClass = fileClassFor(mime, name);
   return fileClass ? FILE_CLASSES[fileClass].maxBytes : MAX_FILE_BYTES;
 }
+
+/** The 415 for a file whose type isn't accepted. The File tab shows it too. */
+export const UNSUPPORTED_FILE_MESSAGE =
+  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG.";
 
 /** The 415 for an image whose structure the metadata stripper can't walk (server/utils/image-metadata.ts). */
 export const UNREADABLE_IMAGE_MESSAGE = "This image couldn't be read.";
 
 /** For a file input's `accept` attribute. Only a hint: the server checks the bytes. */
-export const FILE_ACCEPT = ACCEPTED_FILE_TYPES.map((type) => type.mime).join(',');
+export const FILE_ACCEPT = [
+  ...ACCEPTED_FILE_TYPES.map((type) => type.mime),
+  'text/markdown',
+  'text/csv',
+  'application/json',
+  ...TEXT_EXTENSIONS.map((extension) => `.${extension}`),
+].join(',');
 
 const UNITS = ['KB', 'MB', 'GB'];
 
