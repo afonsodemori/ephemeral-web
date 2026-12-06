@@ -199,7 +199,7 @@
           v-model="form.file"
           :accept="FILE_ACCEPT"
           label="Drop a file here"
-          description="Images, PDF, UTF-8 text or video (MP4, WebM)"
+          description="Images, PDF, UTF-8 text, video (MP4, WebM) or audio"
           :file-icon="pickedIcon"
           layout="list"
           :disabled="loading"

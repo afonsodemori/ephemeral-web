@@ -9,7 +9,24 @@ import {
   sanitizeFileName,
   servedType,
 } from '../../server/utils/file-types';
-import { avif, ebml, ftyp, gif, jpeg, mov, mp4, pdf, png, webp } from '../helpers/files';
+import {
+  MP3_FRAME,
+  avif,
+  ebml,
+  flac,
+  ftyp,
+  gif,
+  jpeg,
+  m4a,
+  mov,
+  mp3,
+  mp4,
+  ogg,
+  pdf,
+  png,
+  wav,
+  webp,
+} from '../helpers/files';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -44,9 +61,8 @@ describe('detectFileType', () => {
     ['empty input', new Uint8Array()],
     ['a truncated JPEG', jpeg().subarray(0, 2)],
     ['a truncated PNG', png().subarray(0, 7)],
-    ['RIFF without WEBP (WAV)', bytes('RIFF\x24\x00\x00\x00WAVEfmt ')],
+    ['RIFF with neither WEBP nor WAVE', bytes('RIFF\x24\x00\x00\x00RMIDdata')],
     ['a truncated WebP', webp().subarray(0, 10)],
-    ['an M4A (audio, #74)', ftyp('M4A ', ['M4A ', 'mp42', 'isom'])],
     ['an AVIF brand past the end of the ftyp box', Buffer.concat([avif('mif1', []), bytes('avif')])],
     ['a truncated ftyp box', avif().subarray(0, 10)],
   ])('rejects %s', (_, head) => {
@@ -99,6 +115,85 @@ describe('detectFileType: video', () => {
     ['an EBML magic alone', Buffer.from([0x1a, 0x45, 0xdf, 0xa3])],
   ])('refuses %s', (_, head) => {
     expect(detectFileType(head)).toBeNull();
+  });
+});
+
+describe('detectFileType: audio', () => {
+  const audio = (mime: string, extension: string) => ({ class: 'audio' as const, mime, extension });
+  const MP3 = audio('audio/mpeg', 'mp3');
+
+  it.each([
+    ['an ID3v2.4 tag', mp3()],
+    ['an ID3v2.3 tag', Buffer.from([...Buffer.from('ID3'), 3, 0, 0, 0x00, 0x00, 0x02, 0x01])],
+    ['a bare frame header', mp3({ id3: false })],
+    ['an MPEG-2 frame header (24 kHz, FF F3)', Buffer.from([0xff, 0xf3, 0x84, 0xc4])],
+    ['an MPEG-2.5 frame header (8 kHz, FF E3)', Buffer.from([0xff, 0xe3, 0x18, 0xc4])],
+    ['a free-format frame (bitrate index 0000)', Buffer.from([0xff, 0xfb, 0x00, 0x64])],
+  ])('detects an MP3 by %s', (_, head) => {
+    expect(detectFileType(head)).toEqual(MP3);
+  });
+
+  it.each([
+    ['bitrate index 1111', [0xff, 0xfb, 0xf0, 0x64]],
+    ['sample-rate index 11', [0xff, 0xfb, 0x9c, 0x64]],
+    ['layer II', [0xff, 0xfd, 0x90, 0x64]],
+    ['AAC in ADTS (layer 00)', [0xff, 0xf1, 0x50, 0x80]],
+    ['the reserved MPEG version 01', [0xff, 0xeb, 0x90, 0x64]],
+    ['a truncated frame header', MP3_FRAME.slice(0, 3)],
+  ])('refuses a frame header with %s', (_, head) => {
+    expect(detectFileType(Buffer.from(head))).toBeNull();
+  });
+
+  it.each([
+    ['text that starts with "ID3 "', bytes('ID3 tags explained\n')],
+    ['an ID3 version 5', Buffer.from([...Buffer.from('ID3'), 5, 0, 0, 0, 0, 0, 0])],
+    ['an ID3 revision FF', Buffer.from([...Buffer.from('ID3'), 4, 0xff, 0, 0, 0, 0, 0])],
+    ['an ID3 size byte above 7F', Buffer.from([...Buffer.from('ID3'), 4, 0, 0, 0, 0, 0x80, 0])],
+    ['a truncated ID3 header', bytes('ID3\x04\x00')],
+  ])('refuses %s', (_, head) => {
+    expect(detectFileType(head)).toBeNull();
+  });
+
+  it('detects ftyp M4A as audio/mp4, not video', () => {
+    expect(detectFileType(m4a())).toEqual(audio('audio/mp4', 'm4a'));
+  });
+
+  it.each([
+    ['Opus', ogg('opus')],
+    ['Vorbis', ogg('vorbis')],
+  ])('detects Ogg %s', (_, head) => {
+    expect(detectFileType(head)).toEqual(audio('audio/ogg', 'ogg'));
+  });
+
+  it('finds the first packet after a longer segment table', () => {
+    const page = ogg('opus');
+    // Two lacing values (255, then the rest): the packet moves one byte further.
+    const twoSegments = Buffer.concat([page.subarray(0, 26), Buffer.from([2, 255]), page.subarray(27)]);
+    expect(detectFileType(twoSegments)).toEqual(audio('audio/ogg', 'ogg'));
+  });
+
+  it.each([
+    ['Ogg Theora (video)', ogg('theora')],
+    ['Ogg FLAC', Buffer.concat([ogg('opus').subarray(0, 28), Buffer.from('\x7fFLAC\x01\x00', 'latin1')])],
+    ['an Ogg page of another version', Buffer.concat([Buffer.from('OggS\x01'), ogg('opus').subarray(5)])],
+    ['an Ogg page cut before its packet', ogg('vorbis').subarray(0, 30)],
+    ['OggS alone', bytes('OggS')],
+  ])('refuses %s', (_, head) => {
+    expect(detectFileType(head)).toBeNull();
+  });
+
+  it('detects RIFF…WAVE as audio/wav, keeps RIFF…WEBP an image and refuses RIFF…AVI', () => {
+    expect(detectFileType(wav())).toEqual(audio('audio/wav', 'wav'));
+    expect(detectFileType(webp())).toMatchObject({ class: 'image', mime: 'image/webp' });
+    expect(detectFileType(bytes('RIFF\x24\x00\x00\x00AVI LIST'))).toBeNull();
+  });
+
+  it('detects fLaC as audio/flac', () => {
+    expect(detectFileType(flac())).toEqual(audio('audio/flac', 'flac'));
+  });
+
+  it('serves audio under its own type and extension', () => {
+    expect(servedType(audio('audio/ogg', 'ogg'), 'voice.opus')).toEqual({ contentType: 'audio/ogg', extension: 'ogg' });
   });
 });
 

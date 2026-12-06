@@ -49,6 +49,21 @@ describe('classForMime', () => {
     expect(classForMime(mime)).toBe('video');
   });
 
+  it.each([
+    'audio/mpeg',
+    'audio/mp3',
+    'audio/mp4',
+    'audio/x-m4a',
+    'audio/ogg',
+    'audio/opus',
+    'audio/wav',
+    'audio/x-wav',
+    'audio/flac',
+    'audio/x-flac',
+  ])('%s is audio', (mime) => {
+    expect(classForMime(mime)).toBe('audio');
+  });
+
   it.each(['text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values', 'application/json'])(
     '%s is text',
     (mime) => {
@@ -65,6 +80,9 @@ describe('classForMime', () => {
     'image/heic',
     'video/quicktime',
     'video/x-matroska',
+    'audio/aac',
+    'audio/midi',
+    'audio/aiff',
     '',
   ])('%s has no class', (mime) => {
     expect(classForMime(mime)).toBeUndefined();
@@ -103,6 +121,8 @@ describe('capFor', () => {
     ['', 'server.log', 5],
     ['video/mp4', 'clip.mp4', 100],
     ['video/webm', 'clip.webm', 100],
+    ['audio/mpeg', 'song.mp3', 100],
+    ['audio/x-m4a', 'memo.m4a', 100],
   ])('gives %j (%s) its class cap', (mime, name, megabytes) => {
     expect(capFor(mime, name)).toBe(megabytes * 1024 * 1024);
   });
@@ -114,11 +134,13 @@ describe('capFor', () => {
 });
 
 describe('accepted types', () => {
-  it('caps files at 100 MB (video) and never accepts SVG, HTML or MOV', () => {
+  it('caps files at 100 MB (video, audio) and never accepts SVG, HTML or MOV', () => {
     expect(MAX_FILE_BYTES).toBe(100 * 1024 * 1024);
     expect(FILE_ACCEPT).toBe(
       'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,text/plain,video/mp4,video/webm,' +
-        'text/markdown,text/csv,application/json,.txt,.md,.markdown,.csv,.tsv,.json,.log',
+        'audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/flac,' +
+        'text/markdown,text/csv,application/json,audio/x-m4a,.txt,.md,.markdown,.csv,.tsv,.json,.log,' +
+        '.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac',
     );
   });
 });

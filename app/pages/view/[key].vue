@@ -6,9 +6,9 @@
 
   // Paste view, file view, and the password prompt for protected links and pastes.
   // Nothing about an unlock is kept: every visit asks again.
-  // File bytes come only from the content host: this page shows images with <img>, videos
-  // with the browser's own <video> player, and links to everything else. User content is never
-  // framed (frame-ancestors 'none'), rendered Markdown included: Open shows it as a page on the content host.
+  // File bytes come only from the content host: this page shows images with <img>, videos and audio
+  // with the browser's own <video> and <audio> players, and links to everything else. User content is
+  // never framed (frame-ancestors 'none'), rendered Markdown included: Open shows it as a page on the content host.
 
   type CopyTarget = 'text' | 'link' | 'direct';
 
@@ -220,6 +220,11 @@
           <!-- No codec check before #77: an HEVC MP4 plays only where the browser and OS support it. -->
           <p class="text-sm text-muted">If the video doesn't play, download it.</p>
         </div>
+
+        <!-- The browser's own player, like video: Range from the content host, no autoplay. Tags stay as uploaded. -->
+        <audio v-else-if="fileClass === 'audio'" :src="file.contentUrl" controls preload="metadata" class="w-full">
+          <a :href="`${file.contentUrl}?download`" rel="noopener noreferrer">Download the audio</a>
+        </audio>
 
         <!-- No preview: PDFs and text are opened from the content host (Open), never framed. -->
         <UCard v-else class="mx-auto max-w-md">

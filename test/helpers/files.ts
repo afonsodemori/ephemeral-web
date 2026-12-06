@@ -2,7 +2,7 @@ import { crc32, deflateSync } from 'node:zlib';
 
 // Tiny files for upload tests. Detection reads only the leading bytes
 // (server/utils/file-types.ts), but the PNG, GIF and WebP are complete, valid images.
-// The videos are only their headers: they don't play.
+// The videos and most audio files are only their headers: they don't play (the WAV does).
 
 export function pngChunk(type: string, data: Buffer): Buffer {
   const length = Buffer.alloc(4);
@@ -108,6 +108,67 @@ export function ebml(docType = 'webm', { sizeLength = 1 }: { sizeLength?: 1 | 8 
     sizeLength === 1 ? Buffer.from([0x80 | body.length]) : Buffer.from([0x01, 0, 0, 0, 0, 0, 0, body.length]);
   const segment = Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
   return Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), size, body, segment]);
+}
+
+// --- Audio (#74): only what detection reads, plus padding so a range can be checked -------
+
+/** An MPEG-1 Layer III frame header: 128 kbit/s (`9`), 44.1 kHz, no padding, stereo. */
+export const MP3_FRAME = [0xff, 0xfb, 0x90, 0x64];
+
+/** An MP3 start: an ID3v2.4 tag (empty), or a bare frame header with `id3: false`. */
+export function mp3({ id3 = true, padding = 0 }: { id3?: boolean; padding?: number } = {}): Buffer {
+  const tag = id3 ? Buffer.from([...Buffer.from('ID3'), 4, 0, 0, 0, 0, 0, 0]) : Buffer.alloc(0);
+  return Buffer.concat([tag, Buffer.from(MP3_FRAME), pattern(padding)]);
+}
+
+/** An M4A start, as a phone's voice recorder writes it: `ftyp M4A `. */
+export function m4a(): Buffer {
+  return ftyp('M4A ', ['M4A ', 'mp42', 'isom']);
+}
+
+/**
+ * An Ogg file's first page (`OggS`, version 0, beginning of stream) carrying one packet
+ * that starts with `codec`'s identification header. CRC left at 0: detection doesn't check it.
+ */
+export function ogg(codec: 'vorbis' | 'opus' | 'theora'): Buffer {
+  const packet = {
+    vorbis: Buffer.from('\x01vorbis\0\0\0\0\x02\x44\xac\0\0', 'latin1'),
+    opus: Buffer.from('OpusHead\x01\x02\x38\x01\x80\xbb\0\0\0\0\0', 'latin1'),
+    theora: Buffer.from('\x80theora\x03\x02\x01', 'latin1'),
+  }[codec];
+  const header = Buffer.alloc(28);
+  header.write('OggS', 0, 'ascii');
+  header[5] = 0x02; // beginning of stream
+  header[26] = 1; // one segment…
+  header[27] = packet.length; // …holding the whole packet
+  return Buffer.concat([header, packet]);
+}
+
+/** A complete, silent WAV: 8-bit mono PCM at 8 kHz, `samples` long. */
+export function wav(samples = 8): Buffer {
+  const fmt = Buffer.alloc(16);
+  fmt.writeUInt16LE(1, 0); // PCM
+  fmt.writeUInt16LE(1, 2); // mono
+  fmt.writeUInt32LE(8000, 4); // sample rate
+  fmt.writeUInt32LE(8000, 8); // byte rate
+  fmt.writeUInt16LE(1, 12); // block align
+  fmt.writeUInt16LE(8, 14); // bits per sample
+  const chunk = (id: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.write(id, 0, 'ascii');
+    head.writeUInt32LE(data.length, 4);
+    return Buffer.concat([head, data]);
+  };
+  const body = Buffer.concat([Buffer.from('WAVE'), chunk('fmt ', fmt), chunk('data', Buffer.alloc(samples, 0x80))]);
+  const riff = Buffer.alloc(8);
+  riff.write('RIFF', 0, 'ascii');
+  riff.writeUInt32LE(body.length, 4);
+  return Buffer.concat([riff, body]);
+}
+
+/** A FLAC start: `fLaC`, then a last-metadata-block STREAMINFO header (its 34 bytes zeroed). */
+export function flac(): Buffer {
+  return Buffer.concat([Buffer.from('fLaC'), Buffer.from([0x80, 0, 0, 34]), Buffer.alloc(34)]);
 }
 
 // --- Images carrying metadata (test/unit/image-metadata.test.ts) ---------------------

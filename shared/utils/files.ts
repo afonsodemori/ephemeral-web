@@ -2,7 +2,7 @@
 // Pure module: no Nuxt auto-imports. Types are detected on the server
 // (server/utils/file-types.ts), never taken from the client.
 
-export type FileClass = 'image' | 'pdf' | 'text' | 'video';
+export type FileClass = 'image' | 'pdf' | 'text' | 'video' | 'audio';
 
 /** Size cap per class, checked on create (declared size) and once the bytes are in (real size). */
 export const FILE_CLASSES: Record<FileClass, { maxBytes: number }> = {
@@ -10,6 +10,7 @@ export const FILE_CLASSES: Record<FileClass, { maxBytes: number }> = {
   pdf: { maxBytes: 50 * 1024 * 1024 },
   text: { maxBytes: 5 * 1024 * 1024 },
   video: { maxBytes: 100 * 1024 * 1024 },
+  audio: { maxBytes: 100 * 1024 * 1024 },
 };
 
 /** The largest cap of any class: the most a create may declare. */
@@ -40,6 +41,11 @@ export const ACCEPTED_FILE_TYPES: readonly AcceptedFileType[] = [
   { class: 'text', mime: 'text/plain', extension: 'txt' },
   { class: 'video', mime: 'video/mp4', extension: 'mp4' },
   { class: 'video', mime: 'video/webm', extension: 'webm' },
+  { class: 'audio', mime: 'audio/mpeg', extension: 'mp3' },
+  { class: 'audio', mime: 'audio/mp4', extension: 'm4a' },
+  { class: 'audio', mime: 'audio/ogg', extension: 'ogg' },
+  { class: 'audio', mime: 'audio/wav', extension: 'wav' },
+  { class: 'audio', mime: 'audio/flac', extension: 'flac' },
 ];
 
 /**
@@ -87,6 +93,12 @@ export function rendersAsMarkdown(mime: string, name: string, size: number): boo
 /** Types browsers give text files (`File.type`). Only a client hint: stored types are canonical. */
 const BROWSER_TEXT_TYPES = ['text/markdown', 'text/csv', 'text/tab-separated-values', 'application/json'];
 
+/** Other names browsers and systems give the audio formats (`File.type`). Only a client hint. */
+const BROWSER_AUDIO_TYPES = ['audio/mp3', 'audio/x-m4a', 'audio/x-wav', 'audio/wave', 'audio/x-flac', 'audio/opus'];
+
+/** Audio extensions, for the file input's `accept` list: some systems give audio files no type. */
+const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'ogg', 'oga', 'opus', 'wav', 'flac'];
+
 /** The accepted type for a stored `mime_type`, or undefined. */
 export function acceptedFileType(mime: string): AcceptedFileType | undefined {
   return ACCEPTED_FILE_TYPES.find((type) => type.mime === mime);
@@ -96,6 +108,7 @@ export function acceptedFileType(mime: string): AcceptedFileType | undefined {
 export function classForMime(mime: string): FileClass | undefined {
   const type = mime.toLowerCase();
   if (BROWSER_TEXT_TYPES.includes(type)) return 'text';
+  if (BROWSER_AUDIO_TYPES.includes(type)) return 'audio';
   return acceptedFileType(type)?.class;
 }
 
@@ -118,7 +131,7 @@ export function capFor(mime: string, name = ''): number {
 
 /** The 415 for a file whose type isn't accepted. The File tab shows it too. */
 export const UNSUPPORTED_FILE_MESSAGE =
-  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM.";
+  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC.";
 
 /** The 415 for a video format browsers don't all play (MOV, Matroska, AVI, 3GP): converting them is #77. */
 export const UNSUPPORTED_VIDEO_MESSAGE = "This video format isn't supported yet. Upload an MP4 or WebM.";
@@ -132,7 +145,9 @@ export const FILE_ACCEPT = [
   'text/markdown',
   'text/csv',
   'application/json',
+  'audio/x-m4a',
   ...TEXT_EXTENSIONS.map((extension) => `.${extension}`),
+  ...AUDIO_EXTENSIONS.map((extension) => `.${extension}`),
 ].join(',');
 
 const UNITS = ['KB', 'MB', 'GB'];

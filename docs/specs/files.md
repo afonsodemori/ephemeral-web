@@ -102,10 +102,22 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 - PDF: `%PDF-` at offset 0, served as `application/pdf`.
 - Text has no magic bytes (`detectTextFile(bytes, name)`, run only when no signature matches). A text file must have an extension on the closed list (`txt`, `md`, `markdown`, `csv`, `tsv`, `json`, `log`, from the declared name, case ignored), contain no NUL byte, and decode as UTF-8 with `TextDecoder('utf-8', { fatal: true })` (a BOM is allowed). It's read whole, only when it fits the 5 MB text cap; a larger file with a text extension gets 413. `.html`, `.svg`, `.xml` and `.js` are never text (415), even as valid UTF-8.
 - Text is stored as `text/plain` and always served as `text/plain; charset=utf-8`. Its canonical extension is its own from the list: `notes.md` stays `notes.md`.
-- MP4 (#73): an `ftyp` box at offset 4 whose **major brand** is on the allowlist `isom`, `iso2`, `iso4`, `iso5`, `iso6`, `mp41`, `mp42`, `avc1`, `dash`, `M4V `. Served as `video/mp4`, downloaded as `.mp4`. An `ftyp` with an `avif`/`avis` brand is matched first and stays an image; `M4A ` is audio (#74) and refused until then, like any other brand (HEIC's `heic`, a camera's own brand).
+- MP4 (#73): an `ftyp` box at offset 4 whose **major brand** is on the allowlist `isom`, `iso2`, `iso4`, `iso5`, `iso6`, `mp41`, `mp42`, `avc1`, `dash`, `M4V `. Served as `video/mp4`, downloaded as `.mp4`. An `ftyp` with an `avif`/`avis` brand is matched first and stays an image; `M4A ` is audio (below). Any other brand is refused (HEIC's `heic`, a camera's own brand).
 - WebM (#73): the EBML magic `1A 45 DF A3`, then the EBML header's elements are walked (IDs and sizes are EBML variable-length integers) to its DocType element `0x4282`, which must be `webm` (trailing NULs dropped). Served as `video/webm`.
 - **No codec check.** Without ffprobe, the server can't see the codec inside an MP4: H.264 plays everywhere, HEVC only where the browser and OS support it. #77 probes and converts.
 - Videos that browsers don't all play get their own 415, "This video format isn't supported yet. Upload an MP4 or WebM." (`isUnsupportedVideo()`): MOV (major brand `qt  `, the iPhone's default), 3GP (`3g…`), Matroska (DocType `matroska`) and AVI (`RIFF…AVI `). They're checked only after text detection fails. #77 converts them. Every other unknown file gets the 415 that lists the accepted formats.
+- Audio (#74), class `audio`, cap 100 MB. Every format plays in the browser's own `<audio>`, so nothing is transcoded. Tags (ID3 artist, album, cover art) stay as uploaded: they're not location data, and the uploader chose them.
+
+  | Format | Detection                                                                                                                                                                                                                                                   | Served as, downloaded as |
+  | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+  | MP3    | an ID3v2 tag (`ID3`, major version 2 to 4, revision not `FF`, the 4 size bytes below `80`), or an MPEG audio frame header at offset 0: sync `FF Ex`/`FF Fx`, version not the reserved `01`, layer III, bitrate index not `1111`, sample-rate index not `11` | `audio/mpeg`, `.mp3`     |
+  | M4A    | an `ftyp` box with major brand `M4A `                                                                                                                                                                                                                       | `audio/mp4`, `.m4a`      |
+  | Ogg    | `OggS`, version 0, and the first packet (after the page's segment table) starts with `01 vorbis` or `OpusHead`. Ogg Theora (video), Ogg FLAC and Speex get the 415 that lists the formats                                                                   | `audio/ogg`, `.ogg`      |
+  | WAV    | `RIFF`, 4 bytes, `WAVE`                                                                                                                                                                                                                                     | `audio/wav`, `.wav`      |
+  | FLAC   | `fLaC`                                                                                                                                                                                                                                                      | `audio/flac`, `.flac`    |
+
+  An audio-only MP4 whose major brand is a video one (`isom`, `mp42`: what some Android recorders write) stays `video/mp4` and plays in `<video>`. Not accepted: AAC in ADTS (`.aac`, its frame header has layer `00`), Opus in WebM (a WebM is a video), MIDI, AIFF.
+
 - Download name: the sanitized original name (no path separators or control characters, at most 255 bytes) with the canonical extension of the detected type. `photo.png` that is really a JPEG is downloaded as `photo.jpg`.
 - `Content-Disposition` carries the name as an ASCII fallback plus `filename*=UTF-8''…` (RFC 5987). Names never appear in URLs or logs.
 
@@ -189,10 +201,12 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 | pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download     |
 | text    | a file card, plus Open and Download; rendered Markdown also gets Raw (`<content-url>?raw`, new tab) |
 | video   | `<video controls preload="metadata" playsinline>`, the browser's own player (below)                 |
-| audio   | `<audio controls preload="metadata">`                                                               |
+| audio   | `<audio controls preload="metadata">`, the browser's own player (below)                             |
 | archive | a file card with Download                                                                           |
 
 Video (#73): the browser's own player, no library (Plyr and Vidstack only pay off with adaptive streaming, which is out of scope) and no autoplay. Full width, at most the viewport's height. Inside the element, a Download link is the fallback for a browser without `<video>`. Below it, since there's no codec check: "If the video doesn't play, download it."
+
+Audio (#74): the browser's own player, full width, no library and no autoplay, with a Download link inside the element as the fallback. Every accepted format plays in current Chrome, Firefox and Safari: Safari plays Ogg Vorbis and Ogg Opus since 18.4 (macOS Sequoia 15.4, iOS 18.4), so the page has no Safari note (decisions.md, 2026-12-06).
 
 The app never frames user content (`frame-ancestors 'none'`): framed PDFs were blocked or only partly shown in the tested browsers, mobile included, and text follows the same rule, rendered Markdown included (decisions.md, 2026-12-06, #71). Open shows the file on the content host in a new tab.
 
