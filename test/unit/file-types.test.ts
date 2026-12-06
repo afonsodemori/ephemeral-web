@@ -9,13 +9,17 @@ import {
   sanitizeFileName,
   servedType,
 } from '../../server/utils/file-types';
+import { EXECUTABLE_ZIP_EXTENSIONS, isExecutableZipName, type AcceptedFileType } from '../../shared/utils/files';
 import {
   MP3_FRAME,
   avif,
+  bzip2,
+  bzip2Block,
   ebml,
   flac,
   ftyp,
   gif,
+  gzip,
   jpeg,
   m4a,
   mov,
@@ -24,8 +28,12 @@ import {
   ogg,
   pdf,
   png,
+  sevenZip,
+  tar,
   wav,
   webp,
+  xz,
+  zip,
 } from '../helpers/files';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -197,6 +205,112 @@ describe('detectFileType: audio', () => {
   });
 });
 
+describe('detectFileType: archives', () => {
+  const archive = (mime: string, extension: string) => ({ class: 'archive', mime, extension });
+
+  it.each([
+    ['a zip', zip(), 'application/zip', 'zip'],
+    ['an empty zip', zip(null), 'application/zip', 'zip'],
+    ['a gzip', gzip(), 'application/gzip', 'gz'],
+    ['an empty bzip2 stream', bzip2(), 'application/x-bzip2', 'bz2'],
+    ['a bzip2 stream with data', bzip2Block(), 'application/x-bzip2', 'bz2'],
+    ['an xz', xz(), 'application/x-xz', 'xz'],
+    ['a 7z', sevenZip(), 'application/x-7z-compressed', '7z'],
+    ['a POSIX tar', tar(), 'application/x-tar', 'tar'],
+    ['a GNU tar', tar({ gnu: true }), 'application/x-tar', 'tar'],
+  ])('detects %s', (_, head, mime, extension) => {
+    expect(detectFileType(head)).toEqual(archive(mime, extension));
+  });
+
+  it('finds a tar by ustar at offset 257, even when its first name looks like another signature', () => {
+    expect(detectFileType(tar({ name: 'GIF89a.txt' }))).toEqual(archive('application/x-tar', 'tar'));
+    expect(detectFileType(tar({ name: '%PDF-notes.txt' }))).toEqual(archive('application/x-tar', 'tar'));
+  });
+
+  it('needs the whole tar magic: a 200-byte buffer is not a tar, nor is a header cut inside the magic', () => {
+    expect(detectFileType(tar().subarray(0, 200))).toBeNull();
+    expect(detectFileType(tar().subarray(0, 261))).toBeNull();
+    expect(detectFileType(tar().subarray(0, 263))).toEqual(archive('application/x-tar', 'tar'));
+  });
+
+  it.each([
+    ['a text file starting with BZh', bytes('BZh, the start of a sentence, not a stream.\n')],
+    ['BZh with a block size out of range', Buffer.from([0x42, 0x5a, 0x68, 0x30, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59])],
+    ['gzip with a method other than deflate', Buffer.from([0x1f, 0x8b, 0x07, 0x00])],
+    ['a spanned zip marker', Buffer.from([0x50, 0x4b, 0x07, 0x08, 0x00, 0x00])],
+    ['ustar at the wrong offset', Buffer.concat([Buffer.alloc(256), bytes('ustar\x0000'), Buffer.alloc(300)])],
+  ])('refuses %s', (_, head) => {
+    expect(detectFileType(head)).toBeNull();
+  });
+});
+
+describe('archive download names', () => {
+  const ARCHIVES: Record<string, AcceptedFileType> = {
+    zip: { class: 'archive', mime: 'application/zip', extension: 'zip' },
+    gzip: { class: 'archive', mime: 'application/gzip', extension: 'gz' },
+    bzip2: { class: 'archive', mime: 'application/x-bzip2', extension: 'bz2' },
+    xz: { class: 'archive', mime: 'application/x-xz', extension: 'xz' },
+    '7z': { class: 'archive', mime: 'application/x-7z-compressed', extension: '7z' },
+    tar: { class: 'archive', mime: 'application/x-tar', extension: 'tar' },
+  };
+  const served = (format: string, name: string) => {
+    const { contentType, extension } = servedType(ARCHIVES[format]!, name);
+    return { contentType, name: downloadName(name, extension) };
+  };
+
+  it.each([
+    ['gzip', 'backup.tar.gz', 'backup.tar.gz'],
+    ['gzip', 'logs.tgz', 'logs.tgz'],
+    ['gzip', 'data.gz', 'data.gz'],
+    ['gzip', 'LOGS.TGZ', 'LOGS.tgz'],
+    ['gzip', 'x.bin', 'x.gz'],
+    ['gzip', 'dump', 'dump.gz'],
+    ['bzip2', 'src.tar.bz2', 'src.tar.bz2'],
+    ['bzip2', 'src.tbz2', 'src.tbz2'],
+    ['bzip2', 'src.gz', 'src.bz2'],
+    ['xz', 'src.tar.xz', 'src.tar.xz'],
+    ['xz', 'src.txz', 'src.txz'],
+    ['xz', 'src.tgz', 'src.xz'],
+    ['7z', 'site.7z.zip', 'site.7z'],
+    ['7z', 'site.7z', 'site.7z'],
+    ['tar', 'backup.tgz', 'backup.tar'],
+    ['tar', 'backup', 'backup.tar'],
+  ])('%s named %s downloads as %s', (format, name, expected) => {
+    expect(served(format, name)).toEqual({ contentType: ARCHIVES[format]!.mime, name: expected });
+  });
+
+  it.each([
+    ['report.docx', 'report.docx'],
+    ['map.kmz', 'map.kmz'],
+    ['archive.zip', 'archive.zip'],
+    ['REPORT.DOCX', 'REPORT.docx'],
+    ['page.html.zip', 'page.html.zip'],
+    ['bundle', 'bundle.zip'],
+    ['bundle.', 'bundle.zip'],
+    ['.env', '.env.zip'],
+  ])('a zip named %s keeps its own extension, or gets .zip: %s', (name, expected) => {
+    expect(served('zip', name)).toEqual({ contentType: 'application/zip', name: expected });
+  });
+});
+
+describe('isExecutableZipName', () => {
+  it.each(EXECUTABLE_ZIP_EXTENSIONS)('refuses a zip named .%s, in any case', (extension) => {
+    expect(isExecutableZipName(`file.${extension}`)).toBe(true);
+    expect(isExecutableZipName(`file.${extension.toUpperCase()}`)).toBe(true);
+  });
+
+  it.each(['app.apk', 'lib.JAR', 'archive.zip.html', 'Setup.Exe'])('refuses %s', (name) => {
+    expect(isExecutableZipName(name)).toBe(true);
+  });
+
+  it.each(['report.docx', 'map.kmz', 'archive.zip', 'page.html.zip', 'bundle', 'apk', '.apk', 'app.apk.'])(
+    'accepts %s (only the last extension counts)',
+    (name) => {
+      expect(isExecutableZipName(name)).toBe(false);
+    },
+  );
+});
+
 describe('ebmlDocType', () => {
   it('reads the DocType', () => {
     expect(ebmlDocType(ebml('webm'))).toBe('webm');
@@ -338,6 +452,9 @@ describe('downloadName', () => {
     ['adds one when there is none', 'photo', 'png', 'photo.png'],
     ['keeps the right one', 'photo.png', 'png', 'photo.png'],
     ['treats a leading dot as part of the name', '.hidden', 'gif', '.hidden.gif'],
+    ['never doubles the extension', 'photo.png.txt', 'png', 'photo.png'],
+    ['never doubles it in another case', 'site.7Z.zip', '7z', 'site.7Z'],
+    ['keeps a name that is only the extension', '.7z.zip', '7z', '.7z.7z'],
   ])('%s', (_, name, extension, expected) => {
     expect(downloadName(name, extension)).toBe(expected);
   });

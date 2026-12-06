@@ -50,7 +50,7 @@ export function sendPlainStatus(event: H3Event, status: keyof typeof PLAIN_STATU
 
 /**
  * Serves a file's bytes: plain-text 404 for an unknown key or one that isn't a file,
- * 410 when it isn't live. `?download` sends it as an attachment. The type is the
+ * 410 when it isn't live. `?download` sends it as an attachment, and an archive always is. The type is the
  * one detected at upload, and the content is sandboxed on its own domain, never framed.
  * Markdown up to MARKDOWN_RENDER_MAX_BYTES is sent as a rendered page; `?raw` sends its source.
  * The bytes answer a single `Range` (206, or 416 when unsatisfiable), so browsers can seek in a video.
@@ -125,7 +125,8 @@ export async function handleContentKey(event: H3Event, key: string) {
     'Content-Security-Policy': CONTENT_SECURITY_POLICY,
     'Content-Disposition': contentDisposition(
       downloadName(item.fileName, extension),
-      download ? 'attachment' : 'inline',
+      // Archives have nothing to show: always saved, never opened by the browser.
+      download || type.class === 'archive' ? 'attachment' : 'inline',
     ),
     ...SHARED_HEADERS,
     ...fileHeaders,

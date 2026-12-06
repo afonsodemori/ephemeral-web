@@ -6,6 +6,7 @@ const FILE_ICONS: Record<FileClass, string> = {
   text: 'i-lucide-file-text',
   video: 'i-lucide-video',
   audio: 'i-lucide-music',
+  archive: 'i-lucide-file-archive',
 };
 
 /** The icon for a file class, or a plain file icon when the class is unknown. */

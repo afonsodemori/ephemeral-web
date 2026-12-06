@@ -6,6 +6,7 @@
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
   import {
     capFor,
+    EXECUTABLE_ZIP_MESSAGE,
     FILE_ACCEPT,
     fileClassFor,
     formatBytes,
@@ -87,7 +88,7 @@
   }
 
   /** 415 messages from the server, shown as they are. Any other 415 gets the list of accepted formats. */
-  const SERVER_415_MESSAGES: string[] = [UNREADABLE_IMAGE_MESSAGE, UNSUPPORTED_VIDEO_MESSAGE];
+  const SERVER_415_MESSAGES: string[] = [UNREADABLE_IMAGE_MESSAGE, UNSUPPORTED_VIDEO_MESSAGE, EXECUTABLE_ZIP_MESSAGE];
 
   /**
    * Dropped files the `accept` list leaves out (a MOV is `video/quicktime`). Picked files reach
@@ -199,7 +200,7 @@
           v-model="form.file"
           :accept="FILE_ACCEPT"
           label="Drop a file here"
-          description="Images, PDF, UTF-8 text, video (MP4, WebM) or audio"
+          description="Images, PDF, UTF-8 text, video (MP4, WebM), audio or archives"
           :file-icon="pickedIcon"
           layout="list"
           :disabled="loading"

@@ -6,7 +6,9 @@ import { pipeline } from 'node:stream/promises';
 import type { H3Event } from 'h3';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
+  EXECUTABLE_ZIP_MESSAGE,
   FILE_CLASSES,
+  isExecutableZipName,
   textExtension,
   UNREADABLE_IMAGE_MESSAGE,
   UNSUPPORTED_FILE_MESSAGE,
@@ -282,11 +284,15 @@ async function stripPartial(key: string, mime: string): Promise<number> {
 /**
  * The type of a received file: magic bytes first, then text (docs/specs/files.md, Type detection).
  * Only a file named with a text extension is read whole, and only up to the text cap.
- * Anything else is refused with 415, with its own message for a video browsers don't all play.
+ * Anything else is refused with 415, with its own message for a video browsers don't all play,
+ * and so is a zip named with an extension on `EXECUTABLE_ZIP_EXTENSIONS` (`app.apk`).
  */
 async function detectReceived(item: Item, size: number): Promise<AcceptedFileType> {
   const head = await readHead(item.key);
   const type = detectFileType(head) ?? (await detectText(item, size));
+  if (type?.mime === 'application/zip' && isExecutableZipName(item.fileName ?? '')) {
+    throw createError({ status: 415, message: EXECUTABLE_ZIP_MESSAGE });
+  }
   if (type) return type;
 
   const message = isUnsupportedVideo(head) ? UNSUPPORTED_VIDEO_MESSAGE : UNSUPPORTED_FILE_MESSAGE;

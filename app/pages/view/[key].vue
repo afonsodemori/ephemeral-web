@@ -99,6 +99,18 @@
   /** The file's metadata, for a file item. */
   const file = computed(() => (data.value?.kind === 'file' ? data.value : null));
   const fileClass = computed(() => (file.value ? classForMime(file.value.mimeType) : undefined));
+  /** Archives are download only: the card names their format, and Download is the main button. */
+  const ARCHIVE_LABELS: Record<string, string> = {
+    'application/zip': 'ZIP archive',
+    'application/gzip': 'gzip archive',
+    'application/x-bzip2': 'bzip2 archive',
+    'application/x-xz': 'xz archive',
+    'application/x-7z-compressed': '7z archive',
+    'application/x-tar': 'tar archive',
+  };
+  const archiveLabel = computed(() =>
+    fileClass.value === 'archive' ? (ARCHIVE_LABELS[file.value!.mimeType] ?? 'Archive') : null,
+  );
   /** PDFs and text open in the browser from the content host, in a new tab. */
   const canOpen = computed(() => fileClass.value === 'pdf' || fileClass.value === 'text');
   /** Markdown opens rendered; Raw opens its source as plain text (`?raw`). */
@@ -195,8 +207,8 @@
               rel="noopener noreferrer"
               icon="i-lucide-download"
               label="Download"
-              color="neutral"
-              variant="outline"
+              :color="archiveLabel ? 'primary' : 'neutral'"
+              :variant="archiveLabel ? 'solid' : 'outline'"
               size="sm"
             />
           </div>
@@ -226,13 +238,16 @@
           <a :href="`${file.contentUrl}?download`" rel="noopener noreferrer">Download the audio</a>
         </audio>
 
-        <!-- No preview: PDFs and text are opened from the content host (Open), never framed. -->
+        <!-- No preview: PDFs and text are opened from the content host (Open), never framed. Archives are only downloaded. -->
         <UCard v-else class="mx-auto max-w-md">
           <div class="flex items-center gap-3">
             <UIcon :name="fileIcon(fileClass)" class="size-8 shrink-0 text-muted" />
             <div class="min-w-0">
               <p class="truncate font-medium">{{ file.name }}</p>
-              <p class="text-sm text-muted">{{ formatBytes(file.size) }}</p>
+              <p class="text-sm text-muted">
+                {{ formatBytes(file.size) }}
+                <template v-if="archiveLabel">· {{ archiveLabel }}</template>
+              </p>
             </div>
           </div>
         </UCard>
