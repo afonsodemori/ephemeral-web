@@ -30,8 +30,9 @@ export default defineEventHandler(async (event) => {
   const report = insertReport(db, parsed.data);
 
   try {
-    const { appUrl, shortUrl } = useRuntimeConfig(event).public;
-    const email = formatReportEmail({ report, item: findReportedItem(db, report.itemKey), appUrl, shortUrl });
+    const { appUrl, shortUrl, contentUrl } = useRuntimeConfig(event).public;
+    const item = findReportedItem(db, report.itemKey);
+    const email = formatReportEmail({ report, item, appUrl, shortUrl, contentUrl });
     if (await sendEmail(email)) markNotified(db, report.id);
   } catch (error) {
     // A failed email doesn't fail the report. Never log the details.

@@ -35,7 +35,8 @@ Paste text is never rendered as HTML or markdown (no `v-html`). The app host sho
 
 - `app`: pages and `/api/*`. The API exists only here.
 - `short`: `/` → 302 to the app host. `/:key` (any key matching `^[0-9A-Za-z_-]{1,32}$`) → redirect. Anything else → the branded 404 page (see Redirects).
-- `content`, `unknown`: 404 for everything.
+- `content`: `GET`/`HEAD /:key` serves a file's bytes (see [files.md](files.md#user-content-host)). Anything else → plain-text 404.
+- `unknown`: plain-text 404 for everything.
 
 `/robots.txt` and `/health.json` answer on every host, including `127.0.0.1:3000`.
 
@@ -138,8 +139,9 @@ Validation uses one zod schema per form, shared by `UForm` and `readValidatedBod
 | `NUXT_OAUTH_GOOGLE_CLIENT_ID`, `NUXT_OAUTH_GOOGLE_CLIENT_SECRET` | #54   |
 | `NUXT_ADMIN_USERS` (comma-separated `provider:id` entries)       | #54   |
 | `NUXT_EMAIL_API_KEY`, `NUXT_EMAIL_FROM`, `NUXT_ABUSE_NOTIFY_TO`  | #22   |
+| `NUXT_UPLOADS_MIN_FREE_BYTES` (optional, default 2 GiB)          | #67   |
 
-`NUXT_DATABASE_PATH` already exists. `NUXT_MIGRATIONS_DIR` (folder of the drizzle migrations applied at startup) is set by the Dockerfile and needs no per-environment value.
+`NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` already exist. `NUXT_MIGRATIONS_DIR` (folder of the drizzle migrations applied at startup) is set by the Dockerfile and needs no per-environment value.
 
 ## Issues
 

@@ -57,24 +57,25 @@ One app serves all three hosts. Nitro middleware routes by `Host` header. Never 
 - App pages: `/` public landing (logged in → `/dashboard`), `/dashboard` create form + own items, `/view/:key` paste view and password prompt for protected links and pastes (public, noindex). MVP scope and data model: `docs/specs/mvp.md`.
 - Short-link redirects use 302/307, never 301 (browsers cache 301 forever).
 - Creating anything requires Google login. File uploads are admin-only.
+- File uploads (`docs/specs/files.md`) take two steps: `POST /api/files` (JSON metadata: expiry, custom key, quota and disk space checked) reserves the key with a pending item (`uploaded_at` null, not live), then `PUT /api/files/:key/content` streams the bytes. Any failed upload tombstones the item. Purge, owner delete and the hourly orphan sweep also delete the bytes.
 - Users are provider-agnostic: `provider` + `provider_user_id` (Google's `sub`, text), never an email or a name. Store no name, email or avatar (the avatar URL lives in the session only). The internal `users.id` never leaves the server: the session, UI, emails and runbook use `users.public_id`.
 - Admin = `provider:id` entry listed in `NUXT_ADMIN_USERS` (e.g. `google:<sub>`). Check it only through a single `isAdmin()` helper. Never compare names or emails.
 - Password protection (#59): optional per link or paste, for any role. Only a hash is stored (`items.password_hash`, nuxt-auth-utils `hashPassword()`/`verifyPassword()`), wiped with the payload. Protected items never redirect from the short host: they go to `/view/:key`, which unlocks them through `POST /api/items/:key/unlock` (rate-limited in memory). Every visit asks again. Content is not encrypted.
 
 ## Security
 
-- User content is served only from the user-content host, never from the app host. On the app host, paste text renders as escaped text only (`{{ }}` in a `<pre>`): never `v-html`, markdown or HTML rendering. On the user-content host, send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; files get `Content-Disposition: attachment`.
+- User content is served only from the user-content host, never from the app host. On the app host, paste text renders as escaped text only (`{{ }}` in a `<pre>`): never `v-html`, markdown or HTML rendering. The user-content host serves `GET`/`HEAD /<key>` (`server/utils/content.ts`) with the detected `Content-Type`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors <app origin>`, `Cache-Control: private, max-age=300`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer` and `Cross-Origin-Resource-Policy: cross-origin`. Images are `Content-Disposition: inline`, `?download` is `attachment`. Everything else there is a plain-text 404 (410 for a file that isn't live): never the app or the branded status page.
 - Never log, store or return an item password, and never return its hash.
 - Session cookie is host-only on the app host (no `Domain` attribute). `/api/*` exists only on the app host.
-- Uploaded files are stored on disk named by key (`uploads/<key>`). The original filename lives only in the DB.
+- Uploaded files are stored on disk named by key (`uploads/<key>`). The original filename lives only in the DB, sanitized (`sanitizeFileName()`), and never appears in URLs or logs. The type comes from the file's magic bytes (`detectFileType()`), never from the client's MIME type or the extension. SVG is never accepted.
 - Staging hosts are behind Cloudflare Zero Trust. The app adds no extra gate for staging.
 - `/robots.txt` is a server route (`server/routes/robots.txt.ts`): allow on the app host, `Disallow: /` on short-link, user-content and unknown hosts. Don't add `public/robots.txt`, it would shadow the route.
 
 ## Data
 
-- Dev: `.data/db.sqlite` and `.data/uploads/` (gitignored).
+- Dev: `.data/db.sqlite` and `.data/uploads/` (gitignored). Bytes still arriving are in `<uploads>/.partial/<key>`, on the same filesystem, so finishing an upload is an atomic rename.
 - Staging/production: each environment has its own `/data` volume.
-- Paths always come from env: `NUXT_DATABASE_PATH`, `NUXT_UPLOADS_DIR`, `NUXT_MIGRATIONS_DIR`.
+- Paths always come from env: `NUXT_DATABASE_PATH`, `NUXT_UPLOADS_DIR`, `NUXT_MIGRATIONS_DIR`. Uploads keep a free-space reserve on that disk (`NUXT_UPLOADS_MIN_FREE_BYTES`, default 2 GiB): a create that would eat into it answers 507.
 - Schema in `server/db/schema.ts`. After changing it, run `npm run db:generate` and commit the new migration in `server/db/migrations/`. Pending migrations are applied at startup.
 - Open SQLite with `PRAGMA journal_mode = WAL` so it can be backed up while running.
 - Backups, nginx and crons are managed outside this repo.

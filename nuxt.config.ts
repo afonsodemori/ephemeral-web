@@ -20,6 +20,10 @@ export default defineNuxtConfig({
     // Override per environment: NUXT_DATABASE_PATH, NUXT_MIGRATIONS_DIR
     databasePath: '.data/db.sqlite',
     migrationsDir: 'server/db/migrations',
+    // Uploaded files (docs/specs/files.md), on the same disk as the database. Override: NUXT_UPLOADS_DIR.
+    uploadsDir: '.data/uploads',
+    // A create is refused (507) if the file would leave less free space than this. Override: NUXT_UPLOADS_MIN_FREE_BYTES.
+    uploadsMinFreeBytes: 2 * 1024 * 1024 * 1024,
     // Comma-separated `provider:id` entries, e.g. google:1234 (NUXT_ADMIN_USERS). Read only through isAdmin().
     adminUsers: '',
     // Abuse report emails through Resend (server/utils/notify.ts). Without the API key

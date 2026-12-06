@@ -51,6 +51,15 @@ export const items = sqliteTable(
     // scrypt hash (nuxt-auth-utils `hashPassword`) when password-protected, else null.
     // Never the password itself, never returned or logged.
     passwordHash: text('password_hash'),
+    // Files (docs/specs/files.md). The bytes live on disk as `<uploadsDir>/<key>`.
+    // Sanitized original name (sanitizeFileName()), never in URLs or logs. Payload.
+    fileName: text('file_name'),
+    // Bytes: declared on create, the real size once uploaded. Not payload: kept on purge.
+    fileSize: integer('file_size'),
+    // Detected from the file's leading bytes, null until the upload is finished. Payload.
+    mimeType: text('mime_type'),
+    // Null while the bytes are still arriving: a file without it isn't live.
+    uploadedAt: timestamp('uploaded_at'),
     createdBy: integer('created_by').references(() => users.id),
     createdAt: timestamp('created_at')
       .notNull()

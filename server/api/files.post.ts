@@ -1,0 +1,41 @@
+import { fileSchema } from '#shared/schemas/file';
+
+// Step 1 of an upload: checks the metadata and reserves the key with a pending item.
+// The bytes follow with PUT /api/files/:key/content. Rules: docs/specs/files.md (Upload protocol).
+
+/** The metadata is small: a name of at most 255 characters, JSON-escaped up to 6×. */
+const MAX_BODY_BYTES = 16 * 1024;
+
+export default defineEventHandler(async (event) => {
+  const user = await requireUser(event);
+  if (!isAdmin(user)) {
+    throw createError({ status: 403, message: 'File uploads are limited to admins for now.' });
+  }
+
+  assertBodySize(event, MAX_BODY_BYTES);
+  const { name, size, customKey, ...expiry } = await readValidatedBody(event, fileSchema.parse);
+  // Checked before the quota: nothing may await between the quota check and the insert.
+  await assertDiskSpace(size);
+
+  // No await from here on: the quota check and the insert run in one tick.
+  const now = new Date();
+  const expiresAt = expiresAtFor(expiry, user, now);
+  if (customKey !== undefined) assertCustomKeyAllowed(customKey, user);
+  enforceCreateQuota(user, now);
+
+  const item = insertItem(
+    useDb(),
+    {
+      kind: 'file',
+      fileName: sanitizeFileName(name),
+      fileSize: size,
+      createdBy: user.id,
+      createdAt: now,
+      expiresAt,
+    },
+    customKey,
+  );
+
+  // One request carries the whole file until chunks (#72).
+  return { key: item.key, chunkSize: MAX_FILE_BYTES };
+});

@@ -2,7 +2,7 @@
 
 How to act on abuse reports. There is no admin UI: the operator works with SQL on the VPS of the environment concerned. Rules: [docs/specs/mvp.md](specs/mvp.md) (Abuse handling).
 
-Each report arrives by email (subject `[ephemeral <app host>] Abuse report: <reason> <key>`) with the item's kind, status, target or paste preview, and its creator's account number (`users.public_id`). The same report is in the `reports` table.
+Each report arrives by email (subject `[ephemeral <app host>] Abuse report: <reason> <key>`) with the item's kind, status, target, paste preview or file details (name, type, size, content URL), and its creator's account number (`users.public_id`). The same report is in the `reports` table.
 
 ## Open the database
 
@@ -44,6 +44,7 @@ The reported item and its creator:
 
 ```sql
 SELECT i.key, i.kind, i.target_url, substr(i.content, 1, 200) AS content,
+       i.file_name, i.mime_type, i.file_size,
        u.public_id AS creator, u.banned_at,
        datetime(i.expires_at / 1000, 'unixepoch') AS expires,
        i.disabled_at, i.deleted_at, i.purged_at
@@ -60,7 +61,46 @@ UPDATE items SET disabled_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
 WHERE key = 'abc1234' AND disabled_at IS NULL;
 ```
 
-It takes effect at once: the short URL answers 410 and the paste page says it was removed. A disabled item keeps its payload (evidence) only until it expires, when `items:purge` wipes it.
+It takes effect at once: the short URL and the file's content URL answer 410, and the item's page says it was removed. A disabled item keeps its payload (evidence) only until it expires, when `items:purge` wipes it. A disabled file keeps its bytes on disk until then too: see [Remove a file's bytes at once](#remove-a-files-bytes-at-once).
+
+## Files
+
+Uploaded files are in the uploads folder (`NUXT_UPLOADS_DIR`, `/data/uploads` in the container), named by key: `uploads/<key>`. Bytes of an upload still in progress are in `uploads/.partial/<key>`. The original name is only in the database (`file_name`).
+
+### Find a user's files
+
+```sql
+SELECT key, file_name, mime_type, file_size,
+       datetime(created_at / 1000, 'unixepoch') AS created,
+       datetime(uploaded_at / 1000, 'unixepoch') AS uploaded,
+       datetime(expires_at / 1000, 'unixepoch') AS expires,
+       disabled_at, purged_at
+FROM items WHERE kind = 'file'
+  AND created_by = (SELECT id FROM users WHERE public_id = 'Ab3dE5gH7k')
+ORDER BY created_at DESC;
+```
+
+`uploaded` is empty while the bytes are still arriving. The hourly task gives up on uploads still unfinished after 6 hours.
+
+### Remove a file's bytes at once
+
+Disabling keeps the bytes until the file expires. When they must not stay on disk (illegal content), tombstone the row, then delete the file. First the row, so the file is never served again:
+
+```sql
+UPDATE items SET disabled_at = coalesce(disabled_at, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
+                 purged_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000,
+                 file_name = NULL, mime_type = NULL, target_url = NULL, content = NULL,
+                 password_hash = NULL, created_by = NULL
+WHERE key = 'abc1234' AND purged_at IS NULL;
+```
+
+This wipes the creator too, so look them up first if you also want to ban them. Then delete the bytes as uid 1000:
+
+```bash
+sudo -u '#1000' rm -f <folder mounted at /data>/uploads/abc1234 <folder mounted at /data>/uploads/.partial/abc1234
+```
+
+If you only run the SQL, the hourly task deletes the file within the hour: it removes every file whose item isn't live.
 
 ## Ban a user
 

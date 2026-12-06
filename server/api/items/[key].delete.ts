@@ -3,10 +3,15 @@
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
   const key = getRouterParam(event, 'key') ?? '';
+  const db = useDb();
 
-  if (!deleteOwnItem(useDb(), key, user.id)) {
+  const kind = itemKind(db, key);
+  if (!deleteOwnItem(db, key, user.id)) {
     throw createError({ statusCode: 404, statusMessage: 'Item not found' });
   }
+
+  // The row is tombstoned first: if the unlink fails, the hourly sweep deletes the file.
+  if (kind === 'file') await removeUpload(key);
 
   setResponseStatus(event, 204);
   return null;

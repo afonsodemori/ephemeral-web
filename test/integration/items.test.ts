@@ -3,7 +3,13 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { items, type NewItem } from '../../server/db/schema';
 import { openDb, type Db } from '../../server/db/client';
-import { deleteOwnItem, listLiveItems, purgeExpired } from '../../server/utils/items';
+import {
+  ABANDONED_UPLOAD_MS,
+  deleteOwnItem,
+  listLiveItems,
+  purgeAbandonedUploads,
+  purgeExpired,
+} from '../../server/utils/items';
 import { insertWithKey } from '../../server/utils/keys';
 import { upsertUser } from '../../server/utils/users';
 import { migrationsDir, tempDbPath } from '../helpers/env';
@@ -34,6 +40,19 @@ function insert(key: string, fields: Partial<NewItem> = {}) {
     .run();
 }
 
+/** An uploaded PNG unless told otherwise (`uploadedAt: null` for a pending one). */
+function insertFile(key: string, fields: Partial<NewItem> = {}) {
+  insert(key, {
+    kind: 'file',
+    targetUrl: null,
+    fileName: 'cat.png',
+    fileSize: 1234,
+    mimeType: 'image/png',
+    uploadedAt: at(-30_000),
+    ...fields,
+  });
+}
+
 const row = (key: string) => db.select().from(items).where(eq(items.key, key)).get()!;
 
 describe('listLiveItems', () => {
@@ -56,8 +75,28 @@ describe('listLiveItems', () => {
       targetUrl: 'https://example.com/',
       preview: null,
       protected: false,
+      fileName: null,
+      fileSize: null,
+      mimeType: null,
       createdAt: at(-60_000),
       expiresAt: at(DAY_MS),
+    });
+  });
+
+  it('lists uploaded files with their metadata and skips pending ones', () => {
+    insertFile('File001', { createdAt: at(-2 * 60_000) });
+    insertFile('Pend001', { uploadedAt: null, mimeType: null });
+
+    const list = listLiveItems(db, 1, now);
+
+    expect(list.map((i) => i.key)).toEqual(['File001']);
+    expect(list[0]).toMatchObject({
+      kind: 'file',
+      targetUrl: null,
+      preview: null,
+      fileName: 'cat.png',
+      fileSize: 1234,
+      mimeType: 'image/png',
     });
   });
 
@@ -141,6 +180,19 @@ describe('deleteOwnItem', () => {
     expect(deleteOwnItem(db, 'Once001', 1, now)).toBe(true);
     expect(deleteOwnItem(db, 'Once001', 1, now)).toBe(false);
   });
+
+  it('wipes a file’s name and type but keeps its size', () => {
+    insertFile('File001');
+
+    expect(deleteOwnItem(db, 'File001', 1, now)).toBe(true);
+    expect(row('File001')).toMatchObject({ fileName: null, mimeType: null, fileSize: 1234, deletedAt: now });
+  });
+
+  it('refuses a pending file (not live yet)', () => {
+    insertFile('Pend001', { uploadedAt: null, mimeType: null });
+
+    expect(deleteOwnItem(db, 'Pend001', 1, now)).toBe(false);
+  });
 });
 
 describe('purgeExpired', () => {
@@ -162,7 +214,7 @@ describe('purgeExpired', () => {
     insert('Forever', { expiresAt: null });
     const before = db.select().from(items).all();
 
-    expect(purgeExpired(db, now)).toBe(4);
+    expect(purgeExpired(db, now)).toEqual({ purged: 4, fileKeys: [] });
 
     for (const key of ['ExpLink', 'ExpPast', 'ExpNow1', 'DisExp1']) {
       const old = before.find((r) => r.key === key)!;
@@ -180,7 +232,48 @@ describe('purgeExpired', () => {
     }
     expect(db.select().from(items).all()).toHaveLength(before.length);
 
-    expect(purgeExpired(db, now)).toBe(0);
+    expect(purgeExpired(db, now)).toEqual({ purged: 0, fileKeys: [] });
+  });
+
+  it('returns the keys of purged files and wipes their name and type, keeping the size', () => {
+    insertFile('ExpFile', { expiresAt: at(-1) });
+    insertFile('ExpPend', { expiresAt: at(-1), uploadedAt: null, mimeType: null });
+    insertFile('LiveFil');
+    insert('ExpLink', { expiresAt: at(-1) });
+
+    const { purged, fileKeys } = purgeExpired(db, now);
+
+    expect(purged).toBe(3);
+    expect(fileKeys.sort()).toEqual(['ExpFile', 'ExpPend']);
+    expect(row('ExpFile')).toMatchObject({
+      fileName: null,
+      mimeType: null,
+      fileSize: 1234,
+      uploadedAt: at(-30_000),
+      createdBy: null,
+      purgedAt: now,
+    });
+    expect(row('LiveFil')).toMatchObject({ fileName: 'cat.png', mimeType: 'image/png', purgedAt: null });
+  });
+});
+
+describe('purgeAbandonedUploads', () => {
+  it('tombstones only pending files created more than 6 hours ago', () => {
+    const old = at(-ABANDONED_UPLOAD_MS - 1);
+    insertFile('OldPend', { createdAt: old, uploadedAt: null, mimeType: null });
+    insertFile('NewPend', { createdAt: at(-ABANDONED_UPLOAD_MS + 60_000), uploadedAt: null, mimeType: null });
+    insertFile('OldDone', { createdAt: old });
+    insertFile('OldGone', { createdAt: old, uploadedAt: null, mimeType: null, purgedAt: at(-1000) });
+    insert('OldLink', { createdAt: old });
+
+    expect(purgeAbandonedUploads(db, now)).toEqual(['OldPend']);
+
+    expect(row('OldPend')).toMatchObject({ fileName: null, createdBy: null, fileSize: 1234, purgedAt: now });
+    expect(row('NewPend')).toMatchObject({ fileName: 'cat.png', purgedAt: null });
+    expect(row('OldDone')).toMatchObject({ fileName: 'cat.png', purgedAt: null });
+    expect(row('OldGone').purgedAt).toEqual(at(-1000));
+    expect(row('OldLink').purgedAt).toBeNull();
+    expect(purgeAbandonedUploads(db, now)).toEqual([]);
   });
 });
 
