@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { acceptedFileType, rendersAsMarkdown } from '../../shared/utils/files';
 import { items } from '../db/schema';
 import { contentDisposition, downloadName, servedType } from './file-types';
+import { ifRangeMatches, parseRange } from './http-range';
 import { renderMarkdownPage } from './markdown-page';
 
 // User-content host `GET`/`HEAD /<key>`. Rules: docs/specs/files.md (User-content host).
@@ -31,18 +32,20 @@ const SHARED_HEADERS = {
   'Cross-Origin-Resource-Policy': 'cross-origin',
 } as const;
 
+const PLAIN_STATUS_TEXT = { 404: 'Not Found\n', 410: 'Gone\n', 416: 'Range Not Satisfiable\n' } as const;
+
 /**
  * Plain-text status for the content host. Never createError: Nuxt's error page (the app
  * shell) must not render here, nor the short host's branded page.
  */
-export function sendPlainStatus(event: H3Event, status: 404 | 410): string {
+export function sendPlainStatus(event: H3Event, status: keyof typeof PLAIN_STATUS_TEXT): string {
   setResponseStatus(event, status);
   setResponseHeaders(event, {
     'Content-Type': 'text/plain; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
   });
-  return status === 404 ? 'Not Found\n' : 'Gone\n';
+  return PLAIN_STATUS_TEXT[status];
 }
 
 /**
@@ -50,6 +53,7 @@ export function sendPlainStatus(event: H3Event, status: 404 | 410): string {
  * 410 when it isn't live. `?download` sends it as an attachment. The type is the
  * one detected at upload, and the content is sandboxed on its own domain, never framed.
  * Markdown up to MARKDOWN_RENDER_MAX_BYTES is sent as a rendered page; `?raw` sends its source.
+ * The bytes answer a single `Range` (206, or 416 when unsatisfiable), so browsers can seek in a video.
  */
 export async function handleContentKey(event: H3Event, key: string) {
   const item = useDb().select().from(items).where(eq(items.key, key)).get();
@@ -57,7 +61,9 @@ export async function handleContentKey(event: H3Event, key: string) {
   if (!item || item.kind !== 'file') return sendPlainStatus(event, 404);
   // A live file always has its type and name; treat a missing one as gone rather than crash.
   const type = item.mimeType ? acceptedFileType(item.mimeType) : undefined;
-  if (!isLive(item) || !type || item.fileName === null) return sendPlainStatus(event, 410);
+  if (!isLive(item) || !type || item.fileName === null || item.uploadedAt === null) {
+    return sendPlainStatus(event, 410);
+  }
 
   let file;
   try {
@@ -99,23 +105,42 @@ export async function handleContentKey(event: H3Event, key: string) {
     return event.method === 'HEAD' ? send(event) : html;
   }
 
+  // The rendered page above isn't the file's bytes, so only the bytes answer Range requests.
+  const lastModified = item.uploadedAt.toUTCString();
+  const fileHeaders = { 'Accept-Ranges': 'bytes', 'Last-Modified': lastModified };
+  const range = ifRangeMatches(getRequestHeader(event, 'if-range'), lastModified)
+    ? parseRange(getRequestHeader(event, 'range'), size)
+    : null;
+
+  if (range === 'unsatisfiable') {
+    await file.close();
+    setResponseHeaders(event, { ...fileHeaders, 'Content-Range': `bytes */${size}` });
+    return sendPlainStatus(event, 416);
+  }
+
   const { contentType, extension } = servedType(type, item.fileName);
   setResponseHeaders(event, {
     'Content-Type': contentType,
-    'Content-Length': String(size),
+    'Content-Length': String(range ? range.end - range.start + 1 : size),
     'Content-Security-Policy': CONTENT_SECURITY_POLICY,
     'Content-Disposition': contentDisposition(
       downloadName(item.fileName, extension),
       download ? 'attachment' : 'inline',
     ),
     ...SHARED_HEADERS,
+    ...fileHeaders,
   });
+  if (range) {
+    setResponseStatus(event, 206);
+    setResponseHeader(event, 'Content-Range', `bytes ${range.start}-${range.end}/${size}`);
+  }
 
+  // HEAD gets the same status and headers as GET, without the body.
   if (event.method === 'HEAD') {
     await file.close();
     return send(event);
   }
 
-  // The stream closes the file once it's sent (autoClose).
-  return sendStream(event, file.createReadStream());
+  // The stream closes the file once it's sent (autoClose). Its `end` is inclusive, like a range's.
+  return sendStream(event, file.createReadStream(range ?? {}));
 }

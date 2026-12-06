@@ -45,6 +45,10 @@ describe('classForMime', () => {
     expect(classForMime('application/pdf')).toBe('pdf');
   });
 
+  it.each(['video/mp4', 'video/webm'])('%s is a video', (mime) => {
+    expect(classForMime(mime)).toBe('video');
+  });
+
   it.each(['text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values', 'application/json'])(
     '%s is text',
     (mime) => {
@@ -52,12 +56,19 @@ describe('classForMime', () => {
     },
   );
 
-  it.each(['image/svg+xml', 'text/html', 'text/xml', 'text/javascript', 'application/octet-stream', 'image/heic', ''])(
-    '%s has no class',
-    (mime) => {
-      expect(classForMime(mime)).toBeUndefined();
-    },
-  );
+  it.each([
+    'image/svg+xml',
+    'text/html',
+    'text/xml',
+    'text/javascript',
+    'application/octet-stream',
+    'image/heic',
+    'video/quicktime',
+    'video/x-matroska',
+    '',
+  ])('%s has no class', (mime) => {
+    expect(classForMime(mime)).toBeUndefined();
+  });
 });
 
 describe('textExtension', () => {
@@ -90,6 +101,8 @@ describe('capFor', () => {
     ['text/plain', 'notes.txt', 5],
     ['text/markdown', 'README.md', 5],
     ['', 'server.log', 5],
+    ['video/mp4', 'clip.mp4', 100],
+    ['video/webm', 'clip.webm', 100],
   ])('gives %j (%s) its class cap', (mime, name, megabytes) => {
     expect(capFor(mime, name)).toBe(megabytes * 1024 * 1024);
   });
@@ -101,10 +114,10 @@ describe('capFor', () => {
 });
 
 describe('accepted types', () => {
-  it('caps files at 50 MB (PDF) and never accepts SVG or HTML', () => {
-    expect(MAX_FILE_BYTES).toBe(50 * 1024 * 1024);
+  it('caps files at 100 MB (video) and never accepts SVG, HTML or MOV', () => {
+    expect(MAX_FILE_BYTES).toBe(100 * 1024 * 1024);
     expect(FILE_ACCEPT).toBe(
-      'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,text/plain,' +
+      'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,text/plain,video/mp4,video/webm,' +
         'text/markdown,text/csv,application/json,.txt,.md,.markdown,.csv,.tsv,.json,.log',
     );
   });
@@ -129,7 +142,7 @@ describe('fileSchema', () => {
     ['a name over 255 characters', { ...valid, name: 'a'.repeat(256) }],
     ['an empty file', { ...valid, size: 0 }],
     ['a fractional size', { ...valid, size: 1.5 }],
-    ['a size over 50 MB', { ...valid, size: MAX_FILE_BYTES + 1 }],
+    ['a size over 100 MB', { ...valid, size: MAX_FILE_BYTES + 1 }],
     ['a size as a string', { ...valid, size: '1234' }],
     ['a custom expiry without a date', { ...valid, expiry: 'custom' }],
   ])('rejects %s', (_, input) => {

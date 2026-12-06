@@ -7,14 +7,14 @@ import { setup, url } from '@nuxt/test-utils/e2e';
 import { describe, expect, it } from 'vitest';
 import { testAuthNuxtConfig, testLogin } from '../helpers/auth';
 import { testEnv } from '../helpers/env';
-import { GPS_LATITUDE, jpeg, jpegWithMetadata, pdf, png } from '../helpers/files';
+import { GPS_LATITUDE, ebml, jpeg, jpegWithMetadata, mov, mp4, pdf, png } from '../helpers/files';
 import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
 
 const ADMIN_SUB = 'files-admin';
 const OTHER_ADMIN_SUB = 'files-admin-2';
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_FILE_BYTES = 100 * 1024 * 1024;
 /** NUXT_UPLOAD_CHUNK_BYTES in testEnv(). */
 const CHUNK = 64 * 1024;
 const TEXT_MAX_BYTES = 5 * 1024 * 1024;
@@ -102,8 +102,8 @@ describe('file uploads', async () => {
     return (JSON.parse(created.body) as { key: string }).key;
   }
 
-  const content = (key: string, method = 'GET', query = '') =>
-    request(`/${key}${query}`, { host: hosts.content, method });
+  const content = (key: string, method = 'GET', query = '', headers: http.OutgoingHttpHeaders = {}) =>
+    request(`/${key}${query}`, { host: hosts.content, method, headers });
 
   /** Starts a PATCH of `body` at `offset` and sends only `first` bytes of it. The caller ends or aborts it. */
   function startPatch(key: string, body: Buffer, offset: number, first: number, cookie: string) {
@@ -178,7 +178,7 @@ describe('file uploads', async () => {
       expect((await request(`/api/items/${body.key}`, { host: hosts.app })).status).toBe(410);
     });
 
-    it('refuses a declared size over 50 MB with 400', async () => {
+    it('refuses a declared size over 100 MB with 400', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
 
       expect((await create({ name: 'big.png', size: MAX_FILE_BYTES + 1 }, cookie)).status).toBe(400);
@@ -713,6 +713,211 @@ describe('file uploads', async () => {
         expect(page.status).toBe(200);
         expect(page.body).not.toContain(`href="http://${hosts.content}/${key}?raw"`);
       }
+    });
+  });
+
+  describe('videos', () => {
+    it('stores an MP4 sent in chunks and serves it inline as video/mp4', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      // An ftyp box plus padding: 4 chunks. It doesn't need to play.
+      const bytes = mp4('isom', 3 * CHUNK + 100);
+
+      const { key, res } = await upload(cookie, bytes, 'clip.MP4');
+
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toMatchObject({ mimeType: 'video/mp4', size: bytes.length, name: 'clip.MP4' });
+      const served = await content(key);
+      expect(served.status).toBe(200);
+      expect(served.raw.equals(bytes)).toBe(true);
+      expect(served.headers).toMatchObject({
+        'content-type': 'video/mp4',
+        'content-length': String(bytes.length),
+        'content-security-policy': CSP,
+        'content-disposition': `inline; filename="clip.mp4"; filename*=UTF-8''clip.mp4`,
+        'accept-ranges': 'bytes',
+        'cache-control': 'private, max-age=300',
+      });
+    });
+
+    it('stores a WebM as video/webm', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, ebml('webm'), 'clip.webm');
+
+      expect(JSON.parse(res.body).mimeType).toBe('video/webm');
+      expect((await content(key)).headers['content-type']).toBe('video/webm');
+    });
+
+    it.each([
+      ['a MOV', 'IMG_0001.MOV', () => mov()],
+      ['a Matroska file', 'clip.mkv', () => ebml('matroska')],
+    ])('refuses %s with 415 and its own message, and tombstones the item', async (_, name, bytes) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, bytes(), name);
+
+      expect(res.status).toBe(415);
+      expect(JSON.parse(res.body).message).toBe("This video format isn't supported yet. Upload an MP4 or WebM.");
+      expect(row(key)!.purged_at).toEqual(expect.any(Number));
+      expect(existsSync(filePath(key))).toBe(false);
+      expect(existsSync(partialPath(key))).toBe(false);
+    });
+
+    it('plays a video on its view page with the browser’s player, never framed', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, mp4(), 'view.mp4');
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(page.status).toBe(200);
+      expect(page.body).not.toContain('<iframe');
+      const video = page.body.match(/<video[^>]*>/)?.[0];
+      expect(video).toBeDefined();
+      expect(video).toContain(`src="http://${hosts.content}/${key}"`);
+      expect(video).toMatch(/\scontrols[\s>=]/);
+      expect(video).toContain('preload="metadata"');
+      expect(video).toMatch(/\splaysinline[\s>=]/);
+      expect(video).not.toContain('autoplay');
+      expect(page.body).toContain('If the video doesn&#39;t play, download it.');
+      expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+    });
+  });
+
+  describe('Range requests', () => {
+    const SIZE = 1000;
+
+    /** A finished text file of `SIZE` bytes, different on every line, and its bytes. */
+    async function rangedFile() {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = Buffer.from(text(SIZE));
+      const { key } = await upload(cookie, bytes, 'ranged.txt');
+      return { key, bytes };
+    }
+
+    it('sends Accept-Ranges and Last-Modified (the upload time) with the whole file', async () => {
+      const { key } = await rangedFile();
+
+      for (const method of ['GET', 'HEAD']) {
+        const res = await content(key, method);
+        expect(res.status, method).toBe(200);
+        expect(res.headers['accept-ranges'], method).toBe('bytes');
+        expect(res.headers['last-modified'], method).toBe(new Date(row(key)!.uploaded_at as number).toUTCString());
+        expect(res.headers['content-range'], method).toBeUndefined();
+      }
+    });
+
+    it('answers bytes=0-9 with 206, the first 10 bytes and Content-Range, keeping every header', async () => {
+      const { key, bytes } = await rangedFile();
+
+      const res = await content(key, 'GET', '', { range: 'bytes=0-9' });
+
+      expect(res.status).toBe(206);
+      expect(res.raw.equals(bytes.subarray(0, 10))).toBe(true);
+      expect(res.headers).toMatchObject({
+        'content-range': `bytes 0-9/${SIZE}`,
+        'content-length': '10',
+        'content-type': 'text/plain; charset=utf-8',
+        'content-security-policy': CSP,
+        'x-content-type-options': 'nosniff',
+        'content-disposition': `inline; filename="ranged.txt"; filename*=UTF-8''ranged.txt`,
+        'accept-ranges': 'bytes',
+        'cross-origin-resource-policy': 'cross-origin',
+      });
+    });
+
+    it('answers a suffix (bytes=-5) and an open range (bytes=990-) from the end', async () => {
+      const { key, bytes } = await rangedFile();
+
+      const suffix = await content(key, 'GET', '', { range: 'bytes=-5' });
+      expect(suffix.status).toBe(206);
+      expect(suffix.raw.equals(bytes.subarray(SIZE - 5))).toBe(true);
+      expect(suffix.headers['content-range']).toBe(`bytes ${SIZE - 5}-${SIZE - 1}/${SIZE}`);
+
+      const open = await content(key, 'GET', '', { range: 'bytes=990-' });
+      expect(open.status).toBe(206);
+      expect(open.raw.equals(bytes.subarray(990))).toBe(true);
+      expect(open.headers['content-length']).toBe('10');
+    });
+
+    it('serves a range of a video, and of a download', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = mp4('isom', 2 * CHUNK);
+      const { key } = await upload(cookie, bytes, 'seek.mp4');
+
+      const res = await content(key, 'GET', '', { range: `bytes=${CHUNK}-${CHUNK + 99}` });
+      expect(res.status).toBe(206);
+      expect(res.raw.equals(bytes.subarray(CHUNK, CHUNK + 100))).toBe(true);
+      expect(res.headers['content-type']).toBe('video/mp4');
+
+      const download = await content(key, 'GET', '?download', { range: 'bytes=0-15' });
+      expect(download.status).toBe(206);
+      expect(download.raw.equals(bytes.subarray(0, 16))).toBe(true);
+      expect(download.headers['content-disposition']).toMatch(/^attachment; /);
+    });
+
+    it('answers 416 with Content-Range: bytes */size when the start is past the end', async () => {
+      const { key } = await rangedFile();
+
+      const res = await content(key, 'GET', '', { range: 'bytes=999999999-' });
+
+      expect(res.status).toBe(416);
+      expect(res.headers['content-range']).toBe(`bytes */${SIZE}`);
+      expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect(res.body).toBe('Range Not Satisfiable\n');
+    });
+
+    it.each([
+      ['two ranges', { range: 'bytes=0-1,5-6' }],
+      ['bad syntax', { range: 'bytes=abc' }],
+      ['another unit', { range: 'items=0-1' }],
+      ['a start after the end', { range: 'bytes=9-0' }],
+      ['an If-Range that isn’t Last-Modified', { range: 'bytes=0-9', 'if-range': 'Sat, 05 Dec 2026 00:00:00 GMT' }],
+      ['an If-Range entity tag', { range: 'bytes=0-9', 'if-range': '"abc"' }],
+    ])('ignores %s and sends the whole file with 200', async (_, headers) => {
+      const { key, bytes } = await rangedFile();
+
+      const res = await content(key, 'GET', '', headers);
+
+      expect(res.status).toBe(200);
+      expect(res.raw.equals(bytes)).toBe(true);
+      expect(res.headers['content-length']).toBe(String(SIZE));
+      expect(res.headers['content-range']).toBeUndefined();
+    });
+
+    it('honors a range whose If-Range matches Last-Modified', async () => {
+      const { key, bytes } = await rangedFile();
+      const lastModified = (await content(key, 'HEAD')).headers['last-modified']!;
+
+      const res = await content(key, 'GET', '', { range: 'bytes=0-9', 'if-range': lastModified });
+
+      expect(res.status).toBe(206);
+      expect(res.raw.equals(bytes.subarray(0, 10))).toBe(true);
+    });
+
+    it('answers HEAD with a range with the 206 headers and no body', async () => {
+      const { key } = await rangedFile();
+
+      const res = await content(key, 'HEAD', '', { range: 'bytes=0-9' });
+
+      expect(res.status).toBe(206);
+      expect(res.raw.length).toBe(0);
+      expect(res.headers['content-range']).toBe(`bytes 0-9/${SIZE}`);
+      expect(res.headers['content-length']).toBe('10');
+    });
+
+    it('sends a rendered Markdown page whole, without Accept-Ranges, and ranges its ?raw source', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const source = Buffer.from('# Title\n\nSome text.\n');
+      const { key } = await upload(cookie, source, 'ranged.md');
+
+      const page = await content(key, 'GET', '', { range: 'bytes=0-9' });
+      expect(page.status).toBe(200);
+      expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
+      expect(page.headers['accept-ranges']).toBeUndefined();
+
+      const raw = await content(key, 'GET', '?raw', { range: 'bytes=0-6' });
+      expect(raw.status).toBe(206);
+      expect(raw.body).toBe('# Title');
     });
   });
 

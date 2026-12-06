@@ -10,12 +10,13 @@ import {
   textExtension,
   UNREADABLE_IMAGE_MESSAGE,
   UNSUPPORTED_FILE_MESSAGE,
+  UNSUPPORTED_VIDEO_MESSAGE,
   type AcceptedFileType,
 } from '../../shared/utils/files';
 import { isValidKey } from '../../shared/utils/keys';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
-import { DETECT_BYTES, detectFileType, detectTextFile } from './file-types';
+import { DETECT_BYTES, detectFileType, detectTextFile, isUnsupportedVideo } from './file-types';
 import { MalformedImageError, STRIPPED_IMAGE_TYPES, stripImageMetadata } from './image-metadata';
 import { isAbandoned, isLive, pendingUploads, tombstone } from './items';
 
@@ -281,11 +282,21 @@ async function stripPartial(key: string, mime: string): Promise<number> {
 /**
  * The type of a received file: magic bytes first, then text (docs/specs/files.md, Type detection).
  * Only a file named with a text extension is read whole, and only up to the text cap.
+ * Anything else is refused with 415, with its own message for a video browsers don't all play.
  */
-async function detectReceived(item: Item, size: number): Promise<AcceptedFileType | null> {
-  const type = detectFileType(await readHead(item.key));
+async function detectReceived(item: Item, size: number): Promise<AcceptedFileType> {
+  const head = await readHead(item.key);
+  const type = detectFileType(head) ?? (await detectText(item, size));
+  if (type) return type;
+
+  const message = isUnsupportedVideo(head) ? UNSUPPORTED_VIDEO_MESSAGE : UNSUPPORTED_FILE_MESSAGE;
+  throw createError({ status: 415, message });
+}
+
+/** Text for a file named with a text extension (413 over the text cap), else null. */
+async function detectText(item: Item, size: number): Promise<AcceptedFileType | null> {
   const name = item.fileName ?? '';
-  if (type || !textExtension(name)) return type;
+  if (!textExtension(name)) return null;
 
   if (size > FILE_CLASSES.text.maxBytes) {
     throw createError({ status: 413, message: 'The file is too large for its type.' });
@@ -307,9 +318,6 @@ async function finishUpload(item: Item): Promise<Item> {
 
   try {
     const type = await detectReceived(item, declared);
-    if (!type) {
-      throw createError({ status: 415, message: UNSUPPORTED_FILE_MESSAGE });
-    }
     if (declared > FILE_CLASSES[type.class].maxBytes) {
       throw createError({ status: 413, message: 'The file is too large for its type.' });
     }

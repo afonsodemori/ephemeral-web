@@ -6,9 +6,9 @@
 
   // Paste view, file view, and the password prompt for protected links and pastes.
   // Nothing about an unlock is kept: every visit asks again.
-  // File bytes come only from the content host: this page shows images with <img> and
-  // links to everything else. User content is never framed (frame-ancestors 'none'),
-  // rendered Markdown included: Open shows it as a page on the content host.
+  // File bytes come only from the content host: this page shows images with <img>, videos
+  // with the browser's own <video> player, and links to everything else. User content is never
+  // framed (frame-ancestors 'none'), rendered Markdown included: Open shows it as a page on the content host.
 
   type CopyTarget = 'text' | 'link' | 'direct';
 
@@ -204,6 +204,21 @@
 
         <div v-if="fileClass === 'image'" class="flex justify-center">
           <img :src="file.contentUrl" :alt="file.name" class="max-h-screen max-w-full rounded-md object-contain" />
+        </div>
+
+        <!-- The browser's own player, from the content host: it seeks with Range requests. No autoplay. -->
+        <div v-else-if="fileClass === 'video'" class="space-y-2">
+          <video
+            :src="file.contentUrl"
+            controls
+            preload="metadata"
+            playsinline
+            class="max-h-screen w-full rounded-md bg-elevated"
+          >
+            <a :href="`${file.contentUrl}?download`" rel="noopener noreferrer">Download the video</a>
+          </video>
+          <!-- No codec check before #77: an HEVC MP4 plays only where the browser and OS support it. -->
+          <p class="text-sm text-muted">If the video doesn't play, download it.</p>
         </div>
 
         <!-- No preview: PDFs and text are opened from the content host (Open), never framed. -->

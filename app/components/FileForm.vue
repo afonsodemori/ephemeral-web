@@ -11,6 +11,7 @@
     formatBytes,
     UNREADABLE_IMAGE_MESSAGE,
     UNSUPPORTED_FILE_MESSAGE,
+    UNSUPPORTED_VIDEO_MESSAGE,
   } from '#shared/utils/files';
   import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
@@ -85,9 +86,16 @@
     return errors;
   }
 
-  /** Dropped files the `accept` list leaves out. Picked files reach the server, which answers 415. */
-  function onReject() {
-    error.value = UNSUPPORTED_FILE_MESSAGE;
+  /** 415 messages from the server, shown as they are. Any other 415 gets the list of accepted formats. */
+  const SERVER_415_MESSAGES: string[] = [UNREADABLE_IMAGE_MESSAGE, UNSUPPORTED_VIDEO_MESSAGE];
+
+  /**
+   * Dropped files the `accept` list leaves out (a MOV is `video/quicktime`). Picked files reach
+   * the server, which answers 415.
+   */
+  function onReject(files: File[]) {
+    const video = files.some((file) => file.type.startsWith('video/'));
+    error.value = video ? UNSUPPORTED_VIDEO_MESSAGE : UNSUPPORTED_FILE_MESSAGE;
   }
 
   async function onSubmit() {
@@ -155,7 +163,8 @@
     const err = e as { statusCode?: number; data?: { message?: string } };
     if (err.statusCode === 413) return tooLargeMessage(capFor(file.type, file.name));
     if (err.statusCode === 415) {
-      return err.data?.message === UNREADABLE_IMAGE_MESSAGE ? UNREADABLE_IMAGE_MESSAGE : UNSUPPORTED_FILE_MESSAGE;
+      const message = err.data?.message;
+      return message && SERVER_415_MESSAGES.includes(message) ? message : UNSUPPORTED_FILE_MESSAGE;
     }
     if (err.statusCode === 507) return 'Storage is full. Try again later.';
     if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
@@ -190,7 +199,7 @@
           v-model="form.file"
           :accept="FILE_ACCEPT"
           label="Drop a file here"
-          description="Images, PDF or UTF-8 text"
+          description="Images, PDF, UTF-8 text or video (MP4, WebM)"
           :file-icon="pickedIcon"
           layout="list"
           :disabled="loading"

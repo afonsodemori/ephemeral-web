@@ -38,13 +38,92 @@ function isAvif(head: Uint8Array): boolean {
   return false;
 }
 
+/**
+ * The major brand of an ISO base media file (`ftyp` box at offset 4, brand at offset 8),
+ * or null. The box holds at least the major brand and the minor version (16 bytes).
+ */
+function ftypMajorBrand(head: Uint8Array): string | null {
+  if (!startsWith(head, ascii('ftyp'), 4) || head.length < 12 || readUint32(head, 0) < 16) return null;
+  return String.fromCharCode(...head.subarray(8, 12));
+}
+
+/**
+ * MP4 major brands browsers play as `video/mp4`. Not here: `qt  ` (MOV) and `3g*` (3GP),
+ * refused as videos browsers don't all play (#77 converts them), `M4A ` (audio, #74),
+ * and image brands (AVIF is matched before, HEIC never).
+ */
+const MP4_BRANDS = new Set(['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V ']);
+
+const isMp4 = (head: Uint8Array) => MP4_BRANDS.has(ftypMajorBrand(head) ?? '');
+
+const EBML_MAGIC = [0x1a, 0x45, 0xdf, 0xa3];
+const EBML_DOCTYPE_ID = 0x4282;
+
+/**
+ * An EBML variable-length integer at `offset`: 1 to 8 bytes, its length given by the
+ * first byte's leading zeros. `keepMarker` keeps the length bit (element IDs are written
+ * with it); sizes drop it, and a size of all ones means "unknown". Null when it doesn't fit.
+ */
+function readVint(
+  head: Uint8Array,
+  offset: number,
+  keepMarker: boolean,
+): { value: number; length: number; unknown: boolean } | null {
+  const first = head[offset];
+  if (first === undefined || first === 0) return null;
+  const length = Math.clz32(first) - 23; // clz32 counts 24 leading zeros above a byte
+  if (offset + length > head.length) return null;
+
+  const marker = 0x80 >> (length - 1);
+  let value = keepMarker ? first : first & (marker - 1);
+  let allOnes = (first & (marker - 1)) === marker - 1;
+  for (let i = 1; i < length; i++) {
+    const byte = head[offset + i]!;
+    // Multiplication, not shifts: 8-byte sizes don't fit in 32 bits.
+    value = value * 256 + byte;
+    allOnes &&= byte === 0xff;
+  }
+  return { value, length, unknown: !keepMarker && allOnes };
+}
+
+/**
+ * The DocType of an EBML file (`webm`, `matroska`): the `0x4282` element inside the
+ * EBML header at offset 0, trailing NULs dropped. Null when there's no EBML header or
+ * the DocType isn't within `head`.
+ */
+export function ebmlDocType(head: Uint8Array): string | null {
+  if (!startsWith(head, EBML_MAGIC)) return null;
+  const headerSize = readVint(head, 4, false);
+  if (!headerSize) return null;
+
+  let offset = 4 + headerSize.length;
+  const end = headerSize.unknown ? head.length : Math.min(offset + headerSize.value, head.length);
+  while (offset < end) {
+    const id = readVint(head, offset, true);
+    const size = id && readVint(head, offset + id.length, false);
+    if (!id || !size || size.unknown) return null;
+
+    const dataStart = offset + id.length + size.length;
+    const dataEnd = dataStart + size.value;
+    if (dataEnd > end) return null;
+    if (id.value === EBML_DOCTYPE_ID) {
+      return String.fromCharCode(...head.subarray(dataStart, dataEnd)).replace(/\0+$/, '');
+    }
+    offset = dataEnd;
+  }
+  return null;
+}
+
 const SIGNATURES: [mime: string, matches: (head: Uint8Array) => boolean][] = [
   ['image/jpeg', (h) => startsWith(h, [0xff, 0xd8, 0xff])],
   ['image/png', (h) => startsWith(h, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
   ['image/gif', (h) => startsWith(h, ascii('GIF87a')) || startsWith(h, ascii('GIF89a'))],
   ['image/webp', (h) => startsWith(h, ascii('RIFF')) && startsWith(h, ascii('WEBP'), 8)],
+  // Before MP4: an `ftyp` with an AVIF brand is an image.
   ['image/avif', isAvif],
   ['application/pdf', (h) => startsWith(h, ascii('%PDF-'))],
+  ['video/mp4', isMp4],
+  ['video/webm', (h) => ebmlDocType(h) === 'webm'],
 ];
 
 /**
@@ -57,6 +136,21 @@ export function detectFileType(head: Uint8Array): AcceptedFileType | null {
     if (matches(head)) return acceptedFileType(mime) ?? null;
   }
   return null;
+}
+
+/**
+ * Whether a file `detectFileType()` refused is a video browsers don't all play: MOV
+ * (`ftyp qt  `), 3GP (`ftyp 3g…`), Matroska (EBML DocType `matroska`) or AVI
+ * (`RIFF…AVI `). It gets its own 415 message; #77 converts them.
+ */
+export function isUnsupportedVideo(head: Uint8Array): boolean {
+  const brand = ftypMajorBrand(head);
+  return (
+    brand === 'qt  ' ||
+    brand?.startsWith('3g') === true ||
+    ebmlDocType(head) === 'matroska' ||
+    (startsWith(head, ascii('RIFF')) && startsWith(head, ascii('AVI '), 8))
+  );
 }
 
 /**
