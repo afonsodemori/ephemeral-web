@@ -10,7 +10,7 @@
 
   const title = 'Report abuse · Ephemeral';
   const description =
-    'Report a short link or paste on Ephemeral that is used for phishing, malware, spam or other abuse.';
+    'Report a short link, paste or file on Ephemeral that is used for phishing, malware, spam or other abuse.';
   useSeoMeta({ title, description, ogTitle: title, ogDescription: description });
 
   const route = useRoute();
@@ -69,7 +69,7 @@
   <UContainer class="max-w-2xl py-12">
     <UPageHeader
       title="Report abuse"
-      description="Tell us about a short link or paste used for phishing, malware, spam or other abuse. You don't need an account."
+      description="Tell us about a short link, paste or file used for phishing, malware, spam or other abuse. You don't need an account."
     />
 
     <div class="mt-8 space-y-6">

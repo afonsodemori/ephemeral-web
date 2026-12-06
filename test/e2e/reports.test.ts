@@ -174,6 +174,7 @@ describe('Report Abuse', async () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toContain('Report abuse');
+    expect(res.body).toContain('short link, paste or file');
     expect(res.body).toMatch(/value="abc1234"/);
     // The honeypot is rendered but kept out of the tab order.
     expect(res.body).toMatch(/<input[^>]*name="website"[^>]*>/);

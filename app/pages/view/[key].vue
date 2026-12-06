@@ -2,12 +2,13 @@
   import type { FormSubmitEvent } from '@nuxt/ui';
   import { unlockSchema, type UnlockInput } from '#shared/schemas/password';
   import type { UnlockedItem, ViewItem } from '#shared/types/items';
+  import { classForMime } from '#shared/utils/files';
 
-  // Paste view, a minimal file page (the preview comes with #68), and the password
-  // prompt for protected links and pastes.
+  // Paste view, file view, and the password prompt for protected links and pastes.
   // Nothing about an unlock is kept: every visit asks again.
+  // File bytes come only from the content host: this page embeds or links to them.
 
-  type CopyTarget = 'text' | 'link';
+  type CopyTarget = 'text' | 'link' | 'direct';
 
   const route = useRoute();
   const key = String(route.params.key);
@@ -43,12 +44,15 @@
 
   const gone = computed(() => {
     if (status.value === 404) {
-      return { title: "This link or paste doesn't exist", description: 'Links and pastes on Ephemeral expire.' };
+      return {
+        title: "This link, paste or file doesn't exist",
+        description: 'Links, pastes and files on Ephemeral expire.',
+      };
     }
     if (status.value === 410) {
       return {
-        title: 'This link or paste has expired or was removed',
-        description: 'Links and pastes on Ephemeral expire.',
+        title: 'This link, paste or file has expired or was removed',
+        description: 'Links, pastes and files on Ephemeral expire.',
       };
     }
     return { title: 'Something went wrong', description: 'This page could not be loaded. Try again later.' };
@@ -90,11 +94,15 @@
     return null;
   });
 
+  /** The file's metadata, for a file item. */
+  const file = computed(() => (data.value?.kind === 'file' ? data.value : null));
+  const isImage = computed(() => !!file.value && classForMime(file.value.mimeType) === 'image');
+
   const shortUrl = shortUrlFor(config, key);
   const copied = ref<CopyTarget | null>(null);
 
   async function copy(target: CopyTarget) {
-    const value = target === 'text' ? content.value : shortUrl;
+    const value = target === 'text' ? content.value : target === 'direct' ? (file.value?.contentUrl ?? null) : shortUrl;
     if (value === null) return;
     await navigator.clipboard.writeText(value);
     copied.value = target;
@@ -113,27 +121,70 @@
         …
       </p>
 
-      <UCard v-else-if="data.kind === 'file'" class="mx-auto max-w-md">
-        <div class="space-y-3">
-          <h1 class="font-semibold break-all">{{ data.name }}</h1>
-          <p class="text-sm text-muted">
-            {{ formatBytes(data.size) }} ·
-            <template v-if="!data.expiresAt">Never expires</template>
-            <template v-else>
-              Expires
-              <NuxtTime :datetime="data.expiresAt" date-style="medium" time-style="short" />
-            </template>
-          </p>
-          <UButton
-            :to="data.contentUrl"
-            external
-            target="_blank"
-            rel="noopener noreferrer"
-            icon="i-lucide-external-link"
-            label="Open file"
-          />
+      <template v-else-if="file">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0 space-y-1">
+            <h1 class="font-semibold break-all">{{ file.name }}</h1>
+            <p class="text-sm text-muted">
+              {{ formatBytes(file.size) }} ·
+              <template v-if="!file.expiresAt">Never expires</template>
+              <template v-else>
+                Expires
+                <UTooltip>
+                  <NuxtTime :datetime="file.expiresAt" relative class="underline decoration-dotted" />
+                  <template #content>
+                    <NuxtTime :datetime="file.expiresAt" date-style="medium" time-style="short" />
+                  </template>
+                </UTooltip>
+              </template>
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <UButton
+              :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
+              :label="copied === 'link' ? 'Copied' : 'Copy link'"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              @click="copy('link')"
+            />
+            <UButton
+              :icon="copied === 'direct' ? 'i-lucide-check' : 'i-lucide-copy'"
+              :label="copied === 'direct' ? 'Copied' : 'Copy direct link'"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              @click="copy('direct')"
+            />
+            <!-- An external link: the download attribute is ignored cross-origin, ?download sets attachment. -->
+            <UButton
+              :to="`${file.contentUrl}?download`"
+              external
+              rel="noopener noreferrer"
+              icon="i-lucide-download"
+              label="Download"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
+          </div>
         </div>
-      </UCard>
+
+        <div v-if="isImage" class="flex justify-center">
+          <img :src="file.contentUrl" :alt="file.name" class="max-h-screen max-w-full rounded-md object-contain" />
+        </div>
+
+        <!-- Classes without a preview yet. -->
+        <UCard v-else class="mx-auto max-w-md">
+          <div class="flex items-center gap-3">
+            <UIcon name="i-lucide-file" class="size-8 shrink-0 text-muted" />
+            <div class="min-w-0">
+              <p class="truncate font-medium">{{ file.name }}</p>
+              <p class="text-sm text-muted">{{ formatBytes(file.size) }}</p>
+            </div>
+          </div>
+        </UCard>
+      </template>
 
       <UCard v-else-if="content === null" class="mx-auto max-w-md">
         <template #header>

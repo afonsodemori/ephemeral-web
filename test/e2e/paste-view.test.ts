@@ -114,7 +114,7 @@ describe('paste view', async () => {
 
       expect(res.status).toBe(404);
       expect(res.headers['x-robots-tag']).toBe('noindex');
-      expect(res.body).toContain('This link or paste doesn&#39;t exist');
+      expect(res.body).toContain('This link, paste or file doesn&#39;t exist');
     });
 
     it('answers 404 for a link key', async () => {
@@ -131,7 +131,43 @@ describe('paste view', async () => {
 
       expect(res.status).toBe(410);
       expect(res.headers['x-robots-tag']).toBe('noindex');
-      expect(res.body).toContain('This link or paste has expired or was removed');
+      expect(res.body).toContain('This link, paste or file has expired or was removed');
+    });
+
+    it('renders an uploaded image from the content host, with its name and a download link', async () => {
+      seed({ key: 'ViewImg1', kind: 'file', fileName: 'holiday.png', fileSize: 2048, mimeType: 'image/png' });
+      const contentUrl = `http://${hosts.content}/ViewImg1`;
+
+      const res = await request('/view/ViewImg1', { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      const img = res.body.match(/<img[^>]*>/)?.[0] ?? '';
+      expect(img).toContain(`src="${contentUrl}"`);
+      expect(img).toContain('alt="holiday.png"');
+      expect(res.body).toContain('holiday.png');
+      expect(res.body).toContain('2 KB');
+      expect(res.body).toContain(`href="${contentUrl}?download"`);
+      expect(res.body).toContain('Copy direct link');
+      expect(res.body).toContain('Report this file');
+      expect(res.headers['x-robots-tag']).toBe('noindex');
+      expect(res.body).toMatch(/<meta name="robots" content="noindex, nofollow">/);
+    });
+
+    it('answers 410 with the kind-neutral copy for a removed file', async () => {
+      seed({
+        key: 'ViewImg2',
+        kind: 'file',
+        fileName: 'gone.png',
+        fileSize: 10,
+        mimeType: 'image/png',
+        deletedAt: Date.now(),
+      });
+
+      const res = await request('/view/ViewImg2', { host: hosts.app });
+
+      expect(res.status).toBe(410);
+      expect(res.body).toContain('This link, paste or file has expired or was removed');
+      expect(res.body).not.toContain('gone.png');
     });
   });
 });

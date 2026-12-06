@@ -47,6 +47,23 @@ describe('manifest and social preview', async () => {
     expect(preview).not.toMatch(/secret words|OgPaste1/);
   });
 
+  it('gives file pages a generic preview, without the name, the image or the key', async () => {
+    seed(env.NUXT_DATABASE_PATH, {
+      key: 'OgFile01',
+      kind: 'file',
+      fileName: 'secret-plans.png',
+      fileSize: 1234,
+      mimeType: 'image/png',
+    });
+    const res = await request('/view/OgFile01', { host: hosts.app });
+    const preview = ['og:title', 'og:description', 'og:image'].map((n) => meta(res.body, n) ?? '').join(' ');
+
+    expect(meta(res.body, 'og:title')).toBe('File · Ephemeral');
+    expect(meta(res.body, 'og:description')).toBe('A file shared with Ephemeral.');
+    expect(meta(res.body, 'og:image')).toBe(`http://${hosts.app}/og-image.png`);
+    expect(preview).not.toMatch(/secret-plans|OgFile01/);
+  });
+
   it.each([
     ['/site.webmanifest', /^application\/manifest\+json/],
     ['/icon-192.png', /^image\/png/],

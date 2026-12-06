@@ -1,0 +1,228 @@
+<script setup lang="ts">
+  import type { FormError } from '@nuxt/ui';
+  import { z } from 'zod';
+  import { customKeyField } from '#shared/schemas/custom-key';
+  import { expiryFields, requireCustomExpiry } from '#shared/schemas/expiry';
+  import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
+  import { capFor, FILE_ACCEPT, formatBytes } from '#shared/utils/files';
+  import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
+
+  // Two steps, as docs/specs/files.md (Upload protocol) describes: POST /api/files
+  // checks the metadata and reserves the key, then PUT sends the bytes with progress.
+  // The server checks the role, the type and the size again: the checks here are hints.
+
+  interface CreatedFile {
+    key: string;
+    shortUrl: string;
+    viewUrl: string;
+    contentUrl: string;
+    name: string;
+    size: number;
+    mimeType: string;
+    expiresAt: string | null;
+  }
+
+  type CopyField = 'shortUrl' | 'viewUrl' | 'contentUrl';
+
+  const COPY_FIELDS: { field: CopyField; label: string; copyLabel: string }[] = [
+    { field: 'shortUrl', label: 'Short URL', copyLabel: 'Copy short URL' },
+    { field: 'viewUrl', label: 'View URL', copyLabel: 'Copy view URL' },
+    { field: 'contentUrl', label: 'Direct URL', copyLabel: 'Copy direct URL' },
+  ];
+
+  const UNSUPPORTED_MESSAGE = "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF.";
+
+  /** The expiry and key fields, checked the same way as on the server. The file is checked in `validate`. */
+  const metadataSchema = z
+    .object({ customKey: customKeyField.optional(), ...expiryFields })
+    .superRefine(requireCustomExpiry);
+
+  const props = defineProps<{ isAdmin: boolean }>();
+  const emit = defineEmits<{ created: [] }>();
+
+  const form = ref<{
+    file: File | null;
+    expiry: ExpiryChoice;
+    expiresAt?: string;
+    customKey?: string;
+  }>({
+    file: null,
+    expiry: DEFAULT_EXPIRY,
+  });
+
+  const formRef = useTemplateRef('formRef');
+  const loading = ref(false);
+  /** 0 to 1 while the bytes are being sent, null otherwise. */
+  const progress = ref<number | null>(null);
+  const error = ref<string | null>(null);
+  const created = ref<CreatedFile | null>(null);
+  const copied = ref<CopyField | null>(null);
+  let controller: AbortController | null = null;
+
+  // The browser's type only picks the cap: an unknown type gets the largest one.
+  const cap = computed(() => (form.value.file ? capFor(form.value.file.type) : null));
+  const tooLarge = computed(() => !!form.value.file && cap.value !== null && form.value.file.size > cap.value);
+  const tooLargeMessage = (max: number) => `This file is too large (max ${formatBytes(max)}).`;
+
+  /** UForm `validate`. Reads the form directly: the file isn't part of the schema's state. */
+  function validate(): FormError[] {
+    const state = form.value;
+    const errors = [...validateExpiry(state, props.isAdmin), ...validateCustomKey(state, props.isAdmin)];
+    if (!state.file) errors.push({ name: 'file', message: 'Choose a file.' });
+    else if (state.file.size === 0) errors.push({ name: 'file', message: 'The file is empty.' });
+    else if (tooLarge.value) errors.push({ name: 'file', message: tooLargeMessage(cap.value!) });
+    return errors;
+  }
+
+  /** Dropped files the `accept` list leaves out. Picked files reach the server, which answers 415. */
+  function onReject() {
+    error.value = UNSUPPORTED_MESSAGE;
+  }
+
+  async function onSubmit() {
+    const file = form.value.file;
+    if (!file) return;
+    const { expiry, expiresAt, customKey } = form.value;
+
+    loading.value = true;
+    error.value = null;
+    created.value = null;
+    controller = new AbortController();
+    const { signal } = controller;
+
+    try {
+      const { key } = await $fetch<{ key: string }>('/api/files', {
+        method: 'POST',
+        body: { name: file.name, size: file.size, expiry, expiresAt, customKey },
+        signal,
+      });
+
+      progress.value = 0;
+      created.value = await putFile<CreatedFile>(
+        `/api/files/${encodeURIComponent(key)}/content`,
+        file,
+        (fraction) => (progress.value = fraction),
+        signal,
+      );
+      emit('created');
+      form.value.file = null;
+      form.value.customKey = undefined;
+      copied.value = null;
+    } catch (e) {
+      // Cancelled: the server tombstones the item when the request breaks.
+      if (signal.aborted) return;
+      // A taken key marks the key field, and nothing is uploaded.
+      if ((e as { statusCode?: number }).statusCode === 409) {
+        formRef.value?.setErrors([{ name: 'customKey', message: CUSTOM_KEY_TAKEN_MESSAGE }], 'customKey');
+        return;
+      }
+      error.value = errorMessage(e, file);
+    } finally {
+      loading.value = false;
+      progress.value = null;
+      controller = null;
+    }
+  }
+
+  function cancel() {
+    controller?.abort();
+  }
+
+  onBeforeUnmount(cancel);
+
+  function errorMessage(e: unknown, file: File): string {
+    const err = e as { statusCode?: number; data?: { message?: string } };
+    if (err.statusCode === 413) return tooLargeMessage(capFor(file.type));
+    if (err.statusCode === 415) return UNSUPPORTED_MESSAGE;
+    if (err.statusCode === 507) return 'Storage is full. Try again later.';
+    if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
+    if (err.statusCode === 400) return err.data?.message ?? 'Check the fields and try again.';
+    if (err.statusCode === 401) return 'Your session has expired. Sign in again.';
+    if (err.statusCode === 403) return err.data?.message ?? 'Not allowed.';
+    return 'Something went wrong. Try again.';
+  }
+
+  async function copy(field: CopyField) {
+    if (!created.value) return;
+    await navigator.clipboard.writeText(created.value[field]);
+    copied.value = field;
+    setTimeout(() => {
+      if (copied.value === field) copied.value = null;
+    }, 2000);
+  }
+</script>
+
+<template>
+  <div class="space-y-4">
+    <UForm
+      ref="formRef"
+      :schema="metadataSchema"
+      :validate="validate"
+      :state="form"
+      class="flex flex-col gap-3"
+      @submit="onSubmit"
+    >
+      <UFormField name="file">
+        <UFileUpload
+          v-model="form.file"
+          :accept="FILE_ACCEPT"
+          label="Drop an image here"
+          description="JPEG, PNG, GIF, WebP or AVIF"
+          layout="list"
+          :disabled="loading"
+          class="min-h-40 w-full"
+          @reject="onReject"
+        >
+          <template #file-size="{ file }">{{ formatBytes(file.size) }}</template>
+        </UFileUpload>
+        <template v-if="form.file && cap !== null" #hint>
+          <span :class="tooLarge ? 'text-error' : 'text-muted'">
+            {{ formatBytes(form.file.size) }} / {{ formatBytes(cap) }}
+          </span>
+        </template>
+      </UFormField>
+      <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
+      <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
+      <div v-if="progress !== null" class="space-y-1">
+        <UProgress :model-value="Math.round(progress * 100)" />
+        <p class="text-sm text-muted">Uploading… {{ Math.round(progress * 100) }}%</p>
+      </div>
+      <div class="flex gap-2">
+        <UButton type="submit" :loading="loading" :disabled="tooLarge" label="Upload file" />
+        <UButton v-if="loading" label="Cancel" color="neutral" variant="outline" @click="cancel" />
+      </div>
+    </UForm>
+
+    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
+
+    <UCard v-if="created">
+      <dl class="space-y-2">
+        <div v-for="{ field, label, copyLabel } in COPY_FIELDS" :key="field" class="flex items-center gap-2">
+          <dt class="w-20 shrink-0 text-sm text-muted">{{ label }}</dt>
+          <dd class="flex min-w-0 items-center gap-2">
+            <ULink
+              :to="created[field]"
+              external
+              target="_blank"
+              rel="noopener noreferrer"
+              class="truncate font-mono text-primary"
+            >
+              {{ created[field] }}
+            </ULink>
+            <UButton
+              :icon="copied === field ? 'i-lucide-check' : 'i-lucide-copy'"
+              :aria-label="copied === field ? 'Copied' : copyLabel"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              @click="copy(field)"
+            />
+          </dd>
+        </div>
+      </dl>
+      <p class="mt-2 text-sm text-muted">
+        {{ created.expiresAt ? `Expires ${new Date(created.expiresAt).toLocaleString()}` : 'Never expires' }}
+      </p>
+    </UCard>
+  </div>
+</template>

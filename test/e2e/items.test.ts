@@ -154,6 +154,19 @@ describe('dashboard items API', async () => {
     expect(res.body).not.toContain('Letters, digits, - and _.');
   });
 
+  it('shows the File tab on the dashboard to admins only', async () => {
+    const admin = await testLogin(ADMIN_SUB);
+    const user = await testLogin(64);
+
+    const asAdmin = await request('/dashboard', { host: hosts.app, headers: { cookie: admin.cookie } });
+    const asUser = await request('/dashboard', { host: hosts.app, headers: { cookie: user.cookie } });
+
+    expect(asAdmin.body).toMatch(/>File</);
+    expect(asAdmin.body).toContain('a text paste or a file');
+    expect(asUser.body).not.toMatch(/>File</);
+    expect(asUser.body).not.toContain('or a file');
+  });
+
   it('GET /api/me answers 401 without a session', async () => {
     expect((await request('/api/me', { host: hosts.app })).status).toBe(401);
   });
