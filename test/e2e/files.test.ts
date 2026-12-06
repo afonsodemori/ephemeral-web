@@ -7,7 +7,7 @@ import { setup, url } from '@nuxt/test-utils/e2e';
 import { describe, expect, it } from 'vitest';
 import { testAuthNuxtConfig, testLogin } from '../helpers/auth';
 import { testEnv } from '../helpers/env';
-import { jpeg, png } from '../helpers/files';
+import { GPS_LATITUDE, jpeg, jpegWithMetadata, png } from '../helpers/files';
 import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
@@ -224,6 +224,37 @@ describe('file uploads', async () => {
       expect(res.headers['content-disposition']).toBe(
         `attachment; filename="holiday.jpg"; filename*=UTF-8''holiday.jpg`,
       );
+    });
+
+    it('strips location and camera metadata from a JPEG before storing it', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = jpegWithMetadata({ orientation: 6 });
+      expect(bytes.includes(GPS_LATITUDE)).toBe(true);
+
+      const { key, res: putRes } = await upload(cookie, bytes, 'phone.jpg');
+
+      expect(putRes.status).toBe(200);
+      const res = await content(key);
+      expect(res.status).toBe(200);
+      expect(res.raw.length).toBeLessThan(bytes.length);
+      expect(res.raw.includes(GPS_LATITUDE)).toBe(false);
+      expect(res.raw.includes('TestCam')).toBe(false);
+      expect(res.headers['content-length']).toBe(String(res.raw.length));
+      expect(JSON.parse(putRes.body).size).toBe(res.raw.length);
+      expect(row(key)!.file_size).toBe(res.raw.length);
+    });
+
+    it('refuses an image it can’t read with 415 and tombstones the item', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = jpegWithMetadata().subarray(0, 60);
+
+      const { key, res } = await upload(cookie, bytes, 'broken.jpg');
+
+      expect(res.status).toBe(415);
+      expect(JSON.parse(res.body).message).toBe("This image couldn't be read.");
+      expect(row(key)!.purged_at).toEqual(expect.any(Number));
+      expect(existsSync(filePath(key))).toBe(false);
+      expect(existsSync(partialPath(key))).toBe(false);
     });
 
     it.each([

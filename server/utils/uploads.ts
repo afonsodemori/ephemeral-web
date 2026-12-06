@@ -1,15 +1,16 @@
 import { createWriteStream, renameSync } from 'node:fs';
-import { readdir, statfs, unlink } from 'node:fs/promises';
+import { readdir, readFile, statfs, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Transform, type TransformCallback } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { H3Event } from 'h3';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { FILE_CLASSES } from '../../shared/utils/files';
+import { FILE_CLASSES, UNREADABLE_IMAGE_MESSAGE } from '../../shared/utils/files';
 import { isValidKey } from '../../shared/utils/keys';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 import { DETECT_BYTES, detectFileType } from './file-types';
+import { MalformedImageError, STRIPPED_IMAGE_TYPES, stripImageMetadata } from './image-metadata';
 import { isLive, tombstone } from './items';
 
 // Files on disk. Spec: docs/specs/files.md (Upload protocol, Lifecycle and disk).
@@ -157,11 +158,30 @@ class UploadMeter extends Transform {
 }
 
 /**
+ * Rewrites the partial file without its image metadata (docs/specs/files.md, Metadata)
+ * and returns the new size. Images are at most 20 MB, so this runs in memory.
+ * A file whose structure can't be walked is refused with 415.
+ */
+async function stripPartial(key: string, mime: string): Promise<number> {
+  const path = partialPath(key);
+  let stripped: Uint8Array;
+  try {
+    stripped = stripImageMetadata(await readFile(path), mime);
+  } catch (error) {
+    if (error instanceof MalformedImageError) throw createError({ status: 415, message: UNREADABLE_IMAGE_MESSAGE });
+    throw error;
+  }
+  await writeFile(path, stripped);
+  return stripped.length;
+}
+
+/**
  * Receives a pending file's bytes from the request body: streams them to the
  * partial file (never buffered in memory), checks the size and the detected type
- * against its class cap, then moves the file into place and marks the item uploaded.
+ * against its class cap, strips image metadata, then moves the file into place
+ * and marks the item uploaded.
  *
- * Any failure (415 wrong type, 413 too large, 400 size mismatch, aborted request)
+ * Any failure (415 wrong type or unreadable image, 413 too large, 400 size mismatch, aborted request)
  * deletes the bytes and tombstones the item. Returns the finished item.
  */
 export async function receiveUpload(event: H3Event, item: Item): Promise<Item> {
@@ -184,12 +204,14 @@ export async function receiveUpload(event: H3Event, item: Item): Promise<Item> {
       throw createError({ status: 413, message: 'The file is too large for its type.' });
     }
 
+    const size = STRIPPED_IMAGE_TYPES.has(type.mime) ? await stripPartial(item.key, type.mime) : meter.bytes;
+
     // The rename and the update run in one tick, with nothing awaited in between,
     // so sweepOrphans() never sees a finished file whose item isn't live yet.
     renameSync(partialPath(item.key), uploadPath(item.key));
     const finished = db
       .update(items)
-      .set({ mimeType: type.mime, fileSize: meter.bytes, uploadedAt: new Date() })
+      .set({ mimeType: type.mime, fileSize: size, uploadedAt: new Date() })
       .where(and(eq(items.key, item.key), isNull(items.uploadedAt), isNull(items.purgedAt)))
       .returning()
       .get();

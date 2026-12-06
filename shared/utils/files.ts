@@ -48,6 +48,9 @@ export function capFor(mime: string): number {
   return fileClass ? FILE_CLASSES[fileClass].maxBytes : MAX_FILE_BYTES;
 }
 
+/** The 415 for an image whose structure the metadata stripper can't walk (server/utils/image-metadata.ts). */
+export const UNREADABLE_IMAGE_MESSAGE = "This image couldn't be read.";
+
 /** For a file input's `accept` attribute. Only a hint: the server checks the bytes. */
 export const FILE_ACCEPT = ACCEPTED_FILE_TYPES.map((type) => type.mime).join(',');
 

@@ -4,7 +4,7 @@
   import { customKeyField } from '#shared/schemas/custom-key';
   import { expiryFields, requireCustomExpiry } from '#shared/schemas/expiry';
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
-  import { capFor, FILE_ACCEPT, formatBytes } from '#shared/utils/files';
+  import { capFor, FILE_ACCEPT, formatBytes, UNREADABLE_IMAGE_MESSAGE } from '#shared/utils/files';
   import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
   // Two steps, as docs/specs/files.md (Upload protocol) describes: POST /api/files
@@ -133,7 +133,9 @@
   function errorMessage(e: unknown, file: File): string {
     const err = e as { statusCode?: number; data?: { message?: string } };
     if (err.statusCode === 413) return tooLargeMessage(capFor(file.type));
-    if (err.statusCode === 415) return UNSUPPORTED_MESSAGE;
+    if (err.statusCode === 415) {
+      return err.data?.message === UNREADABLE_IMAGE_MESSAGE ? UNREADABLE_IMAGE_MESSAGE : UNSUPPORTED_MESSAGE;
+    }
     if (err.statusCode === 507) return 'Storage is full. Try again later.';
     if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
     if (err.statusCode === 400) return err.data?.message ?? 'Check the fields and try again.';
@@ -162,7 +164,7 @@
       class="flex flex-col gap-3"
       @submit="onSubmit"
     >
-      <UFormField name="file">
+      <UFormField name="file" help="Location and camera details are removed from JPEG, PNG, WebP and GIF photos.">
         <UFileUpload
           v-model="form.file"
           :accept="FILE_ACCEPT"
