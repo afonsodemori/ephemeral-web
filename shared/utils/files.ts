@@ -2,7 +2,7 @@
 // Pure module: no Nuxt auto-imports. Types are detected on the server
 // (server/utils/file-types.ts), never taken from the client.
 
-export type FileClass = 'image' | 'pdf' | 'text' | 'video' | 'audio';
+export type FileClass = 'image' | 'pdf' | 'text' | 'video' | 'audio' | 'archive';
 
 /** Size cap per class, checked on create (declared size) and once the bytes are in (real size). */
 export const FILE_CLASSES: Record<FileClass, { maxBytes: number }> = {
@@ -11,6 +11,7 @@ export const FILE_CLASSES: Record<FileClass, { maxBytes: number }> = {
   text: { maxBytes: 5 * 1024 * 1024 },
   video: { maxBytes: 100 * 1024 * 1024 },
   audio: { maxBytes: 100 * 1024 * 1024 },
+  archive: { maxBytes: 100 * 1024 * 1024 },
 };
 
 /** The largest cap of any class: the most a create may declare. */
@@ -22,7 +23,8 @@ export interface AcceptedFileType {
   mime: string;
   /**
    * Canonical extension, without the dot: the download name ends with it.
-   * For text, the file's own extension from `TEXT_EXTENSIONS` (`txt` in the table).
+   * For text, the file's own extension from `TEXT_EXTENSIONS` (`txt` in the table). Archives
+   * may keep the file's own (`servedType()` in server/utils/file-types.ts).
    */
   extension: string;
 }
@@ -46,6 +48,12 @@ export const ACCEPTED_FILE_TYPES: readonly AcceptedFileType[] = [
   { class: 'audio', mime: 'audio/ogg', extension: 'ogg' },
   { class: 'audio', mime: 'audio/wav', extension: 'wav' },
   { class: 'audio', mime: 'audio/flac', extension: 'flac' },
+  { class: 'archive', mime: 'application/zip', extension: 'zip' },
+  { class: 'archive', mime: 'application/gzip', extension: 'gz' },
+  { class: 'archive', mime: 'application/x-bzip2', extension: 'bz2' },
+  { class: 'archive', mime: 'application/x-xz', extension: 'xz' },
+  { class: 'archive', mime: 'application/x-7z-compressed', extension: '7z' },
+  { class: 'archive', mime: 'application/x-tar', extension: 'tar' },
 ];
 
 /**
@@ -61,10 +69,75 @@ export type TextExtension = (typeof TEXT_EXTENSIONS)[number];
  * A leading dot isn't an extension: `.txt` alone has none.
  */
 export function textExtension(name: string): TextExtension | undefined {
-  const dot = name.lastIndexOf('.');
-  if (dot <= 0) return undefined;
-  const extension = name.slice(dot + 1).toLowerCase();
+  const extension = lastExtension(name);
   return TEXT_EXTENSIONS.find((allowed) => allowed === extension);
+}
+
+/** The extension of `name`, lowercased, after the last dot; undefined without one. A leading dot isn't an extension. */
+export function lastExtension(name: string): string | undefined {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return undefined;
+  return name.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * Zips (and zip-based formats: docx, epub, …) keep their own extension, except these: refused
+ * with 415. Magic bytes can't tell a docx from an apk, and the OS acts on the extension once
+ * the file is downloaded, so a file is never served under a name the OS installs or runs.
+ * HTML and script hosts are here too: a zip's stored entries keep their raw bytes, and lenient
+ * parsers skip the binary around them, so a zip/HTML or zip/script polyglot can run when
+ * opened. Matched on the last extension, case-insensitive. Renaming before upload gets around
+ * it (accepted); reading the zip's own file names is #78. docs/decisions.md, 2026-12-06.
+ */
+export const EXECUTABLE_ZIP_EXTENSIONS = [
+  // Apps and packages
+  'apk',
+  'aab',
+  'xapk',
+  'jar',
+  'war',
+  'ipa',
+  'appx',
+  'msix',
+  'xpi',
+  'crx',
+  // Web pages and HTML applications
+  'html',
+  'htm',
+  'xhtml',
+  'shtml',
+  'svg',
+  'hta',
+  'mht',
+  'mhtml',
+  // Executables, scripts and shortcuts
+  'exe',
+  'msi',
+  'scr',
+  'com',
+  'bat',
+  'cmd',
+  'ps1',
+  'vbs',
+  'vbe',
+  'js',
+  'jse',
+  'wsf',
+  'wsh',
+  'sh',
+  'command',
+  'desktop',
+  'lnk',
+  'pif',
+  'cpl',
+  'reg',
+  'url',
+] as const;
+
+/** Whether a zip named `name` is refused: its last extension is on `EXECUTABLE_ZIP_EXTENSIONS`. */
+export function isExecutableZipName(name: string): boolean {
+  const extension = lastExtension(name);
+  return extension !== undefined && (EXECUTABLE_ZIP_EXTENSIONS as readonly string[]).includes(extension);
 }
 
 /**
@@ -93,6 +166,27 @@ export function rendersAsMarkdown(mime: string, name: string, size: number): boo
 /** Types browsers give text files (`File.type`). Only a client hint: stored types are canonical. */
 const BROWSER_TEXT_TYPES = ['text/markdown', 'text/csv', 'text/tab-separated-values', 'application/json'];
 
+/** Other names browsers and systems give the archive formats (`File.type`). Only a client hint. */
+const BROWSER_ARCHIVE_TYPES = [
+  'application/x-zip-compressed',
+  'application/x-zip',
+  'application/x-gzip',
+  'application/x-compressed-tar',
+  'application/x-bzip',
+  'application/x-bzip2-compressed-tar',
+  'application/x-xz-compressed-tar',
+  'application/x-gtar',
+];
+
+/** Archive extensions, for the file input's `accept` list: some systems give archives no type. */
+const ARCHIVE_EXTENSIONS = ['zip', 'gz', 'tgz', 'bz2', 'tbz2', 'xz', 'txz', '7z', 'tar'];
+
+/**
+ * Zip-based formats the file input offers too (the server takes any zip not refused by name).
+ * Only a hint: without them the picker greys out a `.docx`.
+ */
+const ZIP_DOCUMENT_EXTENSIONS = ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub', 'kmz', '3mf', 'sketch'];
+
 /** Other names browsers and systems give the audio formats (`File.type`). Only a client hint. */
 const BROWSER_AUDIO_TYPES = ['audio/mp3', 'audio/x-m4a', 'audio/x-wav', 'audio/wave', 'audio/x-flac', 'audio/opus'];
 
@@ -109,6 +203,7 @@ export function classForMime(mime: string): FileClass | undefined {
   const type = mime.toLowerCase();
   if (BROWSER_TEXT_TYPES.includes(type)) return 'text';
   if (BROWSER_AUDIO_TYPES.includes(type)) return 'audio';
+  if (BROWSER_ARCHIVE_TYPES.includes(type)) return 'archive';
   return acceptedFileType(type)?.class;
 }
 
@@ -131,7 +226,10 @@ export function capFor(mime: string, name = ''): number {
 
 /** The 415 for a file whose type isn't accepted. The File tab shows it too. */
 export const UNSUPPORTED_FILE_MESSAGE =
-  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC.";
+  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archives: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.";
+
+/** The 415 for a zip whose name ends in an extension on `EXECUTABLE_ZIP_EXTENSIONS`. The File tab shows it too. */
+export const EXECUTABLE_ZIP_MESSAGE = `Zip files with these extensions aren't accepted, because they would download as apps, scripts or web pages: ${EXECUTABLE_ZIP_EXTENSIONS.map((extension) => `.${extension}`).join(', ')}.`;
 
 /** The 415 for a video format browsers don't all play (MOV, Matroska, AVI, 3GP): converting them is #77. */
 export const UNSUPPORTED_VIDEO_MESSAGE = "This video format isn't supported yet. Upload an MP4 or WebM.";
@@ -148,6 +246,8 @@ export const FILE_ACCEPT = [
   'audio/x-m4a',
   ...TEXT_EXTENSIONS.map((extension) => `.${extension}`),
   ...AUDIO_EXTENSIONS.map((extension) => `.${extension}`),
+  ...ARCHIVE_EXTENSIONS.map((extension) => `.${extension}`),
+  ...ZIP_DOCUMENT_EXTENSIONS.map((extension) => `.${extension}`),
 ].join(',');
 
 const UNITS = ['KB', 'MB', 'GB'];

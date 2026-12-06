@@ -10,6 +10,7 @@ import { testEnv } from '../helpers/env';
 import {
   GPS_LATITUDE,
   ebml,
+  gzip,
   flac,
   jpeg,
   jpegWithMetadata,
@@ -21,11 +22,14 @@ import {
   pattern,
   pdf,
   png,
+  sevenZip,
   wav,
+  zip,
 } from '../helpers/files';
 import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
+import { EXECUTABLE_ZIP_MESSAGE } from '../../shared/utils/files';
 
 const ADMIN_SUB = 'files-admin';
 const OTHER_ADMIN_SUB = 'files-admin-2';
@@ -865,6 +869,80 @@ describe('file uploads', async () => {
       expect(audio).toContain('preload="metadata"');
       expect(audio).not.toContain('autoplay');
       expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+    });
+  });
+
+  describe('archives', () => {
+    it.each([
+      ['a zip', 'bundle.zip', () => zip(), 'application/zip', 'bundle.zip'],
+      ['a zip-based document', 'report.docx', () => zip(), 'application/zip', 'report.docx'],
+      ['a tar.gz', 'backup.tar.gz', () => gzip(), 'application/gzip', 'backup.tar.gz'],
+      ['a 7z', 'site.7z', () => sevenZip(), 'application/x-7z-compressed', 'site.7z'],
+    ])('stores %s and always serves it as an attachment', async (_, name, bytes, mime, downloadAs) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const sent = bytes();
+
+      const { key, res } = await upload(cookie, sent, name);
+
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toMatchObject({ mimeType: mime, size: sent.length, name });
+      const disposition = `attachment; filename="${downloadAs}"; filename*=UTF-8''${downloadAs}`;
+      for (const query of ['', '?download']) {
+        const served = await content(key, 'GET', query);
+        expect(served.status).toBe(200);
+        expect(served.raw.equals(sent)).toBe(true);
+        expect(served.headers).toMatchObject({
+          'content-type': mime,
+          'content-disposition': disposition,
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': CSP,
+        });
+        expect(served.headers['content-security-policy']).toContain('sandbox');
+      }
+      expect((await content(key, 'HEAD')).headers['content-disposition']).toBe(disposition);
+    });
+
+    it.each(['app.apk', 'lib.JAR', 'archive.zip.html'])(
+      'refuses a zip named %s with the 415 that lists the refused extensions, and tombstones the item',
+      async (name) => {
+        const { cookie } = await testLogin(ADMIN_SUB);
+
+        const { key, res } = await upload(cookie, zip(), name);
+
+        expect(res.status).toBe(415);
+        expect(JSON.parse(res.body).message).toBe(EXECUTABLE_ZIP_MESSAGE);
+        expect(EXECUTABLE_ZIP_MESSAGE).toContain('.apk, ');
+        expect(row(key)!.purged_at).toEqual(expect.any(Number));
+        expect(existsSync(filePath(key))).toBe(false);
+        expect(existsSync(partialPath(key))).toBe(false);
+      },
+    );
+
+    it('keeps a zip named with an executable extension before .zip', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, zip(), 'page.html.zip');
+
+      expect(res.status).toBe(200);
+      expect((await content(key)).headers['content-disposition']).toBe(
+        `attachment; filename="page.html.zip"; filename*=UTF-8''page.html.zip`,
+      );
+    });
+
+    it('shows an archive card on its view page: Download, never a preview', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, zip(), 'view.zip');
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(page.status).toBe(200);
+      expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+      expect(page.body).toContain('ZIP archive');
+      expect(page.body).not.toContain('<iframe');
+      expect(page.body).not.toContain('<img');
+      expect(page.body).not.toContain('<video');
+      expect(page.body).not.toContain('<audio');
+      expect(page.body).not.toContain('>Open<');
     });
   });
 

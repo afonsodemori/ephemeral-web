@@ -54,7 +54,7 @@ The class decides how a file is served and its size cap. The type is always dete
 | archive | zip, tar, gzip/tgz, bzip2, xz, 7z       | its own type, always `attachment`        | #75  |
 | video   | MOV, MKV, AVI, HEVC MP4 → H.264 MP4     | after transcoding                        | #77  |
 
-Not accepted: SVG (it can carry scripts), HTML, executables, anything not listed.
+Not accepted: SVG (it can carry scripts), HTML, executables, a zip named with an executable or script extension (Type detection), anything not listed.
 
 ## Data model
 
@@ -118,7 +118,20 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 
   An audio-only MP4 whose major brand is a video one (`isom`, `mp42`: what some Android recorders write) stays `video/mp4` and plays in `<video>`. Not accepted: AAC in ADTS (`.aac`, its frame header has layer `00`), Opus in WebM (a WebM is a video), MIDI, AIFF.
 
-- Download name: the sanitized original name (no path separators or control characters, at most 255 bytes) with the canonical extension of the detected type. `photo.png` that is really a JPEG is downloaded as `photo.jpg`.
+- Archives (#75), class `archive`, cap 100 MB. Download only: never extracted, listed or previewed, always served as `attachment`, so zip bombs don't apply. The signature table checks tar first: a tar starts with its first entry's name, which may look like another signature (`GIF89a.txt`).
+
+  | Format | Detection                                                                                                                                                              | Served as, downloaded as                                    |
+  | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+  | zip    | `50 4B 03 04` (a local file header) or `50 4B 05 06` (an empty zip)                                                                                                    | `application/zip`, its own extension (below)                |
+  | gzip   | `1F 8B 08` (deflate, the only method gzip defines)                                                                                                                     | `application/gzip`, `.gz`, or `.tgz` / `.tar.gz` kept       |
+  | bzip2  | `BZh`, a block size `1`–`9`, then the block magic `31 41 59 26 53 59` or the end-of-stream magic `17 72 45 38 50 90`. `BZh` alone is printable: a text file stays text | `application/x-bzip2`, `.bz2`, or `.tbz2` / `.tar.bz2` kept |
+  | xz     | `FD 37 7A 58 5A 00`                                                                                                                                                    | `application/x-xz`, `.xz`, or `.txz` / `.tar.xz` kept       |
+  | 7z     | `37 7A BC AF 27 1C`                                                                                                                                                    | `application/x-7z-compressed`, `.7z`                        |
+  | tar    | `ustar\0` (POSIX) or `ustar  \0` (GNU) at offset 257, so at least 263 bytes are read                                                                                   | `application/x-tar`, `.tar`                                 |
+
+  Zip-based formats (docx, xlsx, odt, epub, kmz, apk, jar, …) are zips by their bytes, and the bytes can't tell a document from an app. A zip keeps its own extension (`report.docx`) or gets `.zip` without one, except when its last extension (case ignored) is on `EXECUTABLE_ZIP_EXTENSIONS` (`shared/utils/files.ts`: apps and packages such as `apk`, `jar`, `ipa`, `msix`, `crx`; web pages and HTML applications such as `html`, `svg`, `hta`, `mht`; executables, scripts and shortcuts such as `exe`, `bat`, `ps1`, `js`, `sh`, `lnk`, `url`). Those get a 415 that lists every refused extension, so a file is never served under a name the OS installs or runs. `page.html.zip` is accepted, `archive.zip.html` isn't. Renaming before upload gets around it; reading the zip's own file names is #78.
+
+- Download name: the sanitized original name (no path separators or control characters, at most 255 bytes) with the canonical extension of the detected type. `photo.png` that is really a JPEG is downloaded as `photo.jpg`. An extension already before the replaced one isn't doubled: `site.7z.zip` that is a 7z is downloaded as `site.7z`.
 - `Content-Disposition` carries the name as an ASCII fallback plus `filename*=UTF-8''…` (RFC 5987). Names never appear in URLs or logs.
 
 ## Metadata
@@ -202,7 +215,7 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 | text    | a file card, plus Open and Download; rendered Markdown also gets Raw (`<content-url>?raw`, new tab) |
 | video   | `<video controls preload="metadata" playsinline>`, the browser's own player (below)                 |
 | audio   | `<audio controls preload="metadata">`, the browser's own player (below)                             |
-| archive | a file card with Download                                                                           |
+| archive | a file card (archive icon, name, size, format such as "ZIP archive"), Download as the main button   |
 
 Video (#73): the browser's own player, no library (Plyr and Vidstack only pay off with adaptive streaming, which is out of scope) and no autoplay. Full width, at most the viewport's height. Inside the element, a Download link is the fallback for a browser without `<video>`. Below it, since there's no codec check: "If the video doesn't play, download it."
 

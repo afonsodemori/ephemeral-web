@@ -123,6 +123,9 @@ describe('capFor', () => {
     ['video/webm', 'clip.webm', 100],
     ['audio/mpeg', 'song.mp3', 100],
     ['audio/x-m4a', 'memo.m4a', 100],
+    ['application/zip', 'bundle.zip', 100],
+    ['application/x-zip-compressed', 'bundle.zip', 100],
+    ['application/x-compressed-tar', 'backup.tar.gz', 100],
   ])('gives %j (%s) its class cap', (mime, name, megabytes) => {
     expect(capFor(mime, name)).toBe(megabytes * 1024 * 1024);
   });
@@ -134,13 +137,17 @@ describe('capFor', () => {
 });
 
 describe('accepted types', () => {
-  it('caps files at 100 MB (video, audio) and never accepts SVG, HTML or MOV', () => {
+  it('caps files at 100 MB (video, audio, archives) and never accepts SVG, HTML or MOV', () => {
     expect(MAX_FILE_BYTES).toBe(100 * 1024 * 1024);
     expect(FILE_ACCEPT).toBe(
       'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,text/plain,video/mp4,video/webm,' +
         'audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/flac,' +
+        'application/zip,application/gzip,application/x-bzip2,application/x-xz,application/x-7z-compressed,' +
+        'application/x-tar,' +
         'text/markdown,text/csv,application/json,audio/x-m4a,.txt,.md,.markdown,.csv,.tsv,.json,.log,' +
-        '.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac',
+        '.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac,' +
+        '.zip,.gz,.tgz,.bz2,.tbz2,.xz,.txz,.7z,.tar,' +
+        '.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.kmz,.3mf,.sketch',
     );
   });
 });

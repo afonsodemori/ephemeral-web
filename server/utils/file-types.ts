@@ -1,7 +1,7 @@
 // File type detection and file names. Spec: docs/specs/files.md (Type detection).
 // Pure, kept free of Nitro auto-imports so unit tests can import it.
 
-import { acceptedFileType, textExtension, type AcceptedFileType } from '../../shared/utils/files';
+import { acceptedFileType, lastExtension, textExtension, type AcceptedFileType } from '../../shared/utils/files';
 
 /** Bytes to read from the start of a file for detection. */
 export const DETECT_BYTES = 4096;
@@ -152,7 +152,28 @@ function isOggAudio(head: Uint8Array): boolean {
   return startsWith(head, [0x01, ...ascii('vorbis')], packet) || startsWith(head, ascii('OpusHead'), packet);
 }
 
+/**
+ * bzip2: `BZh`, a block size from `1` to `9`, then the first block's magic (the digits of pi)
+ * or, for an empty stream, the end-of-stream magic (the digits of sqrt(pi)). `BZh` alone is
+ * printable, so a text file starting with it stays text.
+ */
+function isBzip2(head: Uint8Array): boolean {
+  if (!startsWith(head, ascii('BZh')) || head.length < 10 || head[3]! < 0x31 || head[3]! > 0x39) return false;
+  return (
+    startsWith(head, [0x31, 0x41, 0x59, 0x26, 0x53, 0x59], 4) ||
+    startsWith(head, [0x17, 0x72, 0x45, 0x38, 0x50, 0x90], 4)
+  );
+}
+
+/** Where a tar header has its magic: POSIX `ustar\0` or GNU `ustar  \0`. Read at least 263 bytes. */
+const TAR_MAGIC_OFFSET = 257;
+
+const isTar = (head: Uint8Array) =>
+  startsWith(head, ascii('ustar\0'), TAR_MAGIC_OFFSET) || startsWith(head, ascii('ustar  \0'), TAR_MAGIC_OFFSET);
+
 const SIGNATURES: [mime: string, matches: (head: Uint8Array) => boolean][] = [
+  // First: a tar starts with its first entry's name, which may itself look like a signature (`GIF89a.txt`).
+  ['application/x-tar', isTar],
   ['image/jpeg', (h) => startsWith(h, [0xff, 0xd8, 0xff])],
   ['image/png', (h) => startsWith(h, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
   ['image/gif', (h) => startsWith(h, ascii('GIF87a')) || startsWith(h, ascii('GIF89a'))],
@@ -167,6 +188,13 @@ const SIGNATURES: [mime: string, matches: (head: Uint8Array) => boolean][] = [
   ['audio/ogg', isOggAudio],
   ['audio/wav', (h) => startsWith(h, ascii('RIFF')) && startsWith(h, ascii('WAVE'), 8)],
   ['audio/flac', (h) => startsWith(h, ascii('fLaC'))],
+  // A local file header, or the end of central directory record that an empty zip is.
+  ['application/zip', (h) => startsWith(h, [0x50, 0x4b, 0x03, 0x04]) || startsWith(h, [0x50, 0x4b, 0x05, 0x06])],
+  // ID, then the compression method: deflate (`08`) is the only one gzip defines.
+  ['application/gzip', (h) => startsWith(h, [0x1f, 0x8b, 0x08])],
+  ['application/x-bzip2', isBzip2],
+  ['application/x-xz', (h) => startsWith(h, [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00])],
+  ['application/x-7z-compressed', (h) => startsWith(h, [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])],
 ];
 
 /**
@@ -216,14 +244,32 @@ export function detectTextFile(bytes: Uint8Array, name: string): AcceptedFileTyp
 }
 
 /**
+ * Compressed tars keep their short form (`.tgz`): an archive with one of these extensions
+ * keeps it, and `.tar.gz` stays as it is since only its last extension is replaced.
+ */
+const KEPT_ARCHIVE_EXTENSIONS: Record<string, readonly string[]> = {
+  'application/gzip': ['gz', 'tgz'],
+  'application/x-bzip2': ['bz2', 'tbz2'],
+  'application/x-xz': ['xz', 'txz'],
+};
+
+/**
  * The `Content-Type` and download extension for a stored file. Text is always served as
  * UTF-8 plain text, under its own extension from the list (`notes.md` stays `.md`).
+ * A zip keeps its own extension (`report.docx`), or gets `.zip` without one: a zip named with
+ * an extension on `EXECUTABLE_ZIP_EXTENSIONS` was refused at upload. gzip, bzip2 and xz keep
+ * a compound tar extension (`.tgz`, `.tar.gz`); anything else gets the canonical one.
  */
 export function servedType(type: AcceptedFileType, fileName: string): { contentType: string; extension: string } {
   if (type.class === 'text') {
     return { contentType: 'text/plain; charset=utf-8', extension: textExtension(fileName) ?? type.extension };
   }
-  return { contentType: type.mime, extension: type.extension };
+
+  const own = lastExtension(fileName);
+  const keepsOwn =
+    own !== undefined &&
+    (type.mime === 'application/zip' || KEPT_ARCHIVE_EXTENSIONS[type.mime]?.includes(own) === true);
+  return { contentType: type.mime, extension: keepsOwn ? own : type.extension };
 }
 
 export const FILE_NAME_MAX_BYTES = 255;
@@ -254,11 +300,15 @@ export function sanitizeFileName(name: string): string {
 /**
  * The download name: the stored name with its last extension replaced by the
  * canonical one of the detected type. A leading dot isn't an extension (`.env` keeps it).
+ * When what's left already ends in that extension, it isn't doubled (`site.7z.zip` → `site.7z`).
  */
 export function downloadName(name: string, extension: string): string {
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;
-  return `${stem}.${extension}`;
+  const ending = `.${extension}`;
+  const stemDot = stem.length - ending.length;
+  if (stemDot > 0 && stem.slice(stemDot).toLowerCase() === ending) return stem;
+  return `${stem}${ending}`;
 }
 
 /** ASCII-only stand-in for `filename=`: accents dropped, anything else unsafe becomes `_`. */

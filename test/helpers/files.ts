@@ -1,4 +1,4 @@
-import { crc32, deflateSync } from 'node:zlib';
+import { crc32, deflateSync, gzipSync } from 'node:zlib';
 
 // Tiny files for upload tests. Detection reads only the leading bytes
 // (server/utils/file-types.ts), but the PNG, GIF and WebP are complete, valid images.
@@ -282,4 +282,92 @@ export function pdf(): Buffer {
     ].join('\n'),
     'latin1',
   );
+}
+
+/** A zip holding one stored (uncompressed) file, or an empty zip (only its end of central directory record). */
+export function zip(
+  entry: { name: string; data: Buffer } | null = { name: 'hello.txt', data: Buffer.from('hello\n') },
+) {
+  const end = (count: number, size: number, offset: number) => {
+    const record = Buffer.alloc(22);
+    record.writeUInt32LE(0x06054b50, 0);
+    record.writeUInt16LE(count, 8);
+    record.writeUInt16LE(count, 10);
+    record.writeUInt32LE(size, 12);
+    record.writeUInt32LE(offset, 16);
+    return record;
+  };
+  if (!entry) return end(0, 0, 0);
+
+  const name = Buffer.from(entry.name, 'utf8');
+  const crc = crc32(entry.data);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(10, 4); // version needed
+  local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(entry.data.length, 18);
+  local.writeUInt32LE(entry.data.length, 22);
+  local.writeUInt16LE(name.length, 26);
+
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4); // version made by
+  central.writeUInt16LE(10, 6); // version needed
+  central.writeUInt32LE(crc, 16);
+  central.writeUInt32LE(entry.data.length, 20);
+  central.writeUInt32LE(entry.data.length, 24);
+  central.writeUInt16LE(name.length, 28);
+
+  const body = Buffer.concat([local, name, entry.data]);
+  const directory = Buffer.concat([central, name]);
+  return Buffer.concat([body, directory, end(1, directory.length, body.length)]);
+}
+
+/** A tar holding one file: a ustar header (POSIX or GNU magic), the data padded to 512 bytes, two zero blocks. */
+export function tar({
+  name = 'hello.txt',
+  data = Buffer.from('hello\n'),
+  gnu = false,
+}: { name?: string; data?: Buffer; gnu?: boolean } = {}) {
+  const header = Buffer.alloc(512);
+  header.write(name, 0, 'utf8');
+  header.write('0000644\0', 100, 'ascii');
+  header.write('0000000\0', 108, 'ascii');
+  header.write('0000000\0', 116, 'ascii');
+  header.write(`${data.length.toString(8).padStart(11, '0')}\0`, 124, 'ascii');
+  header.write('00000000000\0', 136, 'ascii');
+  header.write('0', 156, 'ascii');
+  header.write(gnu ? 'ustar  \0' : 'ustar\x0000', 257, 'latin1');
+  header.fill(0x20, 148, 156); // the checksum counts its own field as spaces
+  const checksum = header.reduce((sum, byte) => sum + byte, 0);
+  header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
+
+  const padded = Buffer.alloc(Math.ceil(data.length / 512) * 512);
+  data.copy(padded);
+  return Buffer.concat([header, padded, Buffer.alloc(1024)]);
+}
+
+/** A gzip of `data` (a tar by default: a `.tar.gz`). */
+export function gzip(data: Buffer = tar()): Buffer {
+  return gzipSync(data);
+}
+
+/** An empty bzip2 stream: `BZh9`, the end-of-stream magic and a zero CRC. */
+export function bzip2(): Buffer {
+  return Buffer.from([0x42, 0x5a, 0x68, 0x39, 0x17, 0x72, 0x45, 0x38, 0x50, 0x90, 0x00, 0x00, 0x00, 0x00]);
+}
+
+/** The start of a bzip2 stream with data: `BZh9` and the first block's magic. Only a header. */
+export function bzip2Block(): Buffer {
+  return Buffer.from([0x42, 0x5a, 0x68, 0x39, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59, ...pattern(32)]);
+}
+
+/** An xz stream header (magic, flags, CRC32). Only a header. */
+export function xz(): Buffer {
+  return Buffer.from([0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00, 0x00, 0x04, 0xe6, 0xd6, 0xb4, 0x46, ...pattern(32)]);
+}
+
+/** A 7z signature header (magic, version 0.4). Only a header. */
+export function sevenZip(): Buffer {
+  return Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c, 0x00, 0x04, ...pattern(32)]);
 }
