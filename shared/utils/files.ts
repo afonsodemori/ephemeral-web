@@ -34,23 +34,39 @@ export function acceptedFileType(mime: string): AcceptedFileType | undefined {
   return ACCEPTED_FILE_TYPES.find((type) => type.mime === mime);
 }
 
+/** The class of an accepted MIME type, or undefined for anything else. */
+export function classForMime(mime: string): FileClass | undefined {
+  return acceptedFileType(mime.toLowerCase())?.class;
+}
+
+/**
+ * The size cap for a MIME type: its class's cap, or the largest cap for an unknown type.
+ * The form checks the browser's `file.type` with it before sending; the server decides from the bytes.
+ */
+export function capFor(mime: string): number {
+  const fileClass = classForMime(mime);
+  return fileClass ? FILE_CLASSES[fileClass].maxBytes : MAX_FILE_BYTES;
+}
+
 /** For a file input's `accept` attribute. Only a hint: the server checks the bytes. */
 export const FILE_ACCEPT = ACCEPTED_FILE_TYPES.map((type) => type.mime).join(',');
 
 const UNITS = ['KB', 'MB', 'GB'];
 
+/** One decimal under 10, whole numbers from 10 up. */
+const roundSize = (value: number) => (value < 10 ? Math.round(value * 10) / 10 : Math.round(value));
+
 /** Bytes in binary units with the app's labels (1 KB = 1024 bytes): `512 B`, `1.5 KB`, `20 MB`. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
 
-  let value = bytes;
-  let unit = '';
-  for (const next of UNITS) {
+  let value = bytes / 1024;
+  let unit = 0;
+  // Moves up on the rounded value, so 1023.99 KB shows as `1 MB`, never `1024 KB`.
+  while (roundSize(value) >= 1024 && unit < UNITS.length - 1) {
     value /= 1024;
-    unit = next;
-    if (value < 1024) break;
+    unit++;
   }
 
-  const rounded = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
-  return `${rounded} ${unit}`;
+  return `${roundSize(value)} ${UNITS[unit]}`;
 }

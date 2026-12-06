@@ -4,6 +4,12 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-06
 
+- **The dashboard uploads files, and `/view/:key` previews images** (#68). Points settled while implementing it:
+  - A file dropped on the File tab whose browser type isn't in the accepted list is refused in the browser, with the same message as the server's 415. `UFileUpload` filters dropped files by `accept` before the form sees them. A file picked with the dialog (where "All files" can be chosen) still goes to the server, which decides from the bytes.
+  - `formatBytes()` moves to the next unit on the rounded value, so a size just under 1 MB shows as `1 MB`, not `1024 KB`.
+  - The 404/410 description on `/view/:key` became "Links, pastes and files on Ephemeral expire.", along with the titles.
+  - `vue/html-self-closing` is off. The view page's `<img>` is the first void element in a template: Prettier writes it as `<img />` and the rule warned about it. Formatting belongs to Prettier.
+
 - **Images are stored and served from the user-content host** (#67). Points the issue left open, settled while implementing it:
   - One attempt per key. A `PUT` without `Content-Length` (411) also tombstones the item, like every other failure once the owner's request is accepted. Only the 409 for a second request in flight changes nothing, since the first one is still running. The client (#68) always sends a length, so a retry needs a new create, which is cheap.
   - Finishing an upload renames the file and marks the item uploaded in the same tick (`renameSync`, then the synchronous update). The orphan sweep can then delete every finished file whose item isn't live without racing an upload that is finishing.

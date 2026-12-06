@@ -369,8 +369,8 @@ describe('file uploads', async () => {
       const page = await request(`/view/${key}`, { host: hosts.app });
       expect(page.status).toBe(200);
       expect(page.body).toContain('listed.png');
-      expect(page.body).toContain('Open file');
-      expect(page.body).toContain(`http://${hosts.content}/${key}`);
+      expect(page.body).toContain(`src="http://${hosts.content}/${key}"`);
+      expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
 
       const list = await request('/api/items', { host: hosts.app, headers: { cookie } });
       const listed = (JSON.parse(list.body) as { key: string }[]).find((item) => item.key === key);
