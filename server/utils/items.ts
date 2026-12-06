@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 
@@ -61,23 +61,42 @@ export function purgeExpired(db: Db, now = new Date()): { purged: number; fileKe
   return { purged: rows.length, fileKeys: rows.filter((row) => row.kind === 'file').map((row) => row.key) };
 }
 
-/** How long a file may stay pending (bytes not finished) before the hourly task gives up on it. */
-export const ABANDONED_UPLOAD_MS = 6 * 60 * 60 * 1000;
+/** How long a pending file may go without a chunk before the hourly task gives up on it. */
+export const ABANDONED_UPLOAD_MS = 24 * 60 * 60 * 1000;
+
+/** Whether an upload whose last chunk arrived at `lastActivity` (its creation, before any) is abandoned. */
+export function isAbandoned(lastActivity: Date, now = new Date()): boolean {
+  return lastActivity.getTime() < now.getTime() - ABANDONED_UPLOAD_MS;
+}
+
+/** SQL for a pending file: bytes not finished, not tombstoned. Keep in step with isPending() (server/utils/uploads.ts). */
+const pendingCondition = () => and(eq(items.kind, 'file'), isNull(items.uploadedAt), isNull(items.purgedAt));
+
+/** Every pending file's key and creation time. The caller reads their partial files' `mtime`s. */
+export function pendingUploads(db: Db): { key: string; createdAt: Date }[] {
+  return db.select({ key: items.key, createdAt: items.createdAt }).from(items).where(pendingCondition()).all();
+}
+
+/** SQLite allows at most 32766 bound parameters; stay far below it. */
+const KEY_BATCH = 500;
 
 /**
- * Tombstones pending files (`uploadedAt` null) created more than `ABANDONED_UPLOAD_MS`
- * ago. Returns their keys: the caller deletes their partial files (removeUpload()).
+ * Tombstones the given pending files: the keys the caller found idle (idleUploadKeys()).
+ * Keys that stopped being pending meanwhile are skipped. Returns the keys tombstoned:
+ * the caller deletes their partial files (removeUpload()).
  */
-export function purgeAbandonedUploads(db: Db, now = new Date()): string[] {
-  const cutoff = new Date(now.getTime() - ABANDONED_UPLOAD_MS);
-
-  return db
-    .update(items)
-    .set({ ...WIPED, purgedAt: now })
-    .where(and(eq(items.kind, 'file'), isNull(items.uploadedAt), isNull(items.purgedAt), lt(items.createdAt, cutoff)))
-    .returning({ key: items.key })
-    .all()
-    .map((row) => row.key);
+export function purgeAbandonedUploads(db: Db, keys: string[], now = new Date()): string[] {
+  const purged: string[] = [];
+  for (let i = 0; i < keys.length; i += KEY_BATCH) {
+    const rows = db
+      .update(items)
+      .set({ ...WIPED, purgedAt: now })
+      .where(and(inArray(items.key, keys.slice(i, i + KEY_BATCH)), pendingCondition()))
+      .returning({ key: items.key })
+      .all();
+    purged.push(...rows.map((row) => row.key));
+  }
+  return purged;
 }
 
 /** Items (any kind) the user created strictly after `since`. Used by the create quota. */
@@ -183,6 +202,21 @@ export function deleteOwnItem(db: Db, key: string, userId: number, now = new Dat
     .update(items)
     .set({ ...WIPED, deletedAt: now, purgedAt: now })
     .where(and(eq(items.key, key), eq(items.createdBy, userId), liveCondition(now)))
+    .run();
+
+  return result.changes > 0;
+}
+
+/**
+ * Owner cancel of an upload: like deleteOwnItem(), for the user's own pending file
+ * (bytes not finished), which isn't live yet. Disabled files are left to their expiry.
+ * The caller deletes the partial file (removeUpload()). Returns false otherwise.
+ */
+export function cancelOwnUpload(db: Db, key: string, userId: number, now = new Date()): boolean {
+  const result = db
+    .update(items)
+    .set({ ...WIPED, deletedAt: now, purgedAt: now })
+    .where(and(eq(items.key, key), eq(items.createdBy, userId), isNull(items.disabledAt), pendingCondition()))
     .run();
 
   return result.changes > 0;

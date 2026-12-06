@@ -24,6 +24,9 @@ export default defineNuxtConfig({
     uploadsDir: '.data/uploads',
     // A create is refused (507) if the file would leave less free space than this. Override: NUXT_UPLOADS_MIN_FREE_BYTES.
     uploadsMinFreeBytes: 2 * 1024 * 1024 * 1024,
+    // Most bytes one upload request (a chunk) carries, sent to the client by POST /api/files.
+    // Keep the app host proxy's body limit a little above it. Override: NUXT_UPLOAD_CHUNK_BYTES.
+    uploadChunkBytes: 10 * 1024 * 1024,
     // Comma-separated `provider:id` entries, e.g. google:1234 (NUXT_ADMIN_USERS). Read only through isAdmin().
     adminUsers: '',
     // Abuse report emails through Resend (server/utils/notify.ts). Without the API key

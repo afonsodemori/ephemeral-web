@@ -156,7 +156,7 @@ proxy_set_header Host $host;
 proxy_set_header X-Real-IP $remote_addr;
 ```
 
-On the app host, `client_max_body_size` must be at least `55m`: a file arrives in one request, and PDFs, the largest class, are capped at 50 MB. Later upload steps raise it (see [specs/files.md](specs/files.md#server-requirements)). Timeouts must allow slow uploads.
+On the app host, `client_max_body_size` must be at least `16m`: files arrive in chunks of at most 10 MiB (`NUXT_UPLOAD_CHUNK_BYTES`), so the limit only needs to sit a little above the chunk size, whatever the file's size (see [specs/files.md](specs/files.md#upload-protocol)). Raise it with the chunk size if that ever changes. Timeouts must allow a chunk to arrive over a slow connection.
 
 The report form rate-limits per IP, read from `X-Real-IP`. `X-Forwarded-For` isn't used: proxies append to it, so its first entry is whatever the client sent. If a CDN sits in front of the proxy, the proxy must first restore the visitor's IP from the CDN's header, trusting it only from the CDN's address ranges. Otherwise every visitor shares the CDN's few addresses. For Cloudflare with nginx, that means `real_ip_header CF-Connecting-IP;` plus one `set_real_ip_from` per range in <https://www.cloudflare.com/ips/>.
 

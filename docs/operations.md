@@ -80,7 +80,7 @@ FROM items WHERE kind = 'file'
 ORDER BY created_at DESC;
 ```
 
-`uploaded` is empty while the bytes are still arriving. The hourly task gives up on uploads still unfinished after 6 hours.
+`uploaded` is empty while the bytes are still arriving. The hourly task gives up on an upload after 24 hours without a chunk.
 
 ### Remove a file's bytes at once
 

@@ -9,7 +9,7 @@ export default defineTask({
     const db = useDb();
     const now = new Date();
     const { purged, fileKeys } = purgeExpired(db, now);
-    const abandonedKeys = purgeAbandonedUploads(db, now);
+    const abandonedKeys = purgeAbandonedUploads(db, await idleUploadKeys(db, now), now);
 
     // The DB is updated first: a crash before the unlink leaves orphans, which the sweep removes.
     await Promise.all([...fileKeys, ...abandonedKeys].map(removeUpload));

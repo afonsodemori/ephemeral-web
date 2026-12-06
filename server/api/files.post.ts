@@ -1,7 +1,7 @@
 import { fileSchema } from '#shared/schemas/file';
 
 // Step 1 of an upload: checks the metadata and reserves the key with a pending item.
-// The bytes follow with PUT /api/files/:key/content. Rules: docs/specs/files.md (Upload protocol).
+// The bytes follow in chunks with PATCH /api/files/:key/content. Rules: docs/specs/files.md (Upload protocol).
 
 /** The metadata is small: a name of at most 255 characters, JSON-escaped up to 6×. */
 const MAX_BODY_BYTES = 16 * 1024;
@@ -36,6 +36,6 @@ export default defineEventHandler(async (event) => {
     customKey,
   );
 
-  // One request carries the whole file until chunks (#72).
-  return { key: item.key, chunkSize: MAX_FILE_BYTES };
+  // The client sends chunks of at most this many bytes: it never hardcodes the size.
+  return { key: item.key, chunkSize: Number(useRuntimeConfig(event).uploadChunkBytes) };
 });

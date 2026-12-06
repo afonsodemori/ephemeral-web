@@ -15,7 +15,8 @@
   import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
   // Two steps, as docs/specs/files.md (Upload protocol) describes: POST /api/files
-  // checks the metadata and reserves the key, then PUT sends the bytes with progress.
+  // checks the metadata and reserves the key, then PATCH requests send the bytes in chunks,
+  // with progress, resuming after a network error. Cancel deletes the pending upload.
   // The server checks the role, the type and the size again: the checks here are hints.
 
   interface CreatedFile {
@@ -59,6 +60,8 @@
   const loading = ref(false);
   /** 0 to 1 while the bytes are being sent, null otherwise. */
   const progress = ref<number | null>(null);
+  /** True while waiting to retry after a network or server error. */
+  const retrying = ref(false);
   const error = ref<string | null>(null);
   const created = ref<CreatedFile | null>(null);
   const copied = ref<CopyField | null>(null);
@@ -98,29 +101,38 @@
     controller = new AbortController();
     const { signal } = controller;
 
+    /** The reserved key, from POST /api/files until the upload finishes: deleted on Cancel or failure. */
+    let pendingKey: string | null = null;
+
     try {
-      const { key } = await $fetch<{ key: string }>('/api/files', {
+      const { key, chunkSize } = await $fetch<{ key: string; chunkSize: number }>('/api/files', {
         method: 'POST',
         body: { name: file.name, size: file.size, expiry, expiresAt, customKey },
         signal,
       });
+      pendingKey = key;
 
       progress.value = 0;
-      created.value = await putFile<CreatedFile>(
-        `/api/files/${encodeURIComponent(key)}/content`,
-        file,
-        (fraction) => (progress.value = fraction),
+      created.value = await uploadInChunks<CreatedFile>(file, key, chunkSize, {
+        onProgress: (fraction) => (progress.value = fraction),
+        onRetrying: (value) => (retrying.value = value),
         signal,
-      );
+      });
+      pendingKey = null;
       emit('created');
       form.value.file = null;
       form.value.customKey = undefined;
       copied.value = null;
     } catch (e) {
-      // Cancelled: the server tombstones the item when the request breaks.
+      // Cancelled, or failed for good: the form can't resume it, so tombstone the pending item and
+      // delete its partial file (a 404 if the server already did). Best effort: the hourly task
+      // gives up on an upload idle for 24 hours anyway.
+      if (pendingKey) {
+        $fetch(`/api/items/${encodeURIComponent(pendingKey)}`, { method: 'DELETE' }).catch(() => {});
+      }
       if (signal.aborted) return;
-      // A taken key marks the key field, and nothing is uploaded.
-      if ((e as { statusCode?: number }).statusCode === 409) {
+      // A taken key (POST /api/files answered 409) marks the key field, and nothing is uploaded.
+      if (!pendingKey && (e as { statusCode?: number }).statusCode === 409) {
         formRef.value?.setErrors([{ name: 'customKey', message: CUSTOM_KEY_TAKEN_MESSAGE }], 'customKey');
         return;
       }
@@ -128,6 +140,7 @@
     } finally {
       loading.value = false;
       progress.value = null;
+      retrying.value = false;
       controller = null;
     }
   }
@@ -196,7 +209,7 @@
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
       <div v-if="progress !== null" class="space-y-1">
         <UProgress :model-value="Math.round(progress * 100)" />
-        <p class="text-sm text-muted">Uploading… {{ Math.round(progress * 100) }}%</p>
+        <p class="text-sm text-muted">{{ retrying ? 'Retrying…' : 'Uploading…' }} {{ Math.round(progress * 100) }}%</p>
       </div>
       <div class="flex gap-2">
         <UButton type="submit" :loading="loading" :disabled="tooLarge" label="Upload file" />

@@ -80,13 +80,20 @@ Two steps, so the metadata (expiry, custom key, quota, disk space) is checked be
    - It runs the same checks as links and pastes: `resolveExpiry()`, `assertCustomKeyAllowed()`, `enforceCreateQuota()`, `insertItem()` (409 on a taken key).
    - It also checks that `size` fits under the largest class cap and that the disk keeps its reserve (Lifecycle and disk).
    - It inserts a pending item (`kind = 'file'`, `uploaded_at` null), which reserves the key, and returns `{ key, chunkSize }`.
-2. `PUT /api/files/:key/content` (owner only, raw body, `Content-Length` = the declared size): the body is streamed to `.partial/<key>`, counted, and never buffered in memory.
-   - Anything but the creator's own pending file answers 404, so keys can't be probed. A second request while one is in flight answers 409 (an in-memory set of keys) and changes nothing.
-   - Once it's complete, the type is detected and checked against the class cap. Images lose their metadata (Metadata), and `file_size` becomes the stripped size. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt }`.
-   - One attempt per key: on any failure (no `Content-Length` 411, a `Content-Length` other than the declared size 400, wrong type or an image the stripper can't read 415, too large 413, size mismatch 400, aborted request), the partial file is deleted and the item tombstoned. The key stays used, as every key does.
-3. Chunks (#72) replace the single `PUT` with `PATCH /api/files/:key/content` plus an `Upload-Offset` header, appended in order, and `HEAD` returns the current offset. The offset is the size of the partial file, so no column is needed. `chunkSize` is 10 MiB, sent by the server so the client never hardcodes it.
+2. The bytes, in chunks (#72): our own small protocol, modeled on the core of tus, with no dependency. `chunkSize` is `runtimeConfig.uploadChunkBytes` (env `NUXT_UPLOAD_CHUNK_BYTES`, 10 MiB), sent by `POST /api/files` so the client never hardcodes it. Every size takes the same path: a small file is one chunk. Anything but the creator's own pending file (not disabled, not expired) answers 404, so keys can't be probed.
+   - `PATCH /api/files/:key/content`, headers `Upload-Offset: <n>` and `Content-Length`, raw body = the next bytes. The body is streamed and appended to `.partial/<key>`, counted, and never buffered in memory.
+     - Checked before the body is read (`checkChunk()`, `server/utils/upload-chunks.ts`), in this order: no `Content-Length` 411, a malformed `Content-Length` or `Upload-Offset` 400, a body over `chunkSize` 413, an `Upload-Offset` other than the current offset 409 (the real offset in the response's `Upload-Offset` header), `offset + length` past the declared size 400. A refused chunk changes nothing.
+     - **The offset is the partial file's size on disk**, so there's no column. A chunk cut off mid-request leaves only the bytes that arrived, in order, and the item stays pending. The client asks `HEAD` and continues from there.
+     - One request per key at a time: a second `PATCH` while one is in flight answers 409 without an `Upload-Offset` (an in-memory set of keys, released once the partial file is closed) and changes nothing.
+     - An intermediate chunk answers 204 with the new `Upload-Offset`.
+     - The chunk that completes the file (an empty one too, if the bytes all arrived before a failure) finishes it: the type is detected and checked against the class cap. Images lose their metadata (Metadata), and `file_size` becomes the stripped size. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers 200 with `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt }`.
+     - A failure while finishing (wrong type or an image the stripper can't read 415, too large for its type 413, tombstoned meanwhile 410) deletes the partial file and tombstones the item. The key stays used, as every key does.
+   - `HEAD /api/files/:key/content` answers 204 with `Upload-Offset` (the current offset) and `Upload-Length` (the declared size).
+   - The single `PUT` of #67 is gone.
+3. In the page (`uploadInChunks()`, `app/utils/upload.ts`): chunks go one after another. After a network error, a 5xx or a 409 without an offset, the client waits 1, 2, 4, 8 and 16 s (5 tries, counted again from zero after each acknowledged chunk), asks `HEAD` for the offset and continues; it shows "Retrying…" meanwhile. After a 409 with an offset, it continues from that offset. Progress is the bytes acknowledged plus the current chunk's progress. Resuming after reloading the page is out of scope.
+4. Cancel: `DELETE /api/items/:key` also accepts the owner's pending file (`cancelOwnUpload()`). It tombstones the item (`deleted_at` and `purged_at` set) and deletes the partial file. The form calls it on Cancel, and after any failure it can't resume from.
 
-The hourly task tombstones pending uploads that never finish (6 hours after create until #72, then 24 hours without a chunk) and deletes their partial files. Finishing an upload re-checks that the item is still pending, so an upload tombstoned mid-request is discarded, not revived.
+The hourly task tombstones pending uploads idle for 24 hours and deletes their partial files: no chunk since then (the partial file's `mtime`), or, before the first byte, created before then. A key with a chunk in flight is skipped. Finishing an upload re-checks that the item is still pending, so an upload tombstoned mid-request is discarded, not revived. An intermediate chunk that ends after its item was tombstoned deletes the partial file.
 
 ## Type detection
 
@@ -205,7 +212,7 @@ Sizes, one constant table in `shared/utils/files.ts`, checked on create (declare
 | audio   | 100 MB |
 | archive | 100 MB |
 
-- Until chunks (#72), a file arrives in one request, so the largest single request is the PDF cap.
+- Since chunks (#72), the largest single request is the chunk size (10 MiB), whatever the cap.
 - Expiry, custom keys and the create quota follow the MVP rules for the creator's role. Files count toward the same quota.
 - #78 adds caps by role and a per-user storage quota (the sum of live `file_size`).
 
@@ -221,7 +228,7 @@ Sizes, one constant table in `shared/utils/files.ts`, checked on create (declare
 
 To add to [deployment.md](../deployment.md) by the step that needs them:
 
-- Reverse proxy, app host: `client_max_body_size` at least the largest single request: 25 MB while only images are accepted (#67), 55 MB once PDFs are (#70), then a little above the chunk size (16 MB) after #72. The default (1 MB) refuses every upload. Timeouts must allow slow uploads.
+- Reverse proxy, app host: `client_max_body_size` at least the largest single request: 25 MB while only images are accepted (#67), 55 MB once PDFs are (#70), then a little above the chunk size (`16m`) since #72. The default (1 MB) refuses every upload. Timeouts must allow slow uploads.
 - Staging: the content host is behind Zero Trust, and the app embeds it cross-site, where the access cookie (SameSite=Lax) isn't sent. #68 checks it. The content host's access policy likely needs SameSite=None or a bypass.
 - Backups now include the uploads folder, much larger than the database.
 - #77: the image grows by ffmpeg (a few hundred MB), and transcoding uses CPU for minutes per video.

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,8 @@ import { DAY_MS, seed } from '../helpers/seed';
 const ADMIN_SUB = 'files-admin';
 const OTHER_ADMIN_SUB = 'files-admin-2';
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
+/** NUXT_UPLOAD_CHUNK_BYTES in testEnv(). */
+const CHUNK = 64 * 1024;
 const TEXT_MAX_BYTES = 5 * 1024 * 1024;
 const CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
 const MARKDOWN_CSP =
@@ -60,28 +62,51 @@ describe('file uploads', async () => {
     });
   }
 
-  function put(key: string, body: Buffer, cookie: string, headers: http.OutgoingHttpHeaders = {}) {
+  function patch(key: string, body: Buffer, offset: number, cookie: string, headers: http.OutgoingHttpHeaders = {}) {
     return request(`/api/files/${key}/content`, {
       host: hosts.app,
-      method: 'PUT',
-      headers: { 'content-type': 'application/octet-stream', cookie, ...headers },
+      method: 'PATCH',
+      headers: { 'content-type': 'application/octet-stream', 'upload-offset': String(offset), cookie, ...headers },
       body,
     });
   }
 
-  /** Creates a file and sends its bytes. */
+  function head(key: string, cookie: string) {
+    return request(`/api/files/${key}/content`, { host: hosts.app, method: 'HEAD', headers: { cookie } });
+  }
+
+  /** Sends `bytes` from `offset` in chunks of `CHUNK`. Returns every response, stopping at the first that isn't 204. */
+  async function sendChunks(key: string, bytes: Buffer, cookie: string, offset = 0) {
+    const responses = [];
+    do {
+      const res = await patch(key, bytes.subarray(offset, offset + CHUNK), offset, cookie);
+      responses.push(res);
+      if (res.status !== 204) break;
+      offset = Number(res.headers['upload-offset']);
+    } while (offset < bytes.length);
+    return responses;
+  }
+
+  /** Creates a file and sends its bytes in chunks. `res` is the last response. */
   async function upload(cookie: string, bytes: Buffer, name = 'photo.png', extra: Record<string, unknown> = {}) {
     const created = await create({ name, size: bytes.length, ...extra }, cookie);
     expect(created.status).toBe(200);
     const { key } = JSON.parse(created.body) as { key: string };
-    return { key, res: await put(key, bytes, cookie) };
+    const responses = await sendChunks(key, bytes, cookie);
+    return { key, res: responses.at(-1)! };
+  }
+
+  async function createKey(cookie: string, size: number, name = 'notes.txt') {
+    const created = await create({ name, size }, cookie);
+    expect(created.status).toBe(200);
+    return (JSON.parse(created.body) as { key: string }).key;
   }
 
   const content = (key: string, method = 'GET', query = '') =>
     request(`/${key}${query}`, { host: hosts.content, method });
 
-  /** Starts a PUT and sends only `first` bytes of the body. The caller ends or aborts it. */
-  function startPut(key: string, body: Buffer, first: number, cookie: string) {
+  /** Starts a PATCH of `body` at `offset` and sends only `first` bytes of it. The caller ends or aborts it. */
+  function startPatch(key: string, body: Buffer, offset: number, first: number, cookie: string) {
     const server = new URL(url('/'));
     let req!: http.ClientRequest;
     const response = new Promise<number>((resolve, reject) => {
@@ -90,8 +115,8 @@ describe('file uploads', async () => {
           hostname: server.hostname,
           port: server.port,
           path: `/api/files/${key}/content`,
-          method: 'PUT',
-          headers: { host: hosts.app, cookie, 'content-length': body.length },
+          method: 'PATCH',
+          headers: { host: hosts.app, cookie, 'content-length': body.length, 'upload-offset': String(offset) },
         },
         (res) => {
           res.resume();
@@ -103,6 +128,12 @@ describe('file uploads', async () => {
     req.write(body.subarray(0, first));
     return { req, response, finish: () => req.end(body.subarray(first)) };
   }
+
+  /** Readable text, different on every line, `size` bytes long. */
+  const text = (size: number) =>
+    Buffer.from(
+      Array.from({ length: Math.ceil(size / 16) }, (_, i) => `line ${String(i).padStart(10, '0')}\n`).join(''),
+    ).subarray(0, size);
 
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -133,7 +164,7 @@ describe('file uploads', async () => {
 
       expect(res.status).toBe(200);
       const body = JSON.parse(res.body);
-      expect(body).toEqual({ key: expect.stringMatching(/^[0-9A-Za-z]{7,8}$/), chunkSize: MAX_FILE_BYTES });
+      expect(body).toEqual({ key: expect.stringMatching(/^[0-9A-Za-z]{7,8}$/), chunkSize: CHUNK });
       expect(row(body.key)).toMatchObject({
         kind: 'file',
         file_name: 'My photo.png',
@@ -154,7 +185,7 @@ describe('file uploads', async () => {
     });
   });
 
-  describe('PUT /api/files/:key/content', () => {
+  describe('PATCH /api/files/:key/content', () => {
     it('stores a PNG and returns its metadata', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const bytes = png();
@@ -219,8 +250,8 @@ describe('file uploads', async () => {
     it('sends ?download as an attachment under the detected type’s extension', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       // A JPEG named .png: the detected type wins.
-      const { key, res: putRes } = await upload(cookie, jpeg(), 'holiday.png');
-      expect(JSON.parse(putRes.body).mimeType).toBe('image/jpeg');
+      const { key, res: uploadRes } = await upload(cookie, jpeg(), 'holiday.png');
+      expect(JSON.parse(uploadRes.body).mimeType).toBe('image/jpeg');
 
       const res = await content(key, 'GET', '?download');
 
@@ -236,16 +267,16 @@ describe('file uploads', async () => {
       const bytes = jpegWithMetadata({ orientation: 6 });
       expect(bytes.includes(GPS_LATITUDE)).toBe(true);
 
-      const { key, res: putRes } = await upload(cookie, bytes, 'phone.jpg');
+      const { key, res: uploadRes } = await upload(cookie, bytes, 'phone.jpg');
 
-      expect(putRes.status).toBe(200);
+      expect(uploadRes.status).toBe(200);
       const res = await content(key);
       expect(res.status).toBe(200);
       expect(res.raw.length).toBeLessThan(bytes.length);
       expect(res.raw.includes(GPS_LATITUDE)).toBe(false);
       expect(res.raw.includes('TestCam')).toBe(false);
       expect(res.headers['content-length']).toBe(String(res.raw.length));
-      expect(JSON.parse(putRes.body).size).toBe(res.raw.length);
+      expect(JSON.parse(uploadRes.body).size).toBe(res.raw.length);
       expect(row(key)!.file_size).toBe(res.raw.length);
     });
 
@@ -290,63 +321,198 @@ describe('file uploads', async () => {
       expect((await create({ name: 'again.png', size: 10, customKey }, cookie)).status).toBe(409);
     });
 
-    it('refuses a Content-Length that differs from the declared size with 400', async () => {
+    it('sends a file in 3 chunks (204, 204, 200) and serves identical bytes', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const bytes = png();
-      const created = await create({ name: 'a.png', size: bytes.length }, cookie);
-      const { key } = JSON.parse(created.body);
+      const bytes = text(2 * CHUNK + 1000);
+      const key = await createKey(cookie, bytes.length);
 
-      const res = await put(key, bytes.subarray(0, bytes.length - 1), cookie);
+      const responses = await sendChunks(key, bytes, cookie);
 
-      expect(res.status).toBe(400);
-      expect(row(key)!.purged_at).toEqual(expect.any(Number));
+      expect(responses.map((r) => r.status)).toEqual([204, 204, 200]);
+      expect(responses.map((r) => r.headers['upload-offset'])).toEqual([
+        String(CHUNK),
+        String(2 * CHUNK),
+        String(bytes.length),
+      ]);
+      expect(JSON.parse(responses[2]!.body)).toMatchObject({ key, size: bytes.length, mimeType: 'text/plain' });
+      expect(existsSync(partialPath(key))).toBe(false);
+      const res = await content(key);
+      expect(res.status).toBe(200);
+      expect(res.raw.equals(bytes)).toBe(true);
     });
 
-    it('answers 404 for someone else’s key and for a second PUT', async () => {
+    it('answers HEAD with the offset and the declared length', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const other = await testLogin(OTHER_ADMIN_SUB);
-      const bytes = png();
-      const created = await create({ name: 'a.png', size: bytes.length }, cookie);
-      const { key } = JSON.parse(created.body);
+      const bytes = text(CHUNK + 10);
+      const key = await createKey(cookie, bytes.length);
 
-      expect((await put(key, bytes, other.cookie)).status).toBe(404);
-      // Untouched: the owner can still upload.
+      const before = await head(key, cookie);
+      expect(before.status).toBe(204);
+      expect(before.headers).toMatchObject({ 'upload-offset': '0', 'upload-length': String(bytes.length) });
+      expect(before.headers['cache-control']).toBe('no-store');
+
+      expect((await patch(key, bytes.subarray(0, CHUNK), 0, cookie)).status).toBe(204);
+      const after = await head(key, cookie);
+      expect(after.headers).toMatchObject({ 'upload-offset': String(CHUNK), 'upload-length': String(bytes.length) });
+
+      // Not for someone else, nor once finished.
+      expect((await head(key, (await testLogin(OTHER_ADMIN_SUB)).cookie)).status).toBe(404);
+      expect((await patch(key, bytes.subarray(CHUNK), CHUNK, cookie)).status).toBe(200);
+      expect((await head(key, cookie)).status).toBe(404);
+    });
+
+    it('finishes with an empty chunk a file whose bytes all arrived (the last response was lost)', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = Buffer.from('hello\n');
+      const key = await createKey(cookie, bytes.length);
+      writeFileSync(partialPath(key), bytes);
+
+      expect((await head(key, cookie)).headers['upload-offset']).toBe(String(bytes.length));
+      const res = await patch(key, Buffer.alloc(0), bytes.length, cookie);
+
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toMatchObject({ key, mimeType: 'text/plain', size: bytes.length });
+      expect((await content(key)).raw.equals(bytes)).toBe(true);
+    });
+
+    it('refuses a wrong Upload-Offset with 409 and the real offset, and keeps the upload', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = text(CHUNK + 10);
+      const key = await createKey(cookie, bytes.length);
+      expect((await patch(key, bytes.subarray(0, CHUNK), 0, cookie)).status).toBe(204);
+
+      for (const offset of [0, CHUNK + 5]) {
+        const res = await patch(key, bytes.subarray(CHUNK), offset, cookie);
+        expect(res.status, String(offset)).toBe(409);
+        expect(res.headers['upload-offset'], String(offset)).toBe(String(CHUNK));
+      }
+
       expect(row(key)!.purged_at).toBeNull();
-      expect((await put(key, bytes, cookie)).status).toBe(200);
-      expect((await put(key, bytes, cookie)).status).toBe(404);
-      expect((await put('nope1234', bytes, cookie)).status).toBe(404);
+      expect((await patch(key, bytes.subarray(CHUNK), CHUNK, cookie)).status).toBe(200);
     });
 
-    it('refuses a second PUT while one is in flight with 409', async () => {
+    it('refuses a chunk over the chunk size (413) or past the declared size (400), and keeps the upload', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = text(CHUNK + 10);
+      const key = await createKey(cookie, bytes.length);
+
+      expect((await patch(key, bytes.subarray(0, CHUNK + 1), 0, cookie)).status).toBe(413);
+      expect((await patch(key, bytes.subarray(0, CHUNK), 0, cookie)).status).toBe(204);
+      expect((await patch(key, Buffer.concat([bytes.subarray(CHUNK), Buffer.from('x')]), CHUNK, cookie)).status).toBe(
+        400,
+      );
+      expect((await patch(key, bytes.subarray(CHUNK), CHUNK, cookie, { 'upload-offset': 'abc' })).status).toBe(400);
+
+      expect(row(key)!.purged_at).toBeNull();
+      expect(statSync(partialPath(key)).size).toBe(CHUNK);
+      expect((await patch(key, bytes.subarray(CHUNK), CHUNK, cookie)).status).toBe(200);
+      expect((await content(key)).raw.equals(bytes)).toBe(true);
+    });
+
+    it('keeps the bytes of a chunk cut off midway, and resumes from the offset HEAD reports', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = text(3 * CHUNK - 100);
+      const key = await createKey(cookie, bytes.length);
+      expect((await patch(key, bytes.subarray(0, CHUNK), 0, cookie)).status).toBe(204);
+
+      const cut = startPatch(key, bytes.subarray(CHUNK, 2 * CHUNK), CHUNK, 1000, cookie);
+      cut.response.catch(() => {});
+      await wait(300);
+      cut.req.destroy();
+      // Until the server notices, the key stays locked (409, no offset). Then a wrong offset gets the real one.
+      let probe = await patch(key, Buffer.alloc(0), bytes.length, cookie);
+      for (let i = 0; i < 40 && probe.headers['upload-offset'] === undefined; i++) {
+        await wait(50);
+        probe = await patch(key, Buffer.alloc(0), bytes.length, cookie);
+      }
+
+      // Only the bytes that arrived, in order. The upload stays pending.
+      const offset = Number((await head(key, cookie)).headers['upload-offset']);
+      expect(offset).toBe(CHUNK + 1000);
+      expect(probe.headers['upload-offset']).toBe(String(offset));
+      expect(row(key)!.purged_at).toBeNull();
+
+      expect((await sendChunks(key, bytes, cookie, offset)).map((r) => r.status)).toEqual([204, 200]);
+      expect((await content(key)).raw.equals(bytes)).toBe(true);
+    });
+
+    it('refuses a second PATCH while one is in flight with 409', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const bytes = png();
-      const created = await create({ name: 'a.png', size: bytes.length }, cookie);
-      const { key } = JSON.parse(created.body);
+      const key = await createKey(cookie, bytes.length, 'a.png');
 
-      const first = startPut(key, bytes, 10, cookie);
+      const first = startPatch(key, bytes, 0, 10, cookie);
       await wait(300);
-      const second = await put(key, bytes, cookie);
+      const second = await patch(key, bytes, 0, cookie);
       first.finish();
 
       expect(second.status).toBe(409);
+      expect(second.headers['upload-offset']).toBeUndefined();
       expect(await first.response).toBe(200);
       expect((await content(key)).status).toBe(200);
     });
 
-    it('tombstones the item and deletes the partial file when the request is aborted', async () => {
+    it('refuses a last chunk of the wrong type with 415 and tombstones the item', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const bytes = png();
-      const created = await create({ name: 'a.png', size: bytes.length }, cookie);
-      const { key } = JSON.parse(created.body);
+      const bytes = text(CHUNK + 10);
+      const key = await createKey(cookie, bytes.length, 'photo.png');
 
-      const upload = startPut(key, bytes, 10, cookie);
-      upload.response.catch(() => {});
-      await wait(300);
-      upload.req.destroy();
+      const responses = await sendChunks(key, bytes, cookie);
 
-      for (let i = 0; i < 40 && row(key)!.purged_at === null; i++) await wait(50);
+      expect(responses.map((r) => r.status)).toEqual([204, 415]);
       expect(row(key)!.purged_at).toEqual(expect.any(Number));
+      expect(existsSync(filePath(key))).toBe(false);
       expect(existsSync(partialPath(key))).toBe(false);
+      expect((await head(key, cookie)).status).toBe(404);
+    });
+
+    it('answers 404 for someone else’s key, an unknown key and a finished file, and no longer accepts PUT', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const other = await testLogin(OTHER_ADMIN_SUB);
+      const bytes = png();
+      const key = await createKey(cookie, bytes.length, 'a.png');
+
+      expect((await patch(key, bytes, 0, other.cookie)).status).toBe(404);
+      // Untouched: the owner can still upload.
+      expect(row(key)!.purged_at).toBeNull();
+      expect((await patch(key, bytes, 0, cookie)).status).toBe(200);
+      expect((await patch(key, bytes, 0, cookie)).status).toBe(404);
+      expect((await patch('nope1234', bytes, 0, cookie)).status).toBe(404);
+
+      const pending = await createKey(cookie, bytes.length, 'b.png');
+      const put = await request(`/api/files/${pending}/content`, {
+        host: hosts.app,
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream', cookie },
+        body: bytes,
+      });
+      expect([404, 405]).toContain(put.status);
+      expect(row(pending)!.uploaded_at).toBeNull();
+    });
+
+    it('cancels a pending upload with DELETE: tombstoned, partial file gone, key never reused', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = text(CHUNK + 10);
+      const created = await create({ name: 'notes.txt', size: bytes.length, customKey: 'cancel-me' }, cookie);
+      expect(created.status).toBe(200);
+      const key = 'cancel-me';
+      expect((await patch(key, bytes.subarray(0, CHUNK), 0, cookie)).status).toBe(204);
+      expect(existsSync(partialPath(key))).toBe(true);
+
+      // Not someone else's.
+      const other = await testLogin(OTHER_ADMIN_SUB);
+      const del = (c: string) =>
+        request(`/api/items/${key}`, { host: hosts.app, method: 'DELETE', headers: { cookie: c } });
+      expect((await del(other.cookie)).status).toBe(404);
+
+      expect((await del(cookie)).status).toBe(204);
+      expect(existsSync(partialPath(key))).toBe(false);
+      expect(row(key)).toMatchObject({ file_name: null, created_by: null });
+      expect(row(key)!.purged_at).toEqual(expect.any(Number));
+      expect(row(key)!.deleted_at).toEqual(expect.any(Number));
+      expect((await patch(key, bytes.subarray(CHUNK), CHUNK, cookie)).status).toBe(404);
+      expect((await del(cookie)).status).toBe(404);
+      expect((await create({ name: 'again.txt', size: 10, customKey: key }, cookie)).status).toBe(409);
     });
   });
 
@@ -355,9 +521,9 @@ describe('file uploads', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const bytes = pdf();
 
-      const { key, res: putRes } = await upload(cookie, bytes, 'report.pdf');
-      expect(putRes.status).toBe(200);
-      expect(JSON.parse(putRes.body).mimeType).toBe('application/pdf');
+      const { key, res: uploadRes } = await upload(cookie, bytes, 'report.pdf');
+      expect(uploadRes.status).toBe(200);
+      expect(JSON.parse(uploadRes.body).mimeType).toBe('application/pdf');
 
       const res = await content(key);
       expect(res.status).toBe(200);
@@ -378,9 +544,9 @@ describe('file uploads', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const bytes = Buffer.from(text, 'utf8');
 
-      const { key, res: putRes } = await upload(cookie, bytes, name);
-      expect(putRes.status).toBe(200);
-      expect(JSON.parse(putRes.body)).toMatchObject({ mimeType: 'text/plain', size: bytes.length, name });
+      const { key, res: uploadRes } = await upload(cookie, bytes, name);
+      expect(uploadRes.status).toBe(200);
+      expect(JSON.parse(uploadRes.body)).toMatchObject({ mimeType: 'text/plain', size: bytes.length, name });
       expect(row(key)).toMatchObject({ mime_type: 'text/plain', file_size: bytes.length });
 
       const res = await content(key);
@@ -442,8 +608,8 @@ describe('file uploads', async () => {
 
     it('renders a .md file as a scriptless HTML page, never framed', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const { key, res: putRes } = await upload(cookie, Buffer.from(source), 'README.md');
-      expect(JSON.parse(putRes.body).mimeType).toBe('text/plain');
+      const { key, res: uploadRes } = await upload(cookie, Buffer.from(source), 'README.md');
+      expect(JSON.parse(uploadRes.body).mimeType).toBe('text/plain');
 
       const res = await content(key);
 
@@ -642,7 +808,7 @@ describe('file uploads', async () => {
   });
 
   describe('items:purge', () => {
-    it('deletes expired files, abandoned uploads and orphans', async () => {
+    it('deletes expired files, uploads idle for 24 hours and orphans', async () => {
       const now = Date.now();
       seed(env.NUXT_DATABASE_PATH, {
         key: 'PurgeExp',
@@ -652,22 +818,20 @@ describe('file uploads', async () => {
         mimeType: 'image/png',
         expiresAt: now - 1000,
       });
-      seed(env.NUXT_DATABASE_PATH, {
-        key: 'PurgeAbn',
-        kind: 'file',
-        fileName: 'stuck.png',
-        fileSize: 3,
-        uploadedAt: null,
-        createdAt: now - 7 * HOUR_MS,
-      });
-      seed(env.NUXT_DATABASE_PATH, {
-        key: 'PurgeNew',
-        kind: 'file',
-        fileName: 'arriving.png',
-        fileSize: 3,
-        uploadedAt: null,
-        createdAt: now - HOUR_MS,
-      });
+      // Pending files: idle since their partial file's mtime, or since created_at without one.
+      const pending = (key: string, createdAt: number) =>
+        seed(env.NUXT_DATABASE_PATH, {
+          key,
+          kind: 'file',
+          fileName: 'stuck.png',
+          fileSize: 3,
+          uploadedAt: null,
+          createdAt,
+        });
+      pending('PurgeAbn', now - 30 * HOUR_MS); // last chunk 25 hours ago
+      pending('PurgeNew', now - 30 * HOUR_MS); // last chunk 1 hour ago
+      pending('PurgeNoB', now - 25 * HOUR_MS); // no byte yet, created 25 hours ago
+      pending('PurgeNoN', now - HOUR_MS); // no byte yet, created 1 hour ago
       seed(env.NUXT_DATABASE_PATH, {
         key: 'PurgeLiv',
         kind: 'file',
@@ -680,6 +844,9 @@ describe('file uploads', async () => {
       writeFileSync(filePath('PurgeExp'), 'abc');
       writeFileSync(partialPath('PurgeAbn'), 'ab');
       writeFileSync(partialPath('PurgeNew'), 'ab');
+      const ago = (ms: number) => new Date(now - ms);
+      utimesSync(partialPath('PurgeAbn'), ago(25 * HOUR_MS), ago(25 * HOUR_MS));
+      utimesSync(partialPath('PurgeNew'), ago(HOUR_MS), ago(HOUR_MS));
       writeFileSync(filePath('PurgeLiv'), 'abc');
       // Orphans: no item behind them.
       writeFileSync(filePath('Orphan01'), 'abc');
@@ -689,11 +856,13 @@ describe('file uploads', async () => {
 
       expect(res.status).toBe(200);
       const result = JSON.parse(res.body);
-      expect(result.abandoned).toBe(1);
+      expect(result.abandoned).toBe(2);
       expect(result.purged).toBeGreaterThanOrEqual(1);
       expect(row('PurgeExp')!.purged_at).toEqual(expect.any(Number));
       expect(row('PurgeAbn')!.purged_at).toEqual(expect.any(Number));
       expect(row('PurgeNew')!.purged_at).toBeNull();
+      expect(row('PurgeNoB')!.purged_at).toEqual(expect.any(Number));
+      expect(row('PurgeNoN')!.purged_at).toBeNull();
       expect(existsSync(filePath('PurgeExp'))).toBe(false);
       expect(existsSync(partialPath('PurgeAbn'))).toBe(false);
       expect(existsSync(partialPath('PurgeNew'))).toBe(true);

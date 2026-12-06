@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLive } from '../../server/utils/items';
+import { ABANDONED_UPLOAD_MS, isAbandoned, isLive } from '../../server/utils/items';
 
 const now = new Date('2026-12-02T12:00:00Z');
 const later = new Date(now.getTime() + 60_000);
@@ -33,5 +33,14 @@ describe('isLive', () => {
     ],
   ])('item that %s → %s', (_, item, expected) => {
     expect(isLive(item, now)).toBe(expected);
+  });
+});
+
+describe('isAbandoned', () => {
+  it('gives up on an upload after 24 hours without a chunk, not before', () => {
+    expect(ABANDONED_UPLOAD_MS).toBe(24 * 60 * 60 * 1000);
+    expect(isAbandoned(new Date(now.getTime() - ABANDONED_UPLOAD_MS - 1), now)).toBe(true);
+    expect(isAbandoned(new Date(now.getTime() - ABANDONED_UPLOAD_MS), now)).toBe(false);
+    expect(isAbandoned(earlier, now)).toBe(false);
   });
 });
