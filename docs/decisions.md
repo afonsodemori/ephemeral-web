@@ -4,6 +4,12 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-06
 
+- **Uploaded images lose their metadata without re-encoding** (#69, owner decisions in the issue; spec: [specs/files.md](specs/files.md#metadata)).
+  - A small hand-written stripper drops whole metadata blocks (Exif, XMP, IPTC, comments, text chunks) from JPEG, PNG, WebP and GIF and copies every other byte. exiftool (Perl in the image) and sharp (it re-encodes) were not chosen: no quality loss, no dependency.
+  - A JPEG keeps its Orientation in a minimal Exif segment (one IFD, one tag) so phone photos don't show rotated.
+  - AVIF passes through unchanged: removing its Exif item means rewriting `iloc` offsets, and cameras rarely produce AVIF.
+  - An image whose structure can't be walked is refused (415 "This image couldn't be read.") and tombstoned. Points settled while implementing it: a JPEG that reaches EOI without a scan (a tables-only stream, like the test fixture) is accepted as is; a GIF that ends between blocks without its trailer is accepted; a broken Exif doesn't refuse the image, it loses its Orientation. The File tab shows that message instead of "unsupported type" for this 415.
+
 - **The dashboard uploads files, and `/view/:key` previews images** (#68). Points settled while implementing it:
   - A file dropped on the File tab whose browser type isn't in the accepted list is refused in the browser, with the same message as the server's 415. `UFileUpload` filters dropped files by `accept` before the form sees them. A file picked with the dialog (where "All files" can be chosen) still goes to the server, which decides from the bytes.
   - `formatBytes()` moves to the next unit on the rounded value, so a size just under 1 MB shows as `1 MB`, not `1024 KB`.

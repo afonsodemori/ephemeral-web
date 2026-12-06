@@ -82,8 +82,8 @@ Two steps, so the metadata (expiry, custom key, quota, disk space) is checked be
    - It inserts a pending item (`kind = 'file'`, `uploaded_at` null), which reserves the key, and returns `{ key, chunkSize }`.
 2. `PUT /api/files/:key/content` (owner only, raw body, `Content-Length` = the declared size): the body is streamed to `.partial/<key>`, counted, and never buffered in memory.
    - Anything but the creator's own pending file answers 404, so keys can't be probed. A second request while one is in flight answers 409 (an in-memory set of keys) and changes nothing.
-   - Once it's complete, the type is detected and checked against the class cap. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt }`.
-   - One attempt per key: on any failure (no `Content-Length` 411, a `Content-Length` other than the declared size 400, wrong type 415, too large 413, size mismatch 400, aborted request), the partial file is deleted and the item tombstoned. The key stays used, as every key does.
+   - Once it's complete, the type is detected and checked against the class cap. Images lose their metadata (Metadata), and `file_size` becomes the stripped size. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt }`.
+   - One attempt per key: on any failure (no `Content-Length` 411, a `Content-Length` other than the declared size 400, wrong type or an image the stripper can't read 415, too large 413, size mismatch 400, aborted request), the partial file is deleted and the item tombstoned. The key stays used, as every key does.
 3. Chunks (#72) replace the single `PUT` with `PATCH /api/files/:key/content` plus an `Upload-Offset` header, appended in order, and `HEAD` returns the current offset. The offset is the size of the partial file, so no column is needed. `chunkSize` is 10 MiB, sent by the server so the client never hardcodes it.
 
 The hourly task tombstones pending uploads that never finish (6 hours after create until #72, then 24 hours without a chunk) and deletes their partial files. Finishing an upload re-checks that the item is still pending, so an upload tombstoned mid-request is discarded, not revived.
@@ -95,6 +95,23 @@ The hourly task tombstones pending uploads that never finish (6 hours after crea
 - Text has no magic bytes. A text file must decode as UTF-8 with `TextDecoder('utf-8', { fatal: true })`, contain no NUL byte, and have an extension on the text list.
 - Download name: the sanitized original name (no path separators or control characters, at most 255 bytes) with the canonical extension of the detected type. `photo.png` that is really a JPEG is downloaded as `photo.jpg`.
 - `Content-Disposition` carries the name as an ASCII fallback plus `filename*=UTF-8''…` (RFC 5987). Names never appear in URLs or logs.
+
+## Metadata
+
+#69. `server/utils/image-metadata.ts`, pure (unit-tested, no Nitro imports). Once an image's bytes are in, `stripImageMetadata()` drops its metadata blocks and copies every other byte as is: no re-encoding, so no quality loss and no dependency. It runs in memory (images are at most 20 MB) and the result replaces the partial file before the rename.
+
+| Format | Dropped                                                                                                    | Kept                                                                                         |
+| ------ | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| JPEG   | APP1 (Exif, XMP), APP3–APP13 (APP13: Photoshop/IPTC), APP15, COM, APP2 that isn't `ICC_PROFILE` (e.g. MPF) | APP0 (JFIF), APP2 `ICC_PROFILE`, APP14 (Adobe), every non-APP marker, everything from SOS on |
+| PNG    | `eXIf`, `tEXt`, `zTXt`, `iTXt`, `tIME`                                                                     | every other chunk (`iCCP`, `sRGB`, `gAMA`, `pHYs`, APNG's `acTL`/`fcTL`/`fdAT`…)             |
+| WebP   | `EXIF`, `XMP ` (their `VP8X` flags are cleared, the RIFF size rewritten)                                   | every other chunk (`ICCP`, `ANIM`, `ANMF`…)                                                  |
+| GIF    | comment extensions, the `XMP DataXMP` application extension                                                | every other block (the `NETSCAPE2.0`/`ANIMEXTS1.0` loop extension…)                          |
+
+- **Orientation:** if a JPEG's Exif has an Orientation other than 1, a minimal APP1 Exif segment holding only that tag is written back after APP0, so phone photos don't show rotated.
+- **A malformed file is refused:** if the structure can't be walked (a truncated JPEG, a bad PNG chunk length), the upload fails with 415 "This image couldn't be read." and the item is tombstoned. A broken Exif inside an APP1 doesn't refuse the image: the segment is dropped anyway, without its Orientation. A GIF that ends between blocks without its trailer is accepted (encoders often leave it out).
+- **AVIF passes through unchanged.** Removing its Exif item would mean rewriting the `iloc` offsets, which isn't worth it for a format cameras rarely produce.
+- Bytes after a JPEG's or PNG's end (after the first scan, after `IEND`) and a GIF's trailer are copied as they are. Bytes past a WebP's RIFF size are left out.
+- The File tab says so: "Location and camera details are removed from JPEG, PNG, WebP and GIF photos."
 
 ## User-content host
 
