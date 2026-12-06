@@ -4,6 +4,20 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-06
 
+- **Files are uploaded in chunks with our own small protocol, and the page resumes after a network error** (#72, owner decisions of 2026-12-05 in the issue; spec: [specs/files.md](specs/files.md#upload-protocol)).
+  - **Own protocol, modeled on the core of tus, no dependency.** `@tus/server` and `tus-js-client` were weighed: two dependencies for features not needed here (resume across sessions, S3 storage, parallel uploads).
+  - **10 MiB chunks** (`NUXT_UPLOAD_CHUNK_BYTES`, sent as `chunkSize` so the client never hardcodes it): far below Cloudflare's 100 MB request cap on staging, and a failed chunk costs at most 10 MiB. The app host's proxy body limit drops to `16m`.
+  - **The offset is the partial file's size on disk**: no new column. A cut-off chunk keeps the bytes that arrived, in order. The per-key lock is released only once the partial file is closed, so the next request never reads a size that's still growing.
+  - **`PUT` is removed**: one path for every size, a small file is one `PATCH`.
+  - **Abandoned = 24 hours without a chunk** (the partial file's `mtime`, else `created_at`), replacing #67's 6 hours after create. A key with a chunk in flight is never abandoned. The DB function takes the idle keys from the task, which reads the `mtime`s.
+  - Details the issue left open:
+    - A refused chunk (413 over `chunkSize`, 409 wrong offset, 400 past the declared size or a malformed header) changes nothing and keeps the upload pending, as tus does. Only a failure while finishing (type, class cap, tombstoned meanwhile) tombstones the item. #67's "one attempt per key" no longer holds: resuming needs more than one request.
+    - A 409 for a key already in flight carries no `Upload-Offset`, so the client tells it apart from an offset mismatch and treats it like a network error (wait, `HEAD`, continue): after a dropped connection, the server may not have noticed yet.
+    - The 5 retries are counted per run of failures: the count restarts after each acknowledged chunk, so a long upload over a flaky network isn't capped at 5 hiccups in total.
+    - An empty chunk at the declared size finishes a file whose bytes all arrived before a failure (for example a lost response to the last chunk before it was finished).
+    - Cancel sets `deleted_at` as well as `purged_at`, like an owner delete. The form also calls `DELETE` after any failure it can't resume from (a 404 if the server already tombstoned it), so `.partial/` doesn't keep the bytes for 24 hours.
+    - A disabled pending upload can't be cancelled by its owner: it's left to its expiry, like any disabled item.
+
 - **Markdown files are rendered on the user-content host, opened rather than framed** (#71, owner decisions in the issue; spec: [specs/files.md](specs/files.md#rendered-markdown)).
   - `markdown-it`, with `html: false`, `linkify: true`, no typographer, no `breaks`. It covers CommonMark plus tables and strikethrough. It isn't dependency-free as the issue said: it brings six small packages (`argparse`, `entities`, `linkify-it`, `mdurl`, `punycode.js`, `uc.micro`).
   - `@types/markdown-it`, named in the issue, wasn't installed: markdown-it 15 ships its own types.

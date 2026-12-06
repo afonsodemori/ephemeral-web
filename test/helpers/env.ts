@@ -26,6 +26,8 @@ export function testEnv() {
     // No disk reserve, so uploads don't depend on the machine's free space.
     // test/e2e/files.test.ts sets a huge one to check the 507.
     NUXT_UPLOADS_MIN_FREE_BYTES: '0',
+    // Small chunks (64 KiB instead of 10 MiB), so test/e2e/files.test.ts sends files in several.
+    NUXT_UPLOAD_CHUNK_BYTES: String(64 * 1024),
     // Builds never generate an app secret; the session cookie is sealed with it.
     NUXT_APP_SECRET: 'test-app-secret-at-least-32-characters-long',
     // A developer's .env may hold a real email API key: tests never send email to Resend.

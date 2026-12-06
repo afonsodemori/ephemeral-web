@@ -1,5 +1,5 @@
 import { createWriteStream, renameSync } from 'node:fs';
-import { readdir, readFile, statfs, unlink, writeFile } from 'node:fs/promises';
+import { open, readdir, readFile, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Transform, type TransformCallback } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -17,7 +17,7 @@ import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 import { DETECT_BYTES, detectFileType, detectTextFile } from './file-types';
 import { MalformedImageError, STRIPPED_IMAGE_TYPES, stripImageMetadata } from './image-metadata';
-import { isLive, tombstone } from './items';
+import { isAbandoned, isLive, pendingUploads, tombstone } from './items';
 
 // Files on disk. Spec: docs/specs/files.md (Upload protocol, Lifecycle and disk).
 // Finished files are `<uploadsDir>/<key>`; bytes still arriving are `<uploadsDir>/.partial/<key>`,
@@ -70,7 +70,7 @@ export async function discardUpload(db: Db, key: string): Promise<void> {
  * files whose item isn't pending. Returns how many it deleted.
  *
  * Safe while uploads run: an upload renames its file and marks it uploaded in
- * the same tick (receiveUpload()), so a finished file is never seen before its item is live.
+ * the same tick (finishUpload()), so a finished file is never seen before its item is live.
  */
 export async function sweepOrphans(db: Db, now = new Date()): Promise<number> {
   const dir = uploadsDir();
@@ -135,31 +135,128 @@ export async function assertDiskSpace(size: number): Promise<void> {
   }
 }
 
-/** Counts the bytes going through, fails past `limit`, and keeps the first `DETECT_BYTES`. */
-class UploadMeter extends Transform {
+/**
+ * Keys with a chunk (PATCH) in flight, in memory: a second request for one of them gets 409.
+ * The app runs as one Node process, so a Set is enough.
+ */
+const uploadLocks = new Set<string>();
+
+/** Takes the key's upload lock. False if another request holds it. */
+export function lockUpload(key: string): boolean {
+  if (uploadLocks.has(key)) return false;
+  uploadLocks.add(key);
+  return true;
+}
+
+export function unlockUpload(key: string): void {
+  uploadLocks.delete(key);
+}
+
+/**
+ * The user's own pending file under `key`, or undefined: someone else's key, an unknown key,
+ * a finished, tombstoned, disabled or expired file. Callers answer 404 for all of them.
+ */
+export function ownPendingUpload(db: Db, key: string, userId: number, now = new Date()): Item | undefined {
+  const item = db.select().from(items).where(eq(items.key, key)).get();
+  if (
+    !isPending(item) ||
+    item.createdBy !== userId ||
+    item.disabledAt !== null ||
+    item.deletedAt !== null ||
+    (item.expiresAt !== null && item.expiresAt <= now)
+  ) {
+    return undefined;
+  }
+  return item;
+}
+
+/** The upload's offset: the partial file's size, 0 before the first byte. */
+export async function currentOffset(key: string): Promise<number> {
+  try {
+    return (await stat(partialPath(key))).size;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+    throw error;
+  }
+}
+
+/** Deletes the partial file if its item stopped being pending meanwhile (cancelled, purged). */
+async function dropIfNotPending(db: Db, key: string): Promise<void> {
+  if (!isPending(db.select().from(items).where(eq(items.key, key)).get())) {
+    await unlinkIfExists(partialPath(key));
+  }
+}
+
+/** Counts the bytes going through and fails past `limit`. */
+class ByteCounter extends Transform {
   bytes = 0;
-  private headChunks: Buffer[] = [];
-  private headBytes = 0;
 
   constructor(private readonly limit: number) {
     super();
   }
 
-  get head(): Uint8Array {
-    return Buffer.concat(this.headChunks).subarray(0, DETECT_BYTES);
-  }
-
   override _transform(chunk: Buffer, _encoding: BufferEncoding, callback: TransformCallback) {
     this.bytes += chunk.length;
     if (this.bytes > this.limit) {
-      callback(createError({ status: 413, message: 'The file is larger than its declared size.' }));
+      callback(createError({ status: 413, message: 'The chunk is larger than its Content-Length.' }));
       return;
     }
-    if (this.headBytes < DETECT_BYTES) {
-      this.headChunks.push(chunk);
-      this.headBytes += chunk.length;
-    }
     callback(null, chunk);
+  }
+}
+
+export interface AppendedChunk {
+  /** The offset after this chunk. */
+  offset: number;
+  /** The finished item once the chunk completed the file, else null. */
+  finished: Item | null;
+}
+
+/**
+ * Appends a chunk (the request body, `length` bytes at `offset`, already checked with checkChunk())
+ * to the partial file, streamed, never buffered in memory. The caller holds the key's upload lock.
+ *
+ * Bytes are appended in order as they arrive, so a request cut off midway leaves only what
+ * arrived, and the next request continues from the partial file's size. Such a failure keeps
+ * the item pending. The chunk that completes the file finishes it (finishUpload()).
+ */
+export async function appendChunk(event: H3Event, item: Item, offset: number, length: number): Promise<AppendedChunk> {
+  const db = useDb();
+  const counter = new ByteCounter(length);
+  const out = createWriteStream(partialPath(item.key), { flags: 'a' });
+  // Released only once the file is closed, so the next request never reads a size still growing.
+  const closed = new Promise<void>((resolve) => out.on('close', () => resolve()));
+
+  try {
+    await pipeline(event.node.req, counter, out);
+  } catch (error) {
+    await closed;
+    await dropIfNotPending(db, item.key);
+    throw error;
+  }
+  await closed;
+
+  if (counter.bytes !== length) {
+    await dropIfNotPending(db, item.key);
+    throw createError({ status: 400, message: "The chunk doesn't match its Content-Length." });
+  }
+
+  const next = offset + counter.bytes;
+  if (next < (item.fileSize ?? 0)) {
+    await dropIfNotPending(db, item.key);
+    return { offset: next, finished: null };
+  }
+  return { offset: next, finished: await finishUpload(item) };
+}
+
+/** The first `DETECT_BYTES` of the partial file. */
+async function readHead(key: string): Promise<Uint8Array> {
+  const file = await open(partialPath(key), 'r');
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(DETECT_BYTES), 0, DETECT_BYTES, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await file.close();
   }
 }
 
@@ -185,8 +282,8 @@ async function stripPartial(key: string, mime: string): Promise<number> {
  * The type of a received file: magic bytes first, then text (docs/specs/files.md, Type detection).
  * Only a file named with a text extension is read whole, and only up to the text cap.
  */
-async function detectReceived(item: Item, head: Uint8Array, size: number): Promise<AcceptedFileType | null> {
-  const type = detectFileType(head);
+async function detectReceived(item: Item, size: number): Promise<AcceptedFileType | null> {
+  const type = detectFileType(await readHead(item.key));
   const name = item.fileName ?? '';
   if (type || !textExtension(name)) return type;
 
@@ -197,35 +294,27 @@ async function detectReceived(item: Item, head: Uint8Array, size: number): Promi
 }
 
 /**
- * Receives a pending file's bytes from the request body: streams them to the
- * partial file (never buffered in memory), checks the size and the detected type
- * against its class cap, strips image metadata, then moves the file into place
- * and marks the item uploaded.
+ * Finishes a pending file whose bytes are all in: checks the detected type against
+ * its class cap, strips image metadata, then moves the file into place and marks
+ * the item uploaded.
  *
- * Any failure (415 wrong type or unreadable image, 413 too large, 400 size mismatch, aborted request)
+ * Any failure (415 wrong type or unreadable image, 413 too large for its type, 410 tombstoned meanwhile)
  * deletes the bytes and tombstones the item. Returns the finished item.
  */
-export async function receiveUpload(event: H3Event, item: Item): Promise<Item> {
+async function finishUpload(item: Item): Promise<Item> {
   const db = useDb();
   const declared = item.fileSize ?? 0;
 
   try {
-    const meter = new UploadMeter(declared);
-    await pipeline(event.node.req, meter, createWriteStream(partialPath(item.key)));
-
-    if (meter.bytes !== declared) {
-      throw createError({ status: 400, message: "The file doesn't match its declared size." });
-    }
-
-    const type = await detectReceived(item, meter.head, meter.bytes);
+    const type = await detectReceived(item, declared);
     if (!type) {
       throw createError({ status: 415, message: UNSUPPORTED_FILE_MESSAGE });
     }
-    if (meter.bytes > FILE_CLASSES[type.class].maxBytes) {
+    if (declared > FILE_CLASSES[type.class].maxBytes) {
       throw createError({ status: 413, message: 'The file is too large for its type.' });
     }
 
-    const size = STRIPPED_IMAGE_TYPES.has(type.mime) ? await stripPartial(item.key, type.mime) : meter.bytes;
+    const size = STRIPPED_IMAGE_TYPES.has(type.mime) ? await stripPartial(item.key, type.mime) : declared;
 
     // The rename and the update run in one tick, with nothing awaited in between,
     // so sweepOrphans() never sees a finished file whose item isn't live yet.
@@ -237,7 +326,7 @@ export async function receiveUpload(event: H3Event, item: Item): Promise<Item> {
       .returning()
       .get();
 
-    // Tombstoned while the bytes were arriving (purge, abandoned cleanup): never revive it.
+    // Tombstoned while the bytes were arriving (purge, cancel): never revive it.
     if (!finished) throw createError({ status: 410, message: 'This upload has expired or was removed.' });
 
     return finished;
@@ -245,4 +334,24 @@ export async function receiveUpload(event: H3Event, item: Item): Promise<Item> {
     await discardUpload(db, item.key);
     throw error;
   }
+}
+
+/**
+ * Keys of pending files idle for more than `ABANDONED_UPLOAD_MS`: no chunk since then
+ * (the partial file's `mtime`), or, before the first byte, created before then.
+ * A key with a chunk in flight is never idle. The caller tombstones them (purgeAbandonedUploads()).
+ */
+export async function idleUploadKeys(db: Db, now = new Date()): Promise<string[]> {
+  const idle: string[] = [];
+  for (const { key, createdAt } of pendingUploads(db)) {
+    if (uploadLocks.has(key) || !isValidKey(key)) continue;
+    let lastActivity = createdAt;
+    try {
+      lastActivity = (await stat(partialPath(key))).mtime;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    if (isAbandoned(lastActivity, now)) idle.push(key);
+  }
+  return idle;
 }

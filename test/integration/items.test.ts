@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { items, type NewItem } from '../../server/db/schema';
 import { openDb, type Db } from '../../server/db/client';
 import {
-  ABANDONED_UPLOAD_MS,
+  cancelOwnUpload,
   deleteOwnItem,
   listLiveItems,
+  pendingUploads,
   purgeAbandonedUploads,
   purgeExpired,
 } from '../../server/utils/items';
@@ -257,23 +258,71 @@ describe('purgeExpired', () => {
   });
 });
 
+describe('pendingUploads', () => {
+  it('lists only pending files, with their creation time', () => {
+    const old = at(-3 * DAY_MS);
+    insertFile('PendOne', { createdAt: old, uploadedAt: null, mimeType: null });
+    insertFile('DoneOne');
+    insertFile('GoneOne', { uploadedAt: null, mimeType: null, purgedAt: at(-1000) });
+    insert('LinkOne');
+
+    expect(pendingUploads(db)).toEqual([{ key: 'PendOne', createdAt: old }]);
+  });
+});
+
 describe('purgeAbandonedUploads', () => {
-  it('tombstones only pending files created more than 6 hours ago', () => {
-    const old = at(-ABANDONED_UPLOAD_MS - 1);
-    insertFile('OldPend', { createdAt: old, uploadedAt: null, mimeType: null });
-    insertFile('NewPend', { createdAt: at(-ABANDONED_UPLOAD_MS + 60_000), uploadedAt: null, mimeType: null });
-    insertFile('OldDone', { createdAt: old });
-    insertFile('OldGone', { createdAt: old, uploadedAt: null, mimeType: null, purgedAt: at(-1000) });
-    insert('OldLink', { createdAt: old });
+  it('tombstones the given keys that are still pending, and nothing else', () => {
+    insertFile('IdlPend', { uploadedAt: null, mimeType: null });
+    insertFile('NewPend', { uploadedAt: null, mimeType: null });
+    insertFile('OldDone');
+    insertFile('OldGone', { uploadedAt: null, mimeType: null, purgedAt: at(-1000) });
+    insert('OldLink');
 
-    expect(purgeAbandonedUploads(db, now)).toEqual(['OldPend']);
+    expect(purgeAbandonedUploads(db, ['IdlPend', 'OldDone', 'OldGone', 'OldLink', 'Unknown'], now)).toEqual([
+      'IdlPend',
+    ]);
 
-    expect(row('OldPend')).toMatchObject({ fileName: null, createdBy: null, fileSize: 1234, purgedAt: now });
+    expect(row('IdlPend')).toMatchObject({ fileName: null, createdBy: null, fileSize: 1234, purgedAt: now });
     expect(row('NewPend')).toMatchObject({ fileName: 'cat.png', purgedAt: null });
     expect(row('OldDone')).toMatchObject({ fileName: 'cat.png', purgedAt: null });
     expect(row('OldGone').purgedAt).toEqual(at(-1000));
     expect(row('OldLink').purgedAt).toBeNull();
-    expect(purgeAbandonedUploads(db, now)).toEqual([]);
+    expect(purgeAbandonedUploads(db, ['IdlPend'], now)).toEqual([]);
+    expect(purgeAbandonedUploads(db, [], now)).toEqual([]);
+  });
+});
+
+describe('cancelOwnUpload', () => {
+  it('tombstones the owner’s pending file and marks it deleted', () => {
+    insertFile('Pend001', { uploadedAt: null, mimeType: null });
+
+    expect(cancelOwnUpload(db, 'Pend001', 1, now)).toBe(true);
+    expect(row('Pend001')).toMatchObject({
+      fileName: null,
+      createdBy: null,
+      fileSize: 1234,
+      deletedAt: now,
+      purgedAt: now,
+    });
+    expect(cancelOwnUpload(db, 'Pend001', 1, now)).toBe(false);
+  });
+
+  it.each<[string, string, Partial<NewItem>]>([
+    ['someone else’s pending file', 'Bob0001', { uploadedAt: null, mimeType: null, createdBy: 2 }],
+    ['a finished file', 'Done001', {}],
+    ['a disabled pending file', 'Dis0001', { uploadedAt: null, mimeType: null, disabledAt: at(-1) }],
+  ])('refuses %s', (_, key, fields) => {
+    insertFile(key, fields);
+
+    expect(cancelOwnUpload(db, key, 1, now)).toBe(false);
+    expect(row(key).purgedAt).toBeNull();
+  });
+
+  it('refuses a link and an unknown key', () => {
+    insert('Link001');
+
+    expect(cancelOwnUpload(db, 'Link001', 1, now)).toBe(false);
+    expect(cancelOwnUpload(db, 'Nope001', 1, now)).toBe(false);
   });
 });
 
