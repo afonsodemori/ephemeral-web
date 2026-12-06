@@ -49,7 +49,7 @@ The class decides how a file is served and its size cap. The type is always dete
 | pdf     | PDF                                     | `application/pdf`, inline                | #70  |
 | text    | TXT, MD, CSV, JSON, LOG (UTF-8)         | `text/plain; charset=utf-8`, inline      | #70  |
 | text    | MD up to 1 MB, rendered                 | an HTML page built by the server, inline | #71  |
-| video   | MP4 (not MOV), WebM                     | its own type, inline, Range              | #73  |
+| video   | MP4 (not MOV), WebM, up to 100 MB       | its own type, inline, Range              | #73  |
 | audio   | MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC | its own type, inline, Range              | #74  |
 | archive | zip, tar, gzip/tgz, bzip2, xz, 7z       | its own type, always `attachment`        | #75  |
 | video   | MOV, MKV, AVI, HEVC MP4 → H.264 MP4     | after transcoding                        | #77  |
@@ -102,6 +102,10 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 - PDF: `%PDF-` at offset 0, served as `application/pdf`.
 - Text has no magic bytes (`detectTextFile(bytes, name)`, run only when no signature matches). A text file must have an extension on the closed list (`txt`, `md`, `markdown`, `csv`, `tsv`, `json`, `log`, from the declared name, case ignored), contain no NUL byte, and decode as UTF-8 with `TextDecoder('utf-8', { fatal: true })` (a BOM is allowed). It's read whole, only when it fits the 5 MB text cap; a larger file with a text extension gets 413. `.html`, `.svg`, `.xml` and `.js` are never text (415), even as valid UTF-8.
 - Text is stored as `text/plain` and always served as `text/plain; charset=utf-8`. Its canonical extension is its own from the list: `notes.md` stays `notes.md`.
+- MP4 (#73): an `ftyp` box at offset 4 whose **major brand** is on the allowlist `isom`, `iso2`, `iso4`, `iso5`, `iso6`, `mp41`, `mp42`, `avc1`, `dash`, `M4V `. Served as `video/mp4`, downloaded as `.mp4`. An `ftyp` with an `avif`/`avis` brand is matched first and stays an image; `M4A ` is audio (#74) and refused until then, like any other brand (HEIC's `heic`, a camera's own brand).
+- WebM (#73): the EBML magic `1A 45 DF A3`, then the EBML header's elements are walked (IDs and sizes are EBML variable-length integers) to its DocType element `0x4282`, which must be `webm` (trailing NULs dropped). Served as `video/webm`.
+- **No codec check.** Without ffprobe, the server can't see the codec inside an MP4: H.264 plays everywhere, HEVC only where the browser and OS support it. #77 probes and converts.
+- Videos that browsers don't all play get their own 415, "This video format isn't supported yet. Upload an MP4 or WebM." (`isUnsupportedVideo()`): MOV (major brand `qt  `, the iPhone's default), 3GP (`3g…`), Matroska (DocType `matroska`) and AVI (`RIFF…AVI `). They're checked only after text detection fails. #77 converts them. Every other unknown file gets the 415 that lists the accepted formats.
 - Download name: the sanitized original name (no path separators or control characters, at most 255 bytes) with the canonical extension of the detected type. `photo.png` that is really a JPEG is downloaded as `photo.jpg`.
 - `Content-Disposition` carries the name as an ASCII fallback plus `filename*=UTF-8''…` (RFC 5987). Names never appear in URLs or logs.
 
@@ -140,12 +144,26 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 | `X-Robots-Tag`                 | `noindex, nofollow`                                                                    |
 | `Referrer-Policy`              | `no-referrer`                                                                          |
 | `Cross-Origin-Resource-Policy` | `cross-origin` (the app host, another site, embeds the files)                          |
-| `Content-Length`               | the file size                                                                          |
+| `Content-Length`               | the file size; the range's length for a 206                                            |
+| `Accept-Ranges`                | `bytes` (#73)                                                                          |
+| `Last-Modified`                | `uploaded_at`, as an HTTP date (#73)                                                   |
 
 - `frame-ancestors 'none'`: no site frames a file, the app included.
 - PDFs keep `sandbox`: the owner's check (#70, decisions.md 2026-12-06) found that every tested browser renders a PDF top-level with this header, while framed PDFs were blocked or only partly shown. So PDFs are opened, never framed, and need no exception.
 - Markdown (#71): a text file named `.md` or `.markdown`, at most 1 MB (`MARKDOWN_RENDER_MAX_BYTES`, `rendersAsMarkdown()` in `shared/utils/files.ts`), is sent as a page rendered on the server (Rendered Markdown, below). `?raw` sends its source as `text/plain; charset=utf-8`, inline, and `?download` the `.md` as an attachment, both with the headers above. A larger Markdown file is served as plain text, so a request's time stays bounded.
-- Range requests (#73): one range per request, `206` with `Content-Range`, `416` when unsatisfiable, `Accept-Ranges: bytes`. Safari won't play video or audio without them.
+- Range requests (#73), below: browsers seek in a video with them, and Safari won't play video or audio without them.
+
+### Range requests
+
+#73. Every file's bytes answer a `Range` header, whatever the class (it also helps large PDFs and resumed downloads). `parseRange(header, size)` and `ifRangeMatches()` in `server/utils/http-range.ts`, pure (unit-tested, no Nitro imports), follow RFC 9110:
+
+- A single range in any form (`bytes=a-b`, `bytes=a-`, `bytes=-n`) answers **206** with `Content-Range: bytes a-b/size`, the range's `Content-Length` and every header of the table above. The bytes are streamed from the open file with `createReadStream({ start, end })`. An end past the file is clamped to its last byte, and a suffix longer than the file is the whole file.
+- Unsatisfiable (a start at or past the size, or `bytes=-0`) answers **416** with `Content-Range: bytes */size` and a plain-text body.
+- Several ranges, another unit, bad syntax or a start after the end: the header is ignored and the whole file is sent with **200**, as RFC 9110 allows.
+- `If-Range`: the range is honored only when its value is exactly the `Last-Modified` sent. The content host sends no ETag, so an entity tag never matches: the client gets the whole file.
+- `HEAD` with a `Range` answers the same status and headers as `GET` would (206, 416), without a body.
+- `Cache-Control: private, max-age=300` stays, so a browser reuses what it already fetched while seeking. Production's content host has no CDN: video bandwidth comes from the server.
+- A rendered Markdown page isn't the file's bytes: it ignores `Range` (200) and sends neither `Accept-Ranges` nor `Last-Modified`. Its `?raw` and `?download` answer ranges like any file.
 
 ### Rendered Markdown
 
@@ -155,10 +173,11 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 - Links get `target="_blank" rel="noopener noreferrer nofollow ugc"`.
 - Images are never loaded: `![alt](url)` becomes a plain link labeled with the alt text (or "image"). A remote image would tell the file's author who viewed it, and when. The CSP has no `img-src`, so nothing would load anyway.
 - The page is self-contained: `<meta charset>`, the viewport meta, the escaped file name as `<title>`, one inline `<style>`. Readable width (72ch), monospace code blocks with horizontal scroll, bordered tables. CSS system colors (`Canvas`, `CanvasText`, `LinkText`, `GrayText`) with `color-scheme: light dark`, so it follows the device's mode with no hex values. A leading BOM is dropped before rendering.
-- Headers differ from the table above in three places:
+- Headers differ from the table above in four places:
   - `Content-Type: text/html; charset=utf-8`, and `Content-Length` is the page's size.
   - `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'`. `allow-popups` lets the `target="_blank"` links open, `-to-escape-sandbox` opens them as normal pages. No scripts, and never framed.
   - No `Content-Disposition`: inline is the default, and the page isn't the `.md` file a save would name.
+  - No `Accept-Ranges` or `Last-Modified`, and a `Range` is ignored (Range requests).
 
 ## Viewing on the app host
 
@@ -169,9 +188,11 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 | image   | `<img>` from the content URL                                                                        |
 | pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download     |
 | text    | a file card, plus Open and Download; rendered Markdown also gets Raw (`<content-url>?raw`, new tab) |
-| video   | `<video controls preload="metadata" playsinline>`, the browser's own player                         |
+| video   | `<video controls preload="metadata" playsinline>`, the browser's own player (below)                 |
 | audio   | `<audio controls preload="metadata">`                                                               |
 | archive | a file card with Download                                                                           |
+
+Video (#73): the browser's own player, no library (Plyr and Vidstack only pay off with adaptive streaming, which is out of scope) and no autoplay. Full width, at most the viewport's height. Inside the element, a Download link is the fallback for a browser without `<video>`. Below it, since there's no codec check: "If the video doesn't play, download it."
 
 The app never frames user content (`frame-ancestors 'none'`): framed PDFs were blocked or only partly shown in the tested browsers, mobile included, and text follows the same rule, rendered Markdown included (decisions.md, 2026-12-06, #71). Open shows the file on the content host in a new tab.
 
@@ -231,6 +252,7 @@ To add to [deployment.md](../deployment.md) by the step that needs them:
 - Reverse proxy, app host: `client_max_body_size` at least the largest single request: 25 MB while only images are accepted (#67), 55 MB once PDFs are (#70), then a little above the chunk size (`16m`) since #72. The default (1 MB) refuses every upload. Timeouts must allow slow uploads.
 - Staging: the content host is behind Zero Trust, and the app embeds it cross-site, where the access cookie (SameSite=Lax) isn't sent. #68 checks it. The content host's access policy likely needs SameSite=None or a bypass.
 - Backups now include the uploads folder, much larger than the database.
+- Content host (#73): the proxy passes `Range` and `If-Range` to the app and returns its 206 and 416 answers unchanged. Video is served from the server's own bandwidth (no CDN in production).
 - #77: the image grows by ffmpeg (a few hundred MB), and transcoding uses CPU for minutes per video.
 
 ## Out of scope

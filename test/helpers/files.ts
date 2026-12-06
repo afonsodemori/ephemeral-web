@@ -1,7 +1,8 @@
 import { crc32, deflateSync } from 'node:zlib';
 
-// Tiny images for upload tests. Detection reads only the leading bytes
+// Tiny files for upload tests. Detection reads only the leading bytes
 // (server/utils/file-types.ts), but the PNG, GIF and WebP are complete, valid images.
+// The videos are only their headers: they don't play.
 
 export function pngChunk(type: string, data: Buffer): Buffer {
   const length = Buffer.alloc(4);
@@ -46,11 +47,8 @@ export function webp(): Buffer {
   return Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64');
 }
 
-/**
- * An AVIF header: an `ftyp` box whose brands are `major`, then `compatible`.
- * The defaults match what encoders write (major `avif`).
- */
-export function avif(major = 'avif', compatible: string[] = ['avif', 'mif1', 'miaf']): Buffer {
+/** An `ftyp` box (ISO base media: MP4, MOV, AVIF…) whose brands are `major`, then `compatible`. */
+export function ftyp(major: string, compatible: string[]): Buffer {
   const size = 16 + 4 * compatible.length;
   const box = Buffer.alloc(size);
   box.writeUInt32BE(size, 0);
@@ -59,6 +57,57 @@ export function avif(major = 'avif', compatible: string[] = ['avif', 'mif1', 'mi
   // Minor version (offset 12) stays 0.
   compatible.forEach((brand, i) => box.write(brand, 16 + 4 * i, 'ascii'));
   return box;
+}
+
+/**
+ * An AVIF header: an `ftyp` box whose brands are `major`, then `compatible`.
+ * The defaults match what encoders write (major `avif`).
+ */
+export function avif(major = 'avif', compatible: string[] = ['avif', 'mif1', 'miaf']): Buffer {
+  return ftyp(major, compatible);
+}
+
+/** Bytes that differ from their neighbours (0, 1, … 250, 0, …), so a range can be checked. */
+export function pattern(length: number): Buffer {
+  return Buffer.from(Array.from({ length }, (_, i) => i % 251));
+}
+
+/**
+ * An MP4 start: an `ftyp` box (major `isom` by default, as ffmpeg writes it), then `padding`
+ * patterned bytes. Detection reads only the box; it doesn't need to play.
+ */
+export function mp4(major = 'isom', padding = 0): Buffer {
+  return Buffer.concat([ftyp(major, [major, 'iso2', 'avc1', 'mp41']), pattern(padding)]);
+}
+
+/** A MOV start, as an iPhone writes it: `ftyp qt  `. */
+export function mov(): Buffer {
+  return ftyp('qt  ', ['qt  ']);
+}
+
+/** An EBML element: its ID (with the length bit), a 1-byte size, the data. */
+function ebmlElement(id: number[], data: Buffer): Buffer {
+  return Buffer.concat([Buffer.from(id), Buffer.from([0x80 | data.length]), data]);
+}
+
+/**
+ * A WebM or Matroska start: the EBML header with its `docType`, then a Segment of unknown size.
+ * `sizeLength` is the header size's length: 1 byte (browsers' MediaRecorder) or 8 (ffmpeg, mkvmerge).
+ */
+export function ebml(docType = 'webm', { sizeLength = 1 }: { sizeLength?: 1 | 8 } = {}): Buffer {
+  const body = Buffer.concat([
+    ebmlElement([0x42, 0x86], Buffer.from([1])), // EBMLVersion
+    ebmlElement([0x42, 0xf7], Buffer.from([1])), // EBMLReadVersion
+    ebmlElement([0x42, 0xf2], Buffer.from([4])), // EBMLMaxIDLength
+    ebmlElement([0x42, 0xf3], Buffer.from([8])), // EBMLMaxSizeLength
+    ebmlElement([0x42, 0x82], Buffer.from(docType, 'ascii')), // DocType
+    ebmlElement([0x42, 0x87], Buffer.from([4])), // DocTypeVersion
+    ebmlElement([0x42, 0x85], Buffer.from([2])), // DocTypeReadVersion
+  ]);
+  const size =
+    sizeLength === 1 ? Buffer.from([0x80 | body.length]) : Buffer.from([0x01, 0, 0, 0, 0, 0, 0, body.length]);
+  const segment = Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+  return Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), size, body, segment]);
 }
 
 // --- Images carrying metadata (test/unit/image-metadata.test.ts) ---------------------

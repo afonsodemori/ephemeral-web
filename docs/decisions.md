@@ -4,6 +4,22 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-06
 
+- **Videos: MP4 and WebM played by the browser's own player, and Range requests on the content host** (#73, owner decisions of 2026-12-05 in the issue; spec: [specs/files.md](specs/files.md#range-requests)).
+  - **MP4 by an allowlist of `ftyp` major brands** (`isom`, `iso2`, `iso4`, `iso5`, `iso6`, `mp41`, `mp42`, `avc1`, `dash`, `M4V `). The `ftyp` box is shared with MOV, 3GP, M4A, AVIF and HEIC, so "any `ftyp`" would let in formats browsers can't play. Only the major brand counts: a camera brand with `mp42` among its compatible brands is refused.
+  - **WebM by its EBML DocType** (`webm`), read by walking the EBML header's elements. Matroska shares the magic bytes but not the DocType, and browsers don't all play it.
+  - **MOV, Matroska, AVI and 3GP are refused for now**, with their own 415 ("This video format isn't supported yet. Upload an MP4 or WebM."), so iPhone users know what to do. #77 converts them with ffmpeg.
+  - **No codec check**: without ffprobe the server can't see the codec inside an MP4. H.264 plays everywhere, HEVC only where the browser and OS support it, so the view page says "If the video doesn't play, download it."
+  - **The browser's own player**, `<video controls preload="metadata" playsinline>`, no autoplay. Plyr and Vidstack only pay off with adaptive streaming (HLS), which is out of scope.
+  - **Range for every file** (`server/utils/http-range.ts`): one range → 206, unsatisfiable → 416 with `Content-Range: bytes */size`, anything else (several ranges, bad syntax, a start after the end, an `If-Range` other than `Last-Modified`) → the whole 200, as RFC 9110 allows. `Accept-Ranges: bytes` and `Last-Modified` (`uploaded_at`) on every file. Safari won't play a video without Range, and it also helps large PDFs and resumed downloads.
+  - **Cap: 100 MB** for video, so `MAX_FILE_BYTES` (the most a create may declare) is now 100 MB.
+  - Details the issue left open:
+    - **Departs from the issue: a rendered Markdown page ignores `Range`** and sends neither `Accept-Ranges` nor `Last-Modified`. It's generated per request, not the file's bytes, so a byte range of it means nothing. `?raw` and `?download` send the file and answer ranges.
+    - `If-Range` matches only the exact `Last-Modified` string. No ETag is sent, so an entity tag never matches and the client gets the current file whole.
+    - The 416 has a plain-text body and `Cache-Control: no-store`, like the content host's 404 and 410.
+    - The video 415 is chosen only after text detection fails, so a valid text file can never be refused as a video.
+    - An audio-only MP4 with an allowlisted brand is accepted as `video/mp4`: the `<video>` element plays it. `M4A ` stays refused until #74.
+    - The File tab shows the video message for a dropped file whose browser type is `video/…` but not on the accept list (a MOV is `video/quicktime`).
+
 - **Files are uploaded in chunks with our own small protocol, and the page resumes after a network error** (#72, owner decisions of 2026-12-05 in the issue; spec: [specs/files.md](specs/files.md#upload-protocol)).
   - **Own protocol, modeled on the core of tus, no dependency.** `@tus/server` and `tus-js-client` were weighed: two dependencies for features not needed here (resume across sessions, S3 storage, parallel uploads).
   - **10 MiB chunks** (`NUXT_UPLOAD_CHUNK_BYTES`, sent as `chunkSize` so the client never hardcodes it): far below Cloudflare's 100 MB request cap on staging, and a failed chunk costs at most 10 MiB. The app host's proxy body limit drops to `16m`.

@@ -4,10 +4,12 @@ import {
   detectFileType,
   detectTextFile,
   downloadName,
+  ebmlDocType,
+  isUnsupportedVideo,
   sanitizeFileName,
   servedType,
 } from '../../server/utils/file-types';
-import { avif, gif, jpeg, pdf, png, webp } from '../helpers/files';
+import { avif, ebml, ftyp, gif, jpeg, mov, mp4, pdf, png, webp } from '../helpers/files';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -44,11 +46,103 @@ describe('detectFileType', () => {
     ['a truncated PNG', png().subarray(0, 7)],
     ['RIFF without WEBP (WAV)', bytes('RIFF\x24\x00\x00\x00WAVEfmt ')],
     ['a truncated WebP', webp().subarray(0, 10)],
-    ['an MP4 (ftyp without an AVIF brand)', avif('isom', ['isom', 'mp41'])],
+    ['an M4A (audio, #74)', ftyp('M4A ', ['M4A ', 'mp42', 'isom'])],
     ['an AVIF brand past the end of the ftyp box', Buffer.concat([avif('mif1', []), bytes('avif')])],
     ['a truncated ftyp box', avif().subarray(0, 10)],
   ])('rejects %s', (_, head) => {
     expect(detectFileType(head)).toBeNull();
+  });
+});
+
+describe('detectFileType: video', () => {
+  const MP4 = { class: 'video', mime: 'video/mp4', extension: 'mp4' };
+  const WEBM = { class: 'video', mime: 'video/webm', extension: 'webm' };
+
+  it.each(['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V '])(
+    'detects an MP4 with the major brand %j',
+    (brand) => {
+      expect(detectFileType(mp4(brand))).toEqual(MP4);
+    },
+  );
+
+  it('detects an MP4 followed by other boxes', () => {
+    expect(detectFileType(mp4('mp42', 8192))).toEqual(MP4);
+  });
+
+  it('keeps an ftyp with an AVIF brand an image', () => {
+    expect(detectFileType(avif())).toMatchObject({ class: 'image', mime: 'image/avif' });
+    expect(detectFileType(ftyp('isom', ['isom', 'avif']))).toMatchObject({ mime: 'image/avif' });
+  });
+
+  it.each([
+    ['a MOV (qt)', mov()],
+    ['a 3GP', ftyp('3gp4', ['3gp4', 'isom'])],
+    ['a HEIC photo', ftyp('heic', ['mif1', 'heic'])],
+    ['an MP4 brand only among the compatible ones', ftyp('XAVC', ['XAVC', 'mp42', 'iso2'])],
+    ['an ftyp box shorter than 16 bytes', Buffer.concat([Buffer.from([0, 0, 0, 12]), Buffer.from('ftypisom\0\0\0\0')])],
+    ['a truncated ftyp', mp4().subarray(0, 10)],
+  ])('refuses %s', (_, head) => {
+    expect(detectFileType(head)).toBeNull();
+  });
+
+  it.each([
+    ['a 1-byte header size', ebml('webm')],
+    ['an 8-byte header size', ebml('webm', { sizeLength: 8 })],
+  ])('detects a WebM with %s', (_, head) => {
+    expect(detectFileType(head)).toEqual(WEBM);
+  });
+
+  it.each([
+    ['Matroska', ebml('matroska')],
+    ['Matroska, 8-byte header size', ebml('matroska', { sizeLength: 8 })],
+    ['an EBML header cut before its DocType', ebml('webm').subarray(0, 12)],
+    ['an EBML magic alone', Buffer.from([0x1a, 0x45, 0xdf, 0xa3])],
+  ])('refuses %s', (_, head) => {
+    expect(detectFileType(head)).toBeNull();
+  });
+});
+
+describe('ebmlDocType', () => {
+  it('reads the DocType', () => {
+    expect(ebmlDocType(ebml('webm'))).toBe('webm');
+    expect(ebmlDocType(ebml('matroska', { sizeLength: 8 }))).toBe('matroska');
+  });
+
+  it('drops trailing NULs', () => {
+    expect(ebmlDocType(ebml('webm\0\0'))).toBe('webm');
+  });
+
+  it.each([
+    ['no EBML magic', png()],
+    ['a size byte of 0 (longer than 8 bytes)', Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x42, 0x82])],
+    ['an element running past the header', Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x84, 0x42, 0x82, 0x84, 0x77])],
+    ['no DocType in the header', Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x84, 0x42, 0x86, 0x81, 0x01])],
+  ])('is null with %s', (_, head) => {
+    expect(ebmlDocType(head)).toBeNull();
+  });
+});
+
+describe('isUnsupportedVideo', () => {
+  it.each([
+    ['a MOV (qt)', mov()],
+    ['a 3GP', ftyp('3gp5', ['3gp5', 'isom'])],
+    ['a 3G2', ftyp('3g2a', ['3g2a'])],
+    ['a Matroska', ebml('matroska')],
+    ['an AVI', Buffer.from('RIFF\x24\x00\x00\x00AVI LIST', 'latin1')],
+  ])('is true for %s', (_, head) => {
+    expect(isUnsupportedVideo(head)).toBe(true);
+  });
+
+  it.each([
+    ['an MP4', mp4()],
+    ['a WebM', ebml('webm')],
+    ['an M4A', ftyp('M4A ', ['M4A '])],
+    ['an AVIF', avif()],
+    ['a WebP', webp()],
+    ['a PNG', png()],
+    ['empty input', new Uint8Array()],
+  ])('is false for %s', (_, head) => {
+    expect(isUnsupportedVideo(head)).toBe(false);
   });
 });
 

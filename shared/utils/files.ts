@@ -2,13 +2,14 @@
 // Pure module: no Nuxt auto-imports. Types are detected on the server
 // (server/utils/file-types.ts), never taken from the client.
 
-export type FileClass = 'image' | 'pdf' | 'text';
+export type FileClass = 'image' | 'pdf' | 'text' | 'video';
 
 /** Size cap per class, checked on create (declared size) and once the bytes are in (real size). */
 export const FILE_CLASSES: Record<FileClass, { maxBytes: number }> = {
   image: { maxBytes: 20 * 1024 * 1024 },
   pdf: { maxBytes: 50 * 1024 * 1024 },
   text: { maxBytes: 5 * 1024 * 1024 },
+  video: { maxBytes: 100 * 1024 * 1024 },
 };
 
 /** The largest cap of any class: the most a create may declare. */
@@ -37,6 +38,8 @@ export const ACCEPTED_FILE_TYPES: readonly AcceptedFileType[] = [
   { class: 'image', mime: 'image/avif', extension: 'avif' },
   { class: 'pdf', mime: 'application/pdf', extension: 'pdf' },
   { class: 'text', mime: 'text/plain', extension: 'txt' },
+  { class: 'video', mime: 'video/mp4', extension: 'mp4' },
+  { class: 'video', mime: 'video/webm', extension: 'webm' },
 ];
 
 /**
@@ -115,7 +118,10 @@ export function capFor(mime: string, name = ''): number {
 
 /** The 415 for a file whose type isn't accepted. The File tab shows it too. */
 export const UNSUPPORTED_FILE_MESSAGE =
-  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG.";
+  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM.";
+
+/** The 415 for a video format browsers don't all play (MOV, Matroska, AVI, 3GP): converting them is #77. */
+export const UNSUPPORTED_VIDEO_MESSAGE = "This video format isn't supported yet. Upload an MP4 or WebM.";
 
 /** The 415 for an image whose structure the metadata stripper can't walk (server/utils/image-metadata.ts). */
 export const UNREADABLE_IMAGE_MESSAGE = "This image couldn't be read.";
