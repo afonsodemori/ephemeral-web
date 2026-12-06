@@ -48,7 +48,7 @@ The class decides how a file is served and its size cap. The type is always dete
 | image   | JPEG, PNG, GIF, WebP, AVIF              | its own type, inline                     | #67  |
 | pdf     | PDF                                     | `application/pdf`, inline                | #70  |
 | text    | TXT, MD, CSV, JSON, LOG (UTF-8)         | `text/plain; charset=utf-8`, inline      | #70  |
-| text    | MD, rendered                            | an HTML page built by the server, inline | #71  |
+| text    | MD up to 1 MB, rendered                 | an HTML page built by the server, inline | #71  |
 | video   | MP4 (not MOV), WebM                     | its own type, inline, Range              | #73  |
 | audio   | MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC | its own type, inline, Range              | #74  |
 | archive | zip, tar, gzip/tgz, bzip2, xz, 7z       | its own type, always `attachment`        | #75  |
@@ -137,22 +137,36 @@ The hourly task tombstones pending uploads that never finish (6 hours after crea
 
 - `frame-ancestors 'none'`: no site frames a file, the app included.
 - PDFs keep `sandbox`: the owner's check (#70, decisions.md 2026-12-06) found that every tested browser renders a PDF top-level with this header, while framed PDFs were blocked or only partly shown. So PDFs are opened, never framed, and need no exception.
+- Markdown (#71): a text file named `.md` or `.markdown`, at most 1 MB (`MARKDOWN_RENDER_MAX_BYTES`, `rendersAsMarkdown()` in `shared/utils/files.ts`), is sent as a page rendered on the server (Rendered Markdown, below). `?raw` sends its source as `text/plain; charset=utf-8`, inline, and `?download` the `.md` as an attachment, both with the headers above. A larger Markdown file is served as plain text, so a request's time stays bounded.
 - Range requests (#73): one range per request, `206` with `Content-Range`, `416` when unsatisfiable, `Accept-Ranges: bytes`. Safari won't play video or audio without them.
+
+### Rendered Markdown
+
+#71. `renderMarkdownPage({ source, title })` in `server/utils/markdown-page.ts`, pure (unit-tested, no Nitro imports), with `markdown-it` (CommonMark plus tables and strikethrough).
+
+- Options: `html: false` (raw HTML in the source is escaped, never passed through), `linkify: true`, `typographer: false`, `breaks: false`. markdown-it's default `validateLink` refuses `javascript:`, `vbscript:`, `file:` and non-image `data:` URLs. No HTML sanitizer: with HTML off there's nothing for one to remove, and the CSP allows no scripts as a second layer.
+- Links get `target="_blank" rel="noopener noreferrer nofollow ugc"`.
+- Images are never loaded: `![alt](url)` becomes a plain link labeled with the alt text (or "image"). A remote image would tell the file's author who viewed it, and when. The CSP has no `img-src`, so nothing would load anyway.
+- The page is self-contained: `<meta charset>`, the viewport meta, the escaped file name as `<title>`, one inline `<style>`. Readable width (72ch), monospace code blocks with horizontal scroll, bordered tables. CSS system colors (`Canvas`, `CanvasText`, `LinkText`, `GrayText`) with `color-scheme: light dark`, so it follows the device's mode with no hex values. A leading BOM is dropped before rendering.
+- Headers differ from the table above in three places:
+  - `Content-Type: text/html; charset=utf-8`, and `Content-Length` is the page's size.
+  - `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'`. `allow-popups` lets the `target="_blank"` links open, `-to-escape-sandbox` opens them as normal pages. No scripts, and never framed.
+  - No `Content-Disposition`: inline is the default, and the page isn't the `.md` file a save would name.
 
 ## Viewing on the app host
 
 `/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link", "Copy direct link" (unprotected only), "Download" (`<content-url>?download`) and "Report". The content itself comes from the content host only:
 
-| Class   | On the view page                                                                                |
-| ------- | ----------------------------------------------------------------------------------------------- |
-| image   | `<img>` from the content URL                                                                    |
-| pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download |
-| text    | a file card, plus Open and Download                                                             |
-| video   | `<video controls preload="metadata" playsinline>`, the browser's own player                     |
-| audio   | `<audio controls preload="metadata">`                                                           |
-| archive | a file card with Download                                                                       |
+| Class   | On the view page                                                                                    |
+| ------- | --------------------------------------------------------------------------------------------------- |
+| image   | `<img>` from the content URL                                                                        |
+| pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download     |
+| text    | a file card, plus Open and Download; rendered Markdown also gets Raw (`<content-url>?raw`, new tab) |
+| video   | `<video controls preload="metadata" playsinline>`, the browser's own player                         |
+| audio   | `<audio controls preload="metadata">`                                                               |
+| archive | a file card with Download                                                                           |
 
-The app never frames user content (`frame-ancestors 'none'`): framed PDFs were blocked or only partly shown in the tested browsers, mobile included, and text follows the same rule. Open shows the file on the content host in a new tab.
+The app never frames user content (`frame-ancestors 'none'`): framed PDFs were blocked or only partly shown in the tested browsers, mobile included, and text follows the same rule, rendered Markdown included (decisions.md, 2026-12-06, #71). Open shows the file on the content host in a new tab.
 
 OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): never the name, the image or the key.
 
