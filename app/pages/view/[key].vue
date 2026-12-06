@@ -3,7 +3,8 @@
   import { unlockSchema, type UnlockInput } from '#shared/schemas/password';
   import type { UnlockedItem, ViewItem } from '#shared/types/items';
 
-  // Paste view, and the password prompt for protected links and pastes.
+  // Paste view, a minimal file page (the preview comes with #68), and the password
+  // prompt for protected links and pastes.
   // Nothing about an unlock is kept: every visit asks again.
 
   type CopyTarget = 'text' | 'link';
@@ -14,14 +15,19 @@
 
   const { data, error } = await useFetch<ViewItem>(`/api/items/${encodeURIComponent(key)}`);
 
-  const kindLabel = computed(() => (data.value?.kind === 'link' ? 'Link' : 'Paste'));
+  const KIND_LABELS = { link: 'Link', paste: 'Paste', file: 'File' } as const;
+  const OG_DESCRIPTIONS = {
+    link: 'A link shared with Ephemeral.',
+    paste: 'A text paste shared with Ephemeral.',
+    file: 'A file shared with Ephemeral.',
+  } as const;
+  const kindLabel = computed(() => KIND_LABELS[data.value?.kind ?? 'paste']);
 
-  // A generic preview: never the item's text, target or key.
+  // A generic preview: never the item's text, target, file name or key.
   useSeoMeta({
     title: () => `${kindLabel.value} · Ephemeral`,
     ogTitle: () => `${kindLabel.value} · Ephemeral`,
-    ogDescription: () =>
-      data.value?.kind === 'link' ? 'A link shared with Ephemeral.' : 'A text paste shared with Ephemeral.',
+    ogDescription: () => OG_DESCRIPTIONS[data.value?.kind ?? 'paste'],
     robots: 'noindex, nofollow',
   });
 
@@ -80,7 +86,7 @@
   /** The paste's text, once it's readable: unprotected, or unlocked. */
   const content = computed(() => {
     if (unlocked.value?.kind === 'paste') return unlocked.value.content;
-    if (data.value && !data.value.protected) return data.value.content;
+    if (data.value?.kind === 'paste' && !data.value.protected) return data.value.content;
     return null;
   });
 
@@ -106,6 +112,28 @@
         <a :href="unlocked.targetUrl" class="break-all text-primary underline">{{ unlocked.targetUrl }}</a>
         …
       </p>
+
+      <UCard v-else-if="data.kind === 'file'" class="mx-auto max-w-md">
+        <div class="space-y-3">
+          <h1 class="font-semibold break-all">{{ data.name }}</h1>
+          <p class="text-sm text-muted">
+            {{ formatBytes(data.size) }} ·
+            <template v-if="!data.expiresAt">Never expires</template>
+            <template v-else>
+              Expires
+              <NuxtTime :datetime="data.expiresAt" date-style="medium" time-style="short" />
+            </template>
+          </p>
+          <UButton
+            :to="data.contentUrl"
+            external
+            target="_blank"
+            rel="noopener noreferrer"
+            icon="i-lucide-external-link"
+            label="Open file"
+          />
+        </div>
+      </UCard>
 
       <UCard v-else-if="content === null" class="mx-auto max-w-md">
         <template #header>

@@ -12,6 +12,8 @@ export interface Response {
   status: number;
   headers: http.IncomingHttpHeaders;
   body: string;
+  /** The body as received, for binary responses (files). */
+  raw: Buffer;
 }
 
 /**
@@ -35,13 +37,10 @@ export function request(path: string, options: RequestOptions): Promise<Response
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('error', reject);
-        res.on('end', () =>
-          resolve({
-            status: res.statusCode ?? 0,
-            headers: res.headers,
-            body: Buffer.concat(chunks).toString('utf8'),
-          }),
-        );
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks);
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: raw.toString('utf8'), raw });
+        });
       },
     );
     req.on('error', reject);

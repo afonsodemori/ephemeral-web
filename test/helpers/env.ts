@@ -1,6 +1,6 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hostEnv } from './hosts';
 
@@ -13,13 +13,19 @@ export function tempDbPath(): string {
 
 /**
  * Environment for an e2e test server: the test hosts, an app secret, a fresh
- * temporary database (tests never touch `.data/db.sqlite`) and no email API key.
+ * temporary database and uploads folder (tests never touch `.data/`) and no email API key.
  */
 export function testEnv() {
+  const databasePath = tempDbPath();
+
   return {
     ...hostEnv,
-    NUXT_DATABASE_PATH: tempDbPath(),
+    NUXT_DATABASE_PATH: databasePath,
     NUXT_MIGRATIONS_DIR: migrationsDir,
+    NUXT_UPLOADS_DIR: join(dirname(databasePath), 'uploads'),
+    // No disk reserve, so uploads don't depend on the machine's free space.
+    // test/e2e/files.test.ts sets a huge one to check the 507.
+    NUXT_UPLOADS_MIN_FREE_BYTES: '0',
     // Builds never generate an app secret; the session cookie is sealed with it.
     NUXT_APP_SECRET: 'test-app-secret-at-least-32-characters-long',
     // A developer's .env may hold a real email API key: tests never send email to Resend.

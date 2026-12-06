@@ -30,9 +30,12 @@ export default defineEventHandler((event) => {
     return sendStatusPage(event, 404);
   }
 
+  // The user-content host serves files at `/<key>` (docs/specs/files.md).
+  if (role === 'content' && KEY_PATH.test(path) && (event.method === 'GET' || event.method === 'HEAD')) {
+    return handleContentKey(event, path.slice(1));
+  }
+
   // Plain-text 404 instead of createError, so Nuxt's error page (the app shell)
   // never renders on the user-content or unknown hosts.
-  setResponseStatus(event, 404);
-  setResponseHeader(event, 'Content-Type', 'text/plain; charset=utf-8');
-  return 'Not Found\n';
+  return sendPlainStatus(event, 404);
 });

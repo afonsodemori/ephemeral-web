@@ -147,12 +147,16 @@ command="<path to the deploy script>",restrict ssh-ed25519 AAAA... github-deploy
 
 **Container.** The image listens on `0.0.0.0:3000` and runs as `node` (uid 1000). Mount `/data` writable by uid 1000. `NUXT_DATABASE_PATH` and `NUXT_UPLOADS_DIR` default to `/data/db.sqlite` and `/data/uploads`. Set the `NUXT_PUBLIC_*` URLs per environment, and `NUXT_ENVIRONMENT` (`staging` or `production`, reported by `/health.json`). Also set per environment: `NUXT_APP_SECRET` (at least 32 chars, `openssl rand -base64 32`, different in each environment; it seals the session cookie, so changing it signs everyone out), `NUXT_OAUTH_GOOGLE_CLIENT_ID`, `NUXT_OAUTH_GOOGLE_CLIENT_SECRET` and `NUXT_ADMIN_USERS` (comma-separated `provider:id` entries such as `google:110248495921238986420`; see [operations.md](operations.md#admins)). For abuse report emails (Resend): `NUXT_EMAIL_API_KEY` (a Resend API key with sending access only), `NUXT_EMAIL_FROM` (an address on a domain verified in Resend, e.g. `Ephemeral <abuse@…>`) and `NUXT_ABUSE_NOTIFY_TO` (the operator's inbox). Without the API key, reports are still stored but the email is only logged.
 
+**Uploads.** Files are stored in `NUXT_UPLOADS_DIR`, on the same `/data` disk as the database. A create that would leave less free space than `NUXT_UPLOADS_MIN_FREE_BYTES` (default 2 GiB, in bytes) is refused with 507, so uploads can't fill the disk under SQLite. Backups should include the uploads folder.
+
 **Reverse proxy.** It must pass the original host, and the visitor's address in `X-Real-IP`, overwriting whatever the client sent:
 
 ```nginx
 proxy_set_header Host $host;
 proxy_set_header X-Real-IP $remote_addr;
 ```
+
+On the app host, `client_max_body_size` must be at least `25m`: a file arrives in one request, and images are capped at 20 MB. Later upload steps raise it (see [specs/files.md](specs/files.md#server-requirements)). Timeouts must allow slow uploads.
 
 The report form rate-limits per IP, read from `X-Real-IP`. `X-Forwarded-For` isn't used: proxies append to it, so its first entry is whatever the client sent. If a CDN sits in front of the proxy, the proxy must first restore the visitor's IP from the CDN's header, trusting it only from the CDN's address ranges. Otherwise every visitor shares the CDN's few addresses. For Cloudflare with nginx, that means `real_ip_header CF-Connecting-IP;` plus one `set_real_ip_from` per range in <https://www.cloudflare.com/ips/>.
 

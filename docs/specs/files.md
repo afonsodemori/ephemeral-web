@@ -58,7 +58,7 @@ Not accepted: SVG (it can carry scripts), HTML, executables, anything not listed
 
 ## Data model
 
-Columns added to `items` by #67 (one migration). All are payload except `file_size`, and purge and delete wipe them:
+Columns added to `items` by #67 (one migration). `file_name` and `mime_type` are payload, and purge and delete wipe them. `file_size` and `uploaded_at` stay:
 
 | Column        | Notes                                                                              |
 | ------------- | ---------------------------------------------------------------------------------- |
@@ -67,6 +67,7 @@ Columns added to `items` by #67 (one migration). All are payload except `file_si
 | `mime_type`   | detected type, null until the upload is finished; wiped on purge                   |
 | `uploaded_at` | null while the bytes are still arriving                                            |
 
+- `file_name` is sanitized on create (`sanitizeFileName()`): the base name only (after the last `/` or `\`), control characters removed, trimmed, at most 255 bytes of UTF-8 cut between characters, `file` if empty.
 - An unfinished upload is not live. `isLive()` and its SQL twin `liveCondition()` (`server/utils/items.ts`) gain the rule: a `file` with a null `uploaded_at` is not live.
 - The bytes live in `<NUXT_UPLOADS_DIR>/<key>` (`runtimeConfig.uploadsDir`, dev `.data/uploads`). Bytes still arriving live in `<uploadsDir>/.partial/<key>`, on the same filesystem, so finishing is an atomic rename.
 - Later columns: transcoding state (#77).
@@ -80,8 +81,9 @@ Two steps, so the metadata (expiry, custom key, quota, disk space) is checked be
    - It also checks that `size` fits under the largest class cap and that the disk keeps its reserve (Lifecycle and disk).
    - It inserts a pending item (`kind = 'file'`, `uploaded_at` null), which reserves the key, and returns `{ key, chunkSize }`.
 2. `PUT /api/files/:key/content` (owner only, raw body, `Content-Length` = the declared size): the body is streamed to `.partial/<key>`, counted, and never buffered in memory.
-   - Once it's complete, the type is detected and checked against the class cap. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set.
-   - On any failure (wrong type 415, too large 413, size mismatch 400, aborted request), the partial file is deleted and the item tombstoned. The key stays used, as every key does.
+   - Anything but the creator's own pending file answers 404, so keys can't be probed. A second request while one is in flight answers 409 (an in-memory set of keys) and changes nothing.
+   - Once it's complete, the type is detected and checked against the class cap. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt }`.
+   - One attempt per key: on any failure (no `Content-Length` 411, a `Content-Length` other than the declared size 400, wrong type 415, too large 413, size mismatch 400, aborted request), the partial file is deleted and the item tombstoned. The key stays used, as every key does.
 3. Chunks (#72) replace the single `PUT` with `PATCH /api/files/:key/content` plus an `Upload-Offset` header, appended in order, and `HEAD` returns the current offset. The offset is the size of the partial file, so no column is needed. `chunkSize` is 10 MiB, sent by the server so the client never hardcodes it.
 
 The hourly task tombstones pending uploads that never finish (6 hours after create until #72, then 24 hours without a chunk) and deletes their partial files. Finishing an upload re-checks that the item is still pending, so an upload tombstoned mid-request is discarded, not revived.
@@ -98,7 +100,8 @@ The hourly task tombstones pending uploads that never finish (6 hours after crea
 
 `GET` and `HEAD /<key>` on the content host (`handleContentKey()`, called from the host middleware's content branch). `/robots.txt` and `/health.json` stay as they are, and every other path stays a plain-text 404.
 
-- Unknown key, or a key that isn't a file: plain-text 404. Not live: plain-text 410. The content host never renders the app or the short host's branded page.
+- Unknown key, or a key that isn't a file: plain-text 404. Not live: plain-text 410, also when the bytes are missing on disk. The content host never renders the app or the short host's branded page.
+- The download name is in `Content-Disposition` as an ASCII fallback (accents dropped, anything else non-ASCII, `"` and `\` become `_`) plus `filename*=UTF-8''…`.
 - Headers on every file:
 
 | Header                         | Value                                                                                  |
@@ -111,6 +114,7 @@ The hourly task tombstones pending uploads that never finish (6 hours after crea
 | `X-Robots-Tag`                 | `noindex, nofollow`                                                                    |
 | `Referrer-Policy`              | `no-referrer`                                                                          |
 | `Cross-Origin-Resource-Policy` | `cross-origin` (the app host, another site, embeds the files)                          |
+| `Content-Length`               | the file size                                                                          |
 
 - `frame-ancestors` lets only the app host frame a file, so no other site can show it in a frame.
 - PDFs: browsers' built-in viewers may refuse to render in a sandboxed document (Chrome blocks its viewer there). #70 checks this. If it's true, PDFs get the same headers without `sandbox`, still on the isolated domain, and the exception is recorded in decisions.md.
@@ -175,7 +179,7 @@ Sizes, one constant table in `shared/utils/files.ts`, checked on create (declare
 ## Lifecycle and disk
 
 - Purge, owner delete and the abandoned-upload cleanup tombstone the row as before and also delete the file. `purgeExpired()` returns the keys of the purged files, so the task can unlink them.
-- After each run, the hourly task removes orphans: files on disk with no live item behind them, for example after a crash between the DB update and the unlink.
+- After each run, the hourly task removes orphans, for example after a crash between the DB update and the unlink: finished files whose item isn't live, and partial files whose item isn't pending. It logs counts only.
 - Disabled files keep their bytes until they expire, as evidence, like disabled pastes, but the content host answers 410 at once. The runbook explains how to delete a file's bytes immediately when the content must not stay on disk.
 - The database and the uploads share `/data`. Every create checks free space with `fs.statfs` and refuses a file that would leave less than a fixed reserve (2 GiB), so uploads can never fill the disk under SQLite.
 - Dev only: `.data/` sits on the bind mount, which is case-insensitive on macOS, so two keys that differ only in case would share one file there. Production's filesystem is case-sensitive.
@@ -184,7 +188,7 @@ Sizes, one constant table in `shared/utils/files.ts`, checked on create (declare
 
 To add to [deployment.md](../deployment.md) by the step that needs them:
 
-- Reverse proxy, app host: `client_max_body_size` at least the largest single request: 55 MB until #72, then a little above the chunk size (16 MB). The default (1 MB) refuses every upload. Timeouts must allow slow uploads.
+- Reverse proxy, app host: `client_max_body_size` at least the largest single request: 25 MB while only images are accepted (#67), 55 MB once PDFs are (#70), then a little above the chunk size (16 MB) after #72. The default (1 MB) refuses every upload. Timeouts must allow slow uploads.
 - Staging: the content host is behind Zero Trust, and the app embeds it cross-site, where the access cookie (SameSite=Lax) isn't sent. #68 checks it. The content host's access policy likely needs SameSite=None or a bypass.
 - Backups now include the uploads folder, much larger than the database.
 - #77: the image grows by ffmpeg (a few hundred MB), and transcoding uses CPU for minutes per video.

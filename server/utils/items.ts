@@ -1,17 +1,32 @@
-import { and, count, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 
-type Lifecycle = Pick<Item, 'expiresAt' | 'disabledAt' | 'deletedAt' | 'purgedAt'>;
+type Lifecycle = Pick<Item, 'kind' | 'uploadedAt' | 'expiresAt' | 'disabledAt' | 'deletedAt' | 'purgedAt'>;
 
 /**
  * Whether an item may be served. Check it on every read.
  * A null `expiresAt` means a persistent item (admin-only, `never` in shared/utils/expiry.ts).
+ * A file whose bytes are still arriving (`uploadedAt` null) isn't live.
  */
 export function isLive(item: Lifecycle, now = new Date()): boolean {
   if (item.disabledAt || item.deletedAt || item.purgedAt) return false;
+  if (item.kind === 'file' && item.uploadedAt === null) return false;
   return item.expiresAt === null || item.expiresAt > now;
 }
+
+/**
+ * The columns a tombstone wipes: the payload (password hash and file name and type
+ * included) and the creator. `fileSize` isn't payload and stays.
+ */
+const WIPED = {
+  targetUrl: null,
+  content: null,
+  passwordHash: null,
+  fileName: null,
+  mimeType: null,
+  createdBy: null,
+} as const;
 
 /**
  * Wipes an item's payload (password hash included) and creator and sets `purgedAt`. The row and its key
@@ -21,7 +36,7 @@ export function isLive(item: Lifecycle, now = new Date()): boolean {
 export function tombstone(db: Db, key: string, now = new Date()): boolean {
   const result = db
     .update(items)
-    .set({ targetUrl: null, content: null, passwordHash: null, createdBy: null, purgedAt: now })
+    .set({ ...WIPED, purgedAt: now })
     .where(and(eq(items.key, key), isNull(items.purgedAt)))
     .run();
 
@@ -32,16 +47,37 @@ export function tombstone(db: Db, key: string, now = new Date()): boolean {
  * Tombstones every expired item that isn't purged yet, in one `UPDATE`, like
  * `tombstone()` does for one key. Disabled items are included: they keep their
  * payload (evidence for abuse review) only until they expire. Items without an
- * `expiresAt` (persistent, admin-only) never match. Returns how many were purged.
+ * `expiresAt` (persistent, admin-only) never match. Returns how many were purged,
+ * and the keys of the purged files: the caller deletes their bytes (removeUpload()).
  */
-export function purgeExpired(db: Db, now = new Date()): number {
-  const result = db
+export function purgeExpired(db: Db, now = new Date()): { purged: number; fileKeys: string[] } {
+  const rows = db
     .update(items)
-    .set({ targetUrl: null, content: null, passwordHash: null, createdBy: null, purgedAt: now })
+    .set({ ...WIPED, purgedAt: now })
     .where(and(lte(items.expiresAt, now), isNull(items.purgedAt)))
-    .run();
+    .returning({ key: items.key, kind: items.kind })
+    .all();
 
-  return result.changes;
+  return { purged: rows.length, fileKeys: rows.filter((row) => row.kind === 'file').map((row) => row.key) };
+}
+
+/** How long a file may stay pending (bytes not finished) before the hourly task gives up on it. */
+export const ABANDONED_UPLOAD_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Tombstones pending files (`uploadedAt` null) created more than `ABANDONED_UPLOAD_MS`
+ * ago. Returns their keys: the caller deletes their partial files (removeUpload()).
+ */
+export function purgeAbandonedUploads(db: Db, now = new Date()): string[] {
+  const cutoff = new Date(now.getTime() - ABANDONED_UPLOAD_MS);
+
+  return db
+    .update(items)
+    .set({ ...WIPED, purgedAt: now })
+    .where(and(eq(items.kind, 'file'), isNull(items.uploadedAt), isNull(items.purgedAt), lt(items.createdAt, cutoff)))
+    .returning({ key: items.key })
+    .all()
+    .map((row) => row.key);
 }
 
 /** Items (any kind) the user created strictly after `since`. Used by the create quota. */
@@ -66,6 +102,7 @@ function liveCondition(now: Date) {
     isNull(items.disabledAt),
     isNull(items.deletedAt),
     isNull(items.purgedAt),
+    or(ne(items.kind, 'file'), isNotNull(items.uploadedAt)),
     or(isNull(items.expiresAt), gt(items.expiresAt, now)),
   );
 }
@@ -78,6 +115,10 @@ export interface ListedItem {
   preview: string | null;
   /** Whether the item has a password. The hash itself never leaves the DB layer. */
   protected: boolean;
+  /** Files only, else null. */
+  fileName: string | null;
+  fileSize: number | null;
+  mimeType: string | null;
   createdAt: Date;
   expiresAt: Date | null;
 }
@@ -94,6 +135,10 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
       targetUrl: items.targetUrl,
       head: sql<string | null>`substr(${items.content}, 1, ${PREVIEW_CHARS + 1})`,
       hasPassword: sql<number>`${items.passwordHash} IS NOT NULL`,
+      fileName: items.fileName,
+      fileSize: items.fileSize,
+      mimeType: items.mimeType,
+      uploadedAt: items.uploadedAt,
       createdAt: items.createdAt,
       expiresAt: items.expiresAt,
       disabledAt: items.disabledAt,
@@ -108,7 +153,7 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
 
   return rows
     .filter((row) => isLive(row, now))
-    .map(({ key, kind, targetUrl, head, hasPassword, createdAt, expiresAt }) => ({
+    .map(({ key, kind, targetUrl, head, hasPassword, fileName, fileSize, mimeType, createdAt, expiresAt }) => ({
       key,
       kind,
       targetUrl,
@@ -119,6 +164,9 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
             : head
           : null,
       protected: hasPassword === 1,
+      fileName,
+      fileSize,
+      mimeType,
       createdAt,
       expiresAt,
     }));
@@ -127,14 +175,20 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
 /**
  * Owner delete: sets `deletedAt` and tombstones the item at once (payload and
  * creator wiped, `purgedAt` set). Only a live item of this user can be deleted.
+ * The caller deletes a file's bytes (removeUpload()).
  * Returns false otherwise (unknown key, someone else's item, not live).
  */
 export function deleteOwnItem(db: Db, key: string, userId: number, now = new Date()): boolean {
   const result = db
     .update(items)
-    .set({ targetUrl: null, content: null, passwordHash: null, createdBy: null, deletedAt: now, purgedAt: now })
+    .set({ ...WIPED, deletedAt: now, purgedAt: now })
     .where(and(eq(items.key, key), eq(items.createdBy, userId), liveCondition(now)))
     .run();
 
   return result.changes > 0;
+}
+
+/** The kind of the item under `key`, or undefined for an unknown key. */
+export function itemKind(db: Db, key: string): Item['kind'] | undefined {
+  return db.select({ kind: items.kind }).from(items).where(eq(items.key, key)).get()?.kind;
 }

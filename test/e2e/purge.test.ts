@@ -47,7 +47,7 @@ describe('items:purge task', async () => {
     const res = await request('/__test/run-purge', { host: hosts.app, method: 'POST' });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ purged: 3 });
+    expect(JSON.parse(res.body)).toEqual({ purged: 3, abandoned: 0, orphans: 0 });
 
     const after = rows();
     expect(Object.keys(after)).toEqual(Object.keys(before));

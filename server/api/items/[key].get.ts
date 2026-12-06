@@ -2,9 +2,10 @@ import { eq } from 'drizzle-orm';
 import type { ViewItem } from '#shared/types/items';
 import { items } from '../../db/schema';
 
-// Public read for the view page `/view/:key`. Rules: docs/specs/mvp.md (Pages).
-// Unknown key, an unprotected link (nothing to show here) or a file → 404; not live → 410.
+// Public read for the view page `/view/:key`. Rules: docs/specs/mvp.md (Pages), docs/specs/files.md (Viewing).
+// Unknown key or an unprotected link (nothing to show here) → 404; not live → 410.
 // A protected item returns no content or target: those come from POST /api/items/:key/unlock.
+// A file returns its metadata: its bytes come only from the user-content host.
 export default defineEventHandler((event): ViewItem => {
   setResponseHeaders(event, { 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store' });
 
@@ -12,7 +13,12 @@ export default defineEventHandler((event): ViewItem => {
   const item = useDb().select().from(items).where(eq(items.key, key)).get();
   const isProtected = item?.passwordHash != null;
 
-  if (!item || item.kind === 'file' || (item.kind === 'link' && !isProtected)) {
+  if (
+    !item ||
+    (item.kind === 'link' && !isProtected) ||
+    // Protected files come with #76: until then a file never has a password.
+    (item.kind === 'file' && isProtected)
+  ) {
     throw createError({ statusCode: 404, statusMessage: 'Not found' });
   }
 
@@ -25,6 +31,22 @@ export default defineEventHandler((event): ViewItem => {
     createdAt: item.createdAt.toISOString(),
     expiresAt: item.expiresAt?.toISOString() ?? null,
   };
+
+  if (item.kind === 'file') {
+    // A live file always has its metadata; treat a missing one as gone rather than crash.
+    if (item.fileName === null || item.fileSize === null || item.mimeType === null) {
+      throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
+    }
+    return {
+      ...meta,
+      kind: 'file',
+      protected: false,
+      name: item.fileName,
+      size: item.fileSize,
+      mimeType: item.mimeType,
+      contentUrl: contentUrlFor(useRuntimeConfig(event).public, item.key),
+    };
+  }
 
   if (isProtected) return { ...meta, kind: item.kind, protected: true };
 

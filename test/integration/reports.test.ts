@@ -68,8 +68,33 @@ describe('findReportedItem', () => {
       status: 'live',
       targetUrl: 'https://example.com/',
       preview: null,
+      file: null,
       creatorPublicId: alice.publicId,
     });
+  });
+
+  it('returns a file with its name, type and size', () => {
+    insertItem('File001', {
+      kind: 'file',
+      targetUrl: null,
+      fileName: 'cat.png',
+      fileSize: 1234,
+      mimeType: 'image/png',
+      uploadedAt: at(-1000),
+    });
+
+    expect(findReportedItem(db, 'File001', now)).toMatchObject({
+      kind: 'file',
+      status: 'live',
+      preview: null,
+      file: { name: 'cat.png', mimeType: 'image/png', size: 1234 },
+    });
+  });
+
+  it('reports a file still uploading as pending', () => {
+    insertItem('File002', { kind: 'file', targetUrl: null, fileName: 'cat.png', fileSize: 1234 });
+
+    expect(findReportedItem(db, 'File002', now)!.status).toBe('pending');
   });
 
   it('truncates a long paste', () => {
