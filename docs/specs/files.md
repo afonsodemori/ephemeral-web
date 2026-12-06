@@ -1,0 +1,194 @@
+# File uploads
+
+Planned 2026-12-05. Tracked in the GitHub milestone **File uploads**, one issue per step. Decisions are also logged in [decisions.md](../decisions.md). The MVP rules in [mvp.md](mvp.md) still apply unless this page says otherwise.
+
+## Goal
+
+A **File** tab on the dashboard: drag a file in, get a short URL. The file is stored on disk, served only from the user-content host, and shown on its `/view/:key` page on the app host. It expires, is purged and can be reported like links and pastes.
+
+## Owner decisions
+
+- **Admins only** until the last step (#78), which opens uploads to every signed-in user. Until then `POST /api/files` answers 403 to everyone else, checked through `isAdmin()`.
+- **Formats grow step by step**, below. Extras chosen on top of images, documents and video: audio, download-only archives, rendered Markdown. Not planned: HEIC photos, SVG.
+- **Unprotected files have a stable direct URL**, `<content-host>/<key>`, until they expire. Embedding them elsewhere (hotlinking) is allowed. Only password-protected files use short-lived signed URLs.
+- **No transcoding at first.** Formats that browsers play natively come first; ffmpeg comes late (#77).
+- The production user-content host is served directly (DNS only, no CDN proxy). Staging is behind Cloudflare Zero Trust, so a single request there is capped at 100 MB.
+
+## Steps
+
+Order and dependencies. Steps on the same line can run in parallel once their dependency is merged.
+
+| Issue | Step                                                                    | Depends on |
+| ----- | ----------------------------------------------------------------------- | ---------- |
+| #67   | Store uploaded files and serve them from the user-content host (images) | this spec  |
+| #68   | Upload files from the dashboard and view them on `/view/:key`           | #67        |
+| #69   | Strip location and camera metadata from uploaded images                 | #67        |
+| #70   | Accept PDF and text files, previewed from the user-content host         | #68        |
+| #71   | Render Markdown files on the user-content host                          | #70        |
+| #72   | Upload large files in chunks, with resume                               | #68        |
+| #73   | Accept videos (MP4, WebM) with the browser's player, and HTTP Range     | #72        |
+| #74   | Accept audio files with the browser's player                            | #73        |
+| #75   | Accept archives as download-only files                                  | #72        |
+| #76   | Let creators password-protect files (signed content URLs)               | #73        |
+| #77   | Transcode videos with ffmpeg (MOV, MKV, AVI, HEVC), with poster frames  | #73        |
+| #78   | Open file uploads to every signed-in user                               | #67–#76    |
+
+Why this order:
+
+- Chunks come before video: one request on staging is capped at 100 MB, a failed large request restarts from zero, and chunks keep the proxy's body limit small.
+- Transcoding comes after chunks because the files that need it (phone videos) are the big ones. #77 and #78 can land in either order.
+- Password protection comes after video, so the signed-URL lifetime is chosen knowing that video plays over minutes, with Range requests.
+
+## Formats
+
+The class decides how a file is served and its size cap. The type is always detected from the file's leading bytes on the server (Type detection), never taken from the client's MIME type or the extension.
+
+| Class   | Formats                                 | Served as                                | Step |
+| ------- | --------------------------------------- | ---------------------------------------- | ---- |
+| image   | JPEG, PNG, GIF, WebP, AVIF              | its own type, inline                     | #67  |
+| pdf     | PDF                                     | `application/pdf`, inline                | #70  |
+| text    | TXT, MD, CSV, JSON, LOG (UTF-8)         | `text/plain; charset=utf-8`, inline      | #70  |
+| text    | MD, rendered                            | an HTML page built by the server, inline | #71  |
+| video   | MP4 (not MOV), WebM                     | its own type, inline, Range              | #73  |
+| audio   | MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC | its own type, inline, Range              | #74  |
+| archive | zip, tar, gzip/tgz, bzip2, xz, 7z       | its own type, always `attachment`        | #75  |
+| video   | MOV, MKV, AVI, HEVC MP4 → H.264 MP4     | after transcoding                        | #77  |
+
+Not accepted: SVG (it can carry scripts), HTML, executables, anything not listed.
+
+## Data model
+
+Columns added to `items` by #67 (one migration). All are payload except `file_size`, and purge and delete wipe them:
+
+| Column        | Notes                                                                              |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `file_name`   | original name, sanitized, as shown and as the download name's base; wiped on purge |
+| `file_size`   | bytes; declared on create, the real size once uploaded                             |
+| `mime_type`   | detected type, null until the upload is finished; wiped on purge                   |
+| `uploaded_at` | null while the bytes are still arriving                                            |
+
+- An unfinished upload is not live. `isLive()` and its SQL twin `liveCondition()` (`server/utils/items.ts`) gain the rule: a `file` with a null `uploaded_at` is not live.
+- The bytes live in `<NUXT_UPLOADS_DIR>/<key>` (`runtimeConfig.uploadsDir`, dev `.data/uploads`). Bytes still arriving live in `<uploadsDir>/.partial/<key>`, on the same filesystem, so finishing is an atomic rename.
+- Later columns: transcoding state (#77).
+
+## Upload protocol
+
+Two steps, so the metadata (expiry, custom key, quota, disk space) is checked before any bytes are sent:
+
+1. `POST /api/files` (app host, JSON, signed in, admin until #78): `{ name, size, expiry, expiresAt?, customKey? }`.
+   - It runs the same checks as links and pastes: `resolveExpiry()`, `assertCustomKeyAllowed()`, `enforceCreateQuota()`, `insertItem()` (409 on a taken key).
+   - It also checks that `size` fits under the largest class cap and that the disk keeps its reserve (Lifecycle and disk).
+   - It inserts a pending item (`kind = 'file'`, `uploaded_at` null), which reserves the key, and returns `{ key, chunkSize }`.
+2. `PUT /api/files/:key/content` (owner only, raw body, `Content-Length` = the declared size): the body is streamed to `.partial/<key>`, counted, and never buffered in memory.
+   - Once it's complete, the type is detected and checked against the class cap. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set.
+   - On any failure (wrong type 415, too large 413, size mismatch 400, aborted request), the partial file is deleted and the item tombstoned. The key stays used, as every key does.
+3. Chunks (#72) replace the single `PUT` with `PATCH /api/files/:key/content` plus an `Upload-Offset` header, appended in order, and `HEAD` returns the current offset. The offset is the size of the partial file, so no column is needed. `chunkSize` is 10 MiB, sent by the server so the client never hardcodes it.
+
+The hourly task tombstones pending uploads that never finish (6 hours after create until #72, then 24 hours without a chunk) and deletes their partial files. Finishing an upload re-checks that the item is still pending, so an upload tombstoned mid-request is discarded, not revived.
+
+## Type detection
+
+`server/utils/file-types.ts`, pure (unit-tested, no Nitro imports). A hand-written table of magic bytes, with no dependency. It maps each format to a class, a canonical MIME type and a canonical extension.
+
+- Text has no magic bytes. A text file must decode as UTF-8 with `TextDecoder('utf-8', { fatal: true })`, contain no NUL byte, and have an extension on the text list.
+- Download name: the sanitized original name (no path separators or control characters, at most 255 bytes) with the canonical extension of the detected type. `photo.png` that is really a JPEG is downloaded as `photo.jpg`.
+- `Content-Disposition` carries the name as an ASCII fallback plus `filename*=UTF-8''…` (RFC 5987). Names never appear in URLs or logs.
+
+## User-content host
+
+`GET` and `HEAD /<key>` on the content host (`handleContentKey()`, called from the host middleware's content branch). `/robots.txt` and `/health.json` stay as they are, and every other path stays a plain-text 404.
+
+- Unknown key, or a key that isn't a file: plain-text 404. Not live: plain-text 410. The content host never renders the app or the short host's branded page.
+- Headers on every file:
+
+| Header                         | Value                                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------------------- |
+| `Content-Type`                 | the detected type (`text/plain; charset=utf-8` for the text class)                     |
+| `X-Content-Type-Options`       | `nosniff`                                                                              |
+| `Content-Security-Policy`      | `sandbox; default-src 'none'; frame-ancestors <app origin>`, plus what the class needs |
+| `Content-Disposition`          | `inline` for image, pdf, text, video, audio; `attachment` for archives and `?download` |
+| `Cache-Control`                | `private, max-age=300` (never in a shared cache); `no-store` for protected files       |
+| `X-Robots-Tag`                 | `noindex, nofollow`                                                                    |
+| `Referrer-Policy`              | `no-referrer`                                                                          |
+| `Cross-Origin-Resource-Policy` | `cross-origin` (the app host, another site, embeds the files)                          |
+
+- `frame-ancestors` lets only the app host frame a file, so no other site can show it in a frame.
+- PDFs: browsers' built-in viewers may refuse to render in a sandboxed document (Chrome blocks its viewer there). #70 checks this. If it's true, PDFs get the same headers without `sandbox`, still on the isolated domain, and the exception is recorded in decisions.md.
+- Range requests (#73): one range per request, `206` with `Content-Range`, `416` when unsatisfiable, `Accept-Ranges: bytes`. Safari won't play video or audio without them.
+
+## Viewing on the app host
+
+`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link", "Copy direct link" (unprotected only), "Download" (`<content-url>?download`) and "Report". The content itself comes from the content host only:
+
+| Class   | On the view page                                                                                             |
+| ------- | ------------------------------------------------------------------------------------------------------------ |
+| image   | `<img>` from the content URL                                                                                 |
+| pdf     | `<iframe>` from the content URL (no `sandbox` attribute, Chrome's viewer needs that), plus Open and Download |
+| text    | `<iframe sandbox>` from the content URL                                                                      |
+| video   | `<video controls preload="metadata" playsinline>`, the browser's own player                                  |
+| audio   | `<audio controls preload="metadata">`                                                                        |
+| archive | a file card with Download                                                                                    |
+
+Framing the content host is safe because it's another registrable domain: a framed file can't reach the app's cookies or DOM. Mobile browsers don't render PDFs in frames reliably, so Open and Download are always there.
+
+OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): never the name, the image or the key.
+
+`GET /api/items/:key` returns file metadata (`name`, `size`, `mimeType`, `contentUrl`) for an unprotected file. `GET /api/items` lists files with their name, size and type.
+
+## Password-protected files
+
+#76. Creators can set a password on a file, like on links and pastes (#59). The unlock endpoint can't hand out content directly: the bytes come from another host.
+
+- `POST /api/items/:key/unlock` (same rate limits) returns the file's metadata and a **signed content URL**: `<content-host>/<key>?exp=<unix seconds>&sig=<base64url HMAC-SHA256>`, over the key and `exp`.
+- The signing key is derived from `NUXT_APP_SECRET` with HKDF and a label of its own, so there's no new secret. Rotating the app secret also invalidates live signed URLs, which is fine for URLs that short-lived.
+- The content host checks the signature in constant time (`timingSafeEqual`). If it's missing, invalid or expired, the answer is 403. A protected file is never served without a valid signature.
+- The lifetime is long enough to watch a video (suggested 4 hours) and never runs past the item's expiry. A signed URL is a bearer token until then: that's the trade-off, stated in the UI the way #59 states that content isn't encrypted.
+- Cookies wouldn't work here: the content host is cross-site from the app, and browsers block third-party cookies.
+
+## Transcoding
+
+#77. ffmpeg from Debian's packages in the image's runtime stage, the devcontainer and CI. It's the only system dependency in this plan.
+
+- One in-process worker, one job at a time, with limited threads and a timeout. Jobs are re-queued after a restart.
+- The process is spawned without a shell, with `-nostdin`, file-only protocols and the input format forced from the detected type.
+- H.264 that browsers already play is only remuxed (`-c copy -movflags +faststart`). Everything else becomes H.264 and AAC in MP4, at most 1080p.
+- `-map_metadata -1` drops GPS and device data from phone videos. A poster frame is written for `<video poster>`.
+- The item stays "Processing…" (not live) until its job finishes. A failed job tombstones the item.
+
+## Limits
+
+Sizes, one constant table in `shared/utils/files.ts`, checked on create (declared size) and again once the bytes are in (real size):
+
+| Class   | Cap    |
+| ------- | ------ |
+| image   | 20 MB  |
+| pdf     | 50 MB  |
+| text    | 5 MB   |
+| video   | 100 MB |
+| audio   | 100 MB |
+| archive | 100 MB |
+
+- Until chunks (#72), a file arrives in one request, so the largest single request is the PDF cap.
+- Expiry, custom keys and the create quota follow the MVP rules for the creator's role. Files count toward the same quota.
+- #78 adds caps by role and a per-user storage quota (the sum of live `file_size`).
+
+## Lifecycle and disk
+
+- Purge, owner delete and the abandoned-upload cleanup tombstone the row as before and also delete the file. `purgeExpired()` returns the keys of the purged files, so the task can unlink them.
+- After each run, the hourly task removes orphans: files on disk with no live item behind them, for example after a crash between the DB update and the unlink.
+- Disabled files keep their bytes until they expire, as evidence, like disabled pastes, but the content host answers 410 at once. The runbook explains how to delete a file's bytes immediately when the content must not stay on disk.
+- The database and the uploads share `/data`. Every create checks free space with `fs.statfs` and refuses a file that would leave less than a fixed reserve (2 GiB), so uploads can never fill the disk under SQLite.
+- Dev only: `.data/` sits on the bind mount, which is case-insensitive on macOS, so two keys that differ only in case would share one file there. Production's filesystem is case-sensitive.
+
+## Server requirements
+
+To add to [deployment.md](../deployment.md) by the step that needs them:
+
+- Reverse proxy, app host: `client_max_body_size` at least the largest single request: 55 MB until #72, then a little above the chunk size (16 MB). The default (1 MB) refuses every upload. Timeouts must allow slow uploads.
+- Staging: the content host is behind Zero Trust, and the app embeds it cross-site, where the access cookie (SameSite=Lax) isn't sent. #68 checks it. The content host's access policy likely needs SameSite=None or a bypass.
+- Backups now include the uploads folder, much larger than the database.
+- #77: the image grows by ffmpeg (a few hundred MB), and transcoding uses CPU for minutes per video.
+
+## Out of scope
+
+- Paste raw view on the content host, an admin UI, malware scanning (weighed in #78), adaptive streaming (HLS/DASH), HEIC, thumbnails other than video posters, resuming an upload after reloading the page, object storage.

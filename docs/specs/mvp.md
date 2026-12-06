@@ -12,7 +12,7 @@ In:
 - Landing page, dashboard (create form + your own items), paste view page.
 - Terms of Use, Privacy Policy, Report Abuse.
 
-Out (later, only when asked): raw content and file uploads on the user-content host, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests.
+Out (later, only when asked): raw content and file uploads on the user-content host, admin UI, API docs (Swagger/OpenAPI), browser (Playwright) tests. File uploads are planned in [files.md](files.md) (milestone "File uploads").
 
 The Terms of Use and the Privacy Policy (`shared/utils/legal.ts`, `/terms`, `/privacy`) describe current behavior only. Any change to what is stored or for how long (configurable or persistent expiry, file uploads, a new processor) updates both pages and `legal.lastUpdated` in the same PR.
 

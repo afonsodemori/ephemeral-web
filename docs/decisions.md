@@ -4,6 +4,16 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-05
 
+- **File uploads are planned as 12 issues in the milestone "File uploads"** (owner, spec: [specs/files.md](specs/files.md)).
+  - Admins only until the last step, which opens uploads to every signed-in user (owner). CLAUDE.md's "File uploads are admin-only" holds until then.
+  - Extras on top of images, documents and video: audio, download-only archives, rendered Markdown (owner). HEIC and SVG are not planned: HEIC needs conversion, SVG can carry scripts.
+  - Unprotected files get a stable direct URL on the content host until they expire, hotlinking included (owner). Password-protected files get short-lived signed URLs (HMAC, key derived from `NUXT_APP_SECRET` with HKDF), because the content host is cross-site and cookies wouldn't reach it.
+  - Chunked uploads come before video and transcoding. One request through Cloudflare (staging) is capped at 100 MB, a failed large request restarts from zero, and chunks keep the proxy's body limit small. Chunks are 10 MiB, sent by the server.
+  - Uploads take two steps, create (JSON) then the bytes, so expiry, custom key, quota and disk space are checked before any bytes are sent, and chunking extends the protocol instead of replacing it.
+  - Types are detected from magic bytes with a hand-written table, never from the client's MIME type or the extension. No dependency for detection, metadata stripping, chunking or signing: the only new ones planned are `markdown-it` (rendered Markdown) and ffmpeg in the image (transcoding).
+  - The browser's own `<video>` and `<audio>` players, no player library: there's no adaptive streaming to drive.
+  - Viewable classes (image, PDF, text, video, audio) are served `inline` from the content host. Archives are always `attachment`. This replaces "files get `Content-Disposition: attachment`" once the step that serves each class lands.
+  - The production content host is served directly, without a CDN proxy (owner).
 - **`tar` is overridden to 8.x for the Dependabot alerts** (19 alerts, #4–#24). The override is `^8.0.2` in `package.json`.
   - `@mapbox/node-pre-gyp`, reached through `nitropack` and `@vercel/nft`, pins `tar ^7.4.0`, and its latest release doesn't move to 8. Every tar 7 advisory is fixed in 8.0.0, one in 8.0.2, so an override is the only way to clear them.
   - node-pre-gyp only calls `tar.create` and `tar.extract`, and only in its install, package and test commands. Nothing it loads at runtime touches tar, so no shipped behavior changes. tar 8 needs Node 22 or newer; CI and the image run Node 24.
