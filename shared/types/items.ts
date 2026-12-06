@@ -17,9 +17,12 @@ export interface DashboardItem {
   expiresAt: string | null;
 }
 
-/** `GET /api/items/:key`, read by the view page. Content only for an unprotected paste, metadata for a file. */
+/**
+ * `GET /api/items/:key`, read by the view page. Content only for an unprotected paste, metadata for an
+ * unprotected file. A protected item, a file included, gets neither (no name, size or type).
+ */
 export type ViewItem =
-  | { key: string; kind: 'link' | 'paste'; protected: true; createdAt: string; expiresAt: string | null }
+  | { key: string; kind: 'link' | 'paste' | 'file'; protected: true; createdAt: string; expiresAt: string | null }
   | { key: string; kind: 'paste'; protected: false; content: string; createdAt: string; expiresAt: string | null }
   | {
       key: string;
@@ -35,4 +38,15 @@ export type ViewItem =
     };
 
 /** `POST /api/items/:key/unlock`. */
-export type UnlockedItem = { kind: 'link'; targetUrl: string } | { kind: 'paste'; content: string };
+export type UnlockedItem =
+  | { kind: 'link'; targetUrl: string }
+  | { kind: 'paste'; content: string }
+  | {
+      kind: 'file';
+      name: string;
+      size: number;
+      mimeType: string;
+      /** `<content-host>/<key>?exp=…&sig=…`: a bearer token until `contentUrlExpiresAt` (at most 4 hours). */
+      contentUrl: string;
+      contentUrlExpiresAt: string;
+    };

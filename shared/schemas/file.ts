@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { MAX_FILE_BYTES, formatBytes } from '../utils/files';
 import { customKeyField } from './custom-key';
 import { expiryFields, requireCustomExpiry } from './expiry';
+import { passwordField } from './password';
 
 // POST /api/files: the metadata, sent before the bytes. Rules: docs/specs/files.md
-// (Upload protocol). Pure module: no Nuxt auto-imports. Unknown fields (such as
-// `password`, until #76) are dropped.
+// (Upload protocol). Pure module: no Nuxt auto-imports. Unknown fields are dropped.
 
 export const FILE_NAME_MAX = 255;
 
@@ -20,6 +20,8 @@ export const fileSchema = z
       .min(1, 'The file is empty.')
       .max(MAX_FILE_BYTES, `At most ${formatBytes(MAX_FILE_BYTES)}.`),
     customKey: customKeyField.optional(),
+    /** Opens the file through a signed content URL (#76). Only its hash is stored. */
+    password: passwordField.optional(),
     ...expiryFields,
   })
   .superRefine(requireCustomExpiry);

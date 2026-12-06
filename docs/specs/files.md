@@ -76,7 +76,8 @@ Columns added to `items` by #67 (one migration). `file_name` and `mime_type` are
 
 Two steps, so the metadata (expiry, custom key, quota, disk space) is checked before any bytes are sent:
 
-1. `POST /api/files` (app host, JSON, signed in, admin until #78): `{ name, size, expiry, expiresAt?, customKey? }`.
+1. `POST /api/files` (app host, JSON, signed in, admin until #78): `{ name, size, expiry, expiresAt?, customKey?, password? }`.
+   - A password (#76) is hashed with `hashPassword()` before the disk-space and quota checks, so nothing awaits between the quota check and the insert. Only the hash is stored.
    - It runs the same checks as links and pastes: `resolveExpiry()`, `assertCustomKeyAllowed()`, `enforceCreateQuota()`, `insertItem()` (409 on a taken key).
    - It also checks that `size` fits under the largest class cap and that the disk keeps its reserve (Lifecycle and disk).
    - It inserts a pending item (`kind = 'file'`, `uploaded_at` null), which reserves the key, and returns `{ key, chunkSize }`.
@@ -86,7 +87,7 @@ Two steps, so the metadata (expiry, custom key, quota, disk space) is checked be
      - **The offset is the partial file's size on disk**, so there's no column. A chunk cut off mid-request leaves only the bytes that arrived, in order, and the item stays pending. The client asks `HEAD` and continues from there.
      - One request per key at a time: a second `PATCH` while one is in flight answers 409 without an `Upload-Offset` (an in-memory set of keys, released once the partial file is closed) and changes nothing.
      - An intermediate chunk answers 204 with the new `Upload-Offset`.
-     - The chunk that completes the file (an empty one too, if the bytes all arrived before a failure) finishes it: the type is detected and checked against the class cap. Images lose their metadata (Metadata), and `file_size` becomes the stripped size. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers 200 with `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt }`.
+     - The chunk that completes the file (an empty one too, if the bytes all arrived before a failure) finishes it: the type is detected and checked against the class cap. Images lose their metadata (Metadata), and `file_size` becomes the stripped size. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers 200 with `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt, protected }`. The form shows no direct URL for a protected file, since it answers 403 without a signature.
      - A failure while finishing (wrong type or an image the stripper can't read 415, too large for its type 413, tombstoned meanwhile 410) deletes the partial file and tombstones the item. The key stays used, as every key does.
    - `HEAD /api/files/:key/content` answers 204 with `Upload-Offset` (the current offset) and `Upload-Length` (the declared size).
    - The single `PUT` of #67 is gone.
@@ -206,7 +207,7 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 
 ## Viewing on the app host
 
-`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link", "Copy direct link" (unprotected only), "Download" (`<content-url>?download`) and "Report". The content itself comes from the content host only:
+`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link", "Copy direct link" (unprotected only), "Download" (`<content-url>?download`, or `&download` after a signed URL) and "Report". A protected file shows only the unlock form until it's unlocked (Password-protected files). The content itself comes from the content host only:
 
 | Class   | On the view page                                                                                    |
 | ------- | --------------------------------------------------------------------------------------------------- |
@@ -225,17 +226,21 @@ The app never frames user content (`frame-ancestors 'none'`): framed PDFs were b
 
 OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): never the name, the image or the key.
 
-`GET /api/items/:key` returns file metadata (`name`, `size`, `mimeType`, `contentUrl`) for an unprotected file. `GET /api/items` lists files with their name, size and type.
+`GET /api/items/:key` returns file metadata (`name`, `size`, `mimeType`, `contentUrl`) for an unprotected file. For a protected one it returns only `{ key, kind: 'file', protected: true, createdAt, expiresAt }`. `GET /api/items` lists files with their name, size and type.
 
 ## Password-protected files
 
-#76. Creators can set a password on a file, like on links and pastes (#59). The unlock endpoint can't hand out content directly: the bytes come from another host.
+#76. Creators can set a password on a file, like on links and pastes (#59), with the same rules (`shared/utils/password.ts`, `shared/schemas/password.ts`). The unlock endpoint can't hand out content directly: the bytes come from another host.
 
-- `POST /api/items/:key/unlock` (same rate limits) returns the file's metadata and a **signed content URL**: `<content-host>/<key>?exp=<unix seconds>&sig=<base64url HMAC-SHA256>`, over the key and `exp`.
-- The signing key is derived from `NUXT_APP_SECRET` with HKDF and a label of its own, so there's no new secret. Rotating the app secret also invalidates live signed URLs, which is fine for URLs that short-lived.
-- The content host checks the signature in constant time (`timingSafeEqual`). If it's missing, invalid or expired, the answer is 403. A protected file is never served without a valid signature.
-- The lifetime is long enough to watch a video (suggested 4 hours) and never runs past the item's expiry. A signed URL is a bearer token until then: that's the trade-off, stated in the UI the way #59 states that content isn't encrypted.
 - Cookies wouldn't work here: the content host is cross-site from the app, and browsers block third-party cookies.
+- **Before unlocking**, `GET /api/items/:key` returns metadata only: `{ key, kind: 'file', protected: true, createdAt, expiresAt }`. No name, size or type: a file name can be as revealing as the content ("salary-2026.pdf"). The view page server-renders the unlock form ("This file is password protected"), with no content URL and no name.
+- **Unlocking**: `POST /api/items/:key/unlock` (same rate limits, same 404/410/403 rules as #59) returns `{ kind: 'file', name, size, mimeType, contentUrl, contentUrlExpiresAt }`, where `contentUrl` is a **signed content URL**: `<content-host>/<key>?exp=<unix seconds>&sig=<base64url HMAC-SHA256(k, "<key>.<exp>")>`.
+- **The signing key `k`** is HKDF-SHA256 of the app secret (`runtimeConfig.appSecret`, `NUXT_APP_SECRET`, the secret the session is sealed with), info `ephemeral:content-url:v1`, 32 bytes, derived once per process. There's no new secret. Rotating the app secret also invalidates live signed URLs, which is fine for URLs this short-lived. `server/utils/content-signing.ts` is pure (unit-tested, no Nitro imports): `deriveContentKey()`, `signContentUrl()`, `verifyContentSignature()`.
+- **Lifetime: 4 hours** (`CONTENT_URL_TTL_SECONDS`), so a long video plays to the end with Range requests. `exp = min(now + 4 h, expiresAt)`, in whole seconds rounded down: never past the item's expiry. The signature covers the key and `exp` only, so `&download` and `&raw` can be appended.
+- **On the content host**, a protected file needs a valid signature, `?download` and `?raw` included. A missing, malformed, invalid or expired one answers **403**, plain text: "This link has expired or is invalid. Open the item's page again." `exp` must be digits only and `sig` 43 base64url characters; the signatures are compared with `timingSafeEqual` once their lengths match. The check comes after 404 (unknown) and 410 (not live). Served files get `Cache-Control: private, no-store` instead of `max-age=300`; `Referrer-Policy: no-referrer` (already set) keeps the signed URL out of `Referer` when a PDF links elsewhere. Unprotected files ignore `exp` and `sig`.
+- **After unlocking**, the view page shows the same preview as an unprotected file (image, Open for PDFs and text, video, audio, archive card), from the signed URL, and no "Copy direct link". Nothing about an unlock is remembered: every visit asks again, the owner included.
+- **The trade-off**: a signed URL is a bearer token until it expires. The File tab says so under the password field: "Anyone with the file's unlocked address can open it for up to 4 hours." Revoking one early, per-visitor tokens and encryption at rest are out of scope.
+- Purge and delete wipe `password_hash` with the rest of the payload, as for links and pastes.
 
 ## Transcoding
 

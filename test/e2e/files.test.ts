@@ -30,6 +30,7 @@ import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
 import { EXECUTABLE_ZIP_MESSAGE } from '../../shared/utils/files';
+import { deriveContentKey, signContentUrl } from '../../server/utils/content-signing';
 
 const ADMIN_SUB = 'files-admin';
 const OTHER_ADMIN_SUB = 'files-admin-2';
@@ -222,8 +223,9 @@ describe('file uploads', async () => {
         size: bytes.length,
         mimeType: 'image/png',
         expiresAt: expect.any(String),
+        protected: false,
       });
-      expect(row(key)).toMatchObject({ mime_type: 'image/png', file_size: bytes.length });
+      expect(row(key)).toMatchObject({ mime_type: 'image/png', file_size: bytes.length, password_hash: null });
       expect(row(key)!.uploaded_at).toEqual(expect.any(Number));
       expect(existsSync(filePath(key))).toBe(true);
       expect(existsSync(partialPath(key))).toBe(false);
@@ -1081,6 +1083,178 @@ describe('file uploads', async () => {
       const raw = await content(key, 'GET', '?raw', { range: 'bytes=0-6' });
       expect(raw.status).toBe(206);
       expect(raw.body).toBe('# Title');
+    });
+  });
+
+  describe('password-protected files', () => {
+    const PASSWORD = 'abcdef-ghijkl-mnopqr';
+    const EXPIRED_MESSAGE = "This link has expired or is invalid. Open the item's page again.\n";
+    const contentKey = deriveContentKey(env.NUXT_APP_SECRET);
+    const nowSeconds = () => Math.floor(Date.now() / 1000);
+    // Each unlock gets its own IP, so the unlock rate limit of one test never affects another.
+    let ipCounter = 0;
+
+    const unlock = (key: string, password: string) =>
+      request(`/api/items/${key}/unlock`, {
+        host: hosts.app,
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-ip': `203.0.113.${++ipCounter}` },
+        body: JSON.stringify({ password }),
+      });
+
+    /** GET (or `method`) a content URL as given, on the content host. */
+    const fetchContent = (contentUrl: string, method = 'GET', headers: http.OutgoingHttpHeaders = {}) => {
+      const { pathname, search } = new URL(contentUrl);
+      return request(`${pathname}${search}`, { host: hosts.content, method, headers });
+    };
+
+    const signedUrl = (key: string, exp: number) => signContentUrl(`http://${hosts.content}`, key, exp, contentKey);
+
+    async function uploadProtected(bytes: Buffer, name: string, extra: Record<string, unknown> = {}) {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key, res } = await upload(cookie, bytes, name, { password: PASSWORD, ...extra });
+      expect(res.status).toBe(200);
+      return { key, cookie, created: JSON.parse(res.body) as { protected: boolean } };
+    }
+
+    it('stores only a hash, and says the upload is protected', async () => {
+      const { key, created } = await uploadProtected(png(), 'secret.png');
+
+      expect(created.protected).toBe(true);
+      const hash = row(key)!.password_hash as string;
+      expect(hash).toBeTruthy();
+      expect(hash).not.toContain(PASSWORD);
+    });
+
+    it('never serves the bytes without a signature, `?download` included', async () => {
+      const { key } = await uploadProtected(png(), 'secret.png');
+
+      for (const query of ['', '?download', '?raw', '?exp=&sig=', `?exp=${nowSeconds() + 60}&sig=junk`]) {
+        const res = await content(key, 'GET', query);
+        expect(res.status, query).toBe(403);
+        expect(res.headers['content-type'], query).toBe('text/plain; charset=utf-8');
+        expect(res.headers['cache-control'], query).toBe('no-store');
+        expect(res.body, query).toBe(EXPIRED_MESSAGE);
+      }
+      expect((await content(key, 'HEAD')).status).toBe(403);
+    });
+
+    it('returns metadata without the name, size or type, and lists the file as protected', async () => {
+      const { key, cookie } = await uploadProtected(png(), 'salary-2026.png');
+
+      const view = await request(`/api/items/${key}`, { host: hosts.app });
+      expect(view.status).toBe(200);
+      expect(JSON.parse(view.body)).toEqual({
+        key,
+        kind: 'file',
+        protected: true,
+        createdAt: expect.any(String),
+        expiresAt: expect.any(String),
+      });
+
+      const list = await request('/api/items', { host: hosts.app, headers: { cookie } });
+      const listed = (JSON.parse(list.body) as { key: string }[]).find((item) => item.key === key);
+      expect(listed).toMatchObject({ kind: 'file', protected: true, fileName: 'salary-2026.png' });
+    });
+
+    it('server-renders the unlock form, with no content URL and no name', async () => {
+      const { key } = await uploadProtected(png(), 'salary-2026.png');
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(page.status).toBe(200);
+      expect(page.body).toContain('This file is password protected');
+      expect(page.body).toContain('type="password"');
+      expect(page.body).not.toContain(`${hosts.content}/${key}`);
+      expect(page.body).not.toContain('salary-2026');
+      expect(page.body).not.toContain('Copy direct link');
+    });
+
+    it('unlocks into a signed URL that serves the bytes, uncached, as an attachment with `&download`', async () => {
+      const bytes = png();
+      const { key } = await uploadProtected(bytes, 'secret.png');
+
+      expect((await unlock(key, 'wrong-password')).status).toBe(403);
+
+      const res = await unlock(key, PASSWORD);
+      expect(res.status).toBe(200);
+      const unlocked = JSON.parse(res.body) as Record<string, string>;
+      expect(unlocked).toEqual({
+        kind: 'file',
+        name: 'secret.png',
+        size: bytes.length,
+        mimeType: 'image/png',
+        contentUrl: expect.stringMatching(new RegExp(`^http://${hosts.content}/${key}\\?exp=\\d+&sig=[\\w-]{43}$`)),
+        contentUrlExpiresAt: expect.any(String),
+      });
+      // 4 hours from now, give or take the test's own time.
+      const exp = Number(new URL(unlocked.contentUrl!).searchParams.get('exp'));
+      expect(exp).toBeGreaterThan(nowSeconds() + 4 * 3600 - 60);
+      expect(exp).toBeLessThanOrEqual(nowSeconds() + 4 * 3600);
+      expect(new Date(unlocked.contentUrlExpiresAt!).getTime()).toBe(exp * 1000);
+
+      const file = await fetchContent(unlocked.contentUrl!);
+      expect(file.status).toBe(200);
+      expect(file.raw.equals(bytes)).toBe(true);
+      expect(file.headers['cache-control']).toBe('private, no-store');
+      expect(file.headers['referrer-policy']).toBe('no-referrer');
+      expect(file.headers['content-security-policy']).toBe(CSP);
+      expect(file.headers['content-disposition']).toMatch(/^inline;/);
+
+      const download = await fetchContent(`${unlocked.contentUrl}&download`);
+      expect(download.status).toBe(200);
+      expect(download.headers['content-disposition']).toMatch(/^attachment;/);
+      expect(download.headers['cache-control']).toBe('private, no-store');
+
+      const range = await fetchContent(unlocked.contentUrl!, 'GET', { range: 'bytes=0-9' });
+      expect(range.status).toBe(206);
+      expect(range.headers['content-range']).toBe(`bytes 0-9/${bytes.length}`);
+      expect(range.raw.equals(bytes.subarray(0, 10))).toBe(true);
+    });
+
+    it('never signs past the item’s expiry', async () => {
+      const { key } = await uploadProtected(png(), 'soon.png', { expiry: '1h' });
+
+      const unlocked = JSON.parse((await unlock(key, PASSWORD)).body) as { contentUrlExpiresAt: string };
+      const expiresAt = new Date(row(key)!.expires_at as number).getTime();
+
+      expect(new Date(unlocked.contentUrlExpiresAt).getTime()).toBeLessThanOrEqual(expiresAt);
+      expect(new Date(unlocked.contentUrlExpiresAt).getTime()).toBeGreaterThan(expiresAt - 1000);
+    });
+
+    it('refuses an expired signature and one made for another key', async () => {
+      const { key } = await uploadProtected(png(), 'secret.png');
+      const { key: otherKey } = await uploadProtected(png(), 'other.png');
+
+      const expired = await fetchContent(signedUrl(key, nowSeconds() - 1));
+      expect(expired.status).toBe(403);
+      expect(expired.body).toBe(EXPIRED_MESSAGE);
+
+      const forOther = new URL(signedUrl(otherKey, nowSeconds() + 3600));
+      expect((await fetchContent(`http://${hosts.content}/${key}${forOther.search}`)).status).toBe(403);
+
+      // The same signature, for its own key, works.
+      expect((await fetchContent(forOther.href)).status).toBe(200);
+    });
+
+    it('serves an unprotected file whatever `exp` and `sig` say', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, png());
+
+      const res = await content(key, 'GET', '?exp=junk&sig=junk');
+
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('private, max-age=300');
+    });
+
+    it('wipes the password hash on owner delete', async () => {
+      const { key, cookie } = await uploadProtected(png(), 'secret.png');
+
+      const res = await request(`/api/items/${key}`, { host: hosts.app, method: 'DELETE', headers: { cookie } });
+
+      expect(res.status).toBe(204);
+      expect(row(key)).toMatchObject({ password_hash: null, file_name: null });
+      expect((await fetchContent(signedUrl(key, nowSeconds() + 3600))).status).toBe(410);
     });
   });
 
