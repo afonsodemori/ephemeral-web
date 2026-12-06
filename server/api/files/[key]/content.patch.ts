@@ -44,6 +44,7 @@ export default defineEventHandler(async (event) => {
     }
 
     const file = chunk.finished;
+    // A protected file's content URL answers 403 without a signature: the form doesn't show it.
     return {
       key: file.key,
       shortUrl: shortUrlFor(config.public, file.key),
@@ -53,6 +54,7 @@ export default defineEventHandler(async (event) => {
       size: file.fileSize,
       mimeType: file.mimeType,
       expiresAt: file.expiresAt?.toISOString() ?? null,
+      protected: file.passwordHash !== null,
     };
   } finally {
     unlockUpload(key);

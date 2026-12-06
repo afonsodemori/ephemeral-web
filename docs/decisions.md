@@ -4,6 +4,19 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-06
 
+- **Password-protected files open through a short-lived signed content URL** (#76, owner decisions of 2026-12-05 in the issue; spec: [specs/files.md](specs/files.md#password-protected-files)).
+  - **Signed URLs, not cookies**: the bytes come from the user-content host, another site, and browsers block third-party cookies.
+  - **The signing key is derived from the app secret with HKDF-SHA256** (info `ephemeral:content-url:v1`), read from `runtimeConfig.appSecret` the way Nuxt's `deriveSecret()` reads it to seal the session. No new environment variable. Rotating the secret invalidates live signed URLs, which is fine for URLs this short-lived. `deriveSecret()` itself isn't used: it's async and Nitro-bound, while the signing module stays pure and unit-tested.
+  - **4 hours**, so a long video plays to the end with Range requests, and never past the item's expiry.
+  - **No name, size or type before unlocking**: a file name can be as revealing as the content.
+  - **A signed URL is a bearer token until it expires**: the File tab says so under the password field, and the view page offers no "Copy direct link" for a protected file. Revoking one early is out of scope.
+  - Details the issue left open:
+    - **The upload's result card shows no direct URL for a protected file** either: it would answer 403 without a signature. The finishing `PATCH` now returns `protected`.
+    - **`&download` and `&raw` after a signed URL** (`contentUrlWith()`, `shared/utils/item-urls.ts`): the view page appends them with `&` once the URL has a query.
+    - **`exp` must be digits only and `sig` exactly 43 base64url characters**, and a repeated parameter fails. The signature is over `exp` as received, so `0123` isn't `123`.
+    - **The order on the content host is 404, 410, then 403**: an expired protected file answers 410 with or without a signature, like the view page and the unlock, which also answer 410 before checking the password.
+    - **Abuse report emails keep the unsigned content URL**: for a protected file it answers 403, and the operator reaches the bytes on the server.
+
 - **Archives: zip, gzip, bzip2, xz, 7z and tar, download only** (#75, owner decisions of 2026-12-05 and 2026-12-06 in the issue; spec: [specs/files.md](specs/files.md#type-detection)).
   - **Never extracted, listed or previewed, always `attachment`**, with or without `?download`. The CSP stays `sandbox; default-src 'none'`. Nothing is unpacked on the server, so zip bombs don't apply. The view page shows a file card with Download as its main button, and no Open, since an archive has nothing to show. Class `archive`, cap 100 MB.
   - **Compressed tars keep their short form**: gzip, bzip2 and xz keep `.tgz`, `.tbz2` or `.txz`, and `.tar.gz`, `.tar.bz2` and `.tar.xz` stay as they are. Otherwise they get `.gz`, `.bz2` or `.xz`. 7z and tar get `.7z` and `.tar`.

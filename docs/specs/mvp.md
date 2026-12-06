@@ -18,14 +18,14 @@ The Terms of Use and the Privacy Policy (`shared/utils/legal.ts`, `/terms`, `/pr
 
 ## Pages (app host)
 
-| Path         | Access          | What                                                                                                                                                      |
-| ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`          | public          | Landing page and "Sign in with Google". Logged-in users are redirected to `/dashboard`.                                                                   |
-| `/dashboard` | logged in       | Create form (Link \| Paste tabs). Below it, your live items: copy, open, delete.                                                                          |
-| `/view/:key` | public, noindex | Paste text as escaped text in a `<pre>`, expiry, copy button, "Report" link. Password prompt for protected links and pastes (#59). 404 unknown, 410 gone. |
-| `/terms`     | public          | Terms of Use.                                                                                                                                             |
-| `/privacy`   | public          | Privacy Policy.                                                                                                                                           |
-| `/report`    | public          | Report Abuse form, prefilled from `?key=`.                                                                                                                |
+| Path         | Access          | What                                                                                                                                                                  |
+| ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`          | public          | Landing page and "Sign in with Google". Logged-in users are redirected to `/dashboard`.                                                                               |
+| `/dashboard` | logged in       | Create form (Link \| Paste tabs). Below it, your live items: copy, open, delete.                                                                                      |
+| `/view/:key` | public, noindex | Paste text as escaped text in a `<pre>`, expiry, copy button, "Report" link. Password prompt for protected links, pastes and files (#59, #76). 404 unknown, 410 gone. |
+| `/terms`     | public          | Terms of Use.                                                                                                                                                         |
+| `/privacy`   | public          | Privacy Policy.                                                                                                                                                       |
+| `/report`    | public          | Report Abuse form, prefilled from `?key=`.                                                                                                                            |
 
 Paste text is never rendered as HTML or markdown (no `v-html`). The app host shows the text; serving content as a document is the user-content host's job, later.
 
@@ -108,8 +108,8 @@ Chosen keys (#61): the create form's "Custom short URL" checkbox sends `customKe
   - The server re-checks every choice (`resolveExpiry()`, 400 if not allowed). It accepts a custom time up to 2 minutes under the minimum, for clock skew, but never past the maximum.
   - The dashboard reads the role from `GET /api/me` (`{ isAdmin }`) only to pick which options to show.
 - Password (#59, `shared/utils/password.ts`, `shared/schemas/password.ts`): optional on create. Anything not blank, trimmed (at create and unlock), at most 128 characters. The form prefills a generated `[a-z]{6}-[a-z]{6}-[a-z]{6}`. Only the hash is stored.
-  - `GET /api/items/:key` (public) feeds the view page: unknown, unprotected link or file → 404; not live → 410; protected → metadata only; unprotected paste → its text.
-  - `POST /api/items/:key/unlock` (public), `{ password }`: 404 unknown or unprotected, 410 not live (even with the right password), 403 wrong password, else the text or the target. Every attempt counts against an in-memory limit: 10 per 15 minutes per IP + key and 60 per hour per IP (429). No per-key cap across IPs, which would let anyone lock visitors out.
+  - `GET /api/items/:key` (public) feeds the view page: unknown or unprotected link → 404; not live → 410; protected → metadata only (for a file, no name, size or type, #76); unprotected paste → its text; unprotected file → its metadata (docs/specs/files.md).
+  - `POST /api/items/:key/unlock` (public), `{ password }`: 404 unknown or unprotected, 410 not live (even with the right password), 403 wrong password, else the text, the target or, for a file, its metadata and a signed content URL (#76, docs/specs/files.md). Every attempt counts against an in-memory limit: 10 per 15 minutes per IP + key and 60 per hour per IP (429). No per-key cap across IPs, which would let anyone lock visitors out.
   - Nothing about an unlock is remembered: every visit asks again, the owner included.
 - Custom key (#61, `shared/utils/keys.ts`): optional on create, `[0-9A-Za-z_-]`, users 6–32 chars, admins 1–32. Taken → 409 (Keys).
 - Report form: honeypot field and an in-memory per-IP rate limit (5 per hour). The IP comes from `X-Real-IP`, which the reverse proxy sets to the visitor's address (restored from the CDN's header when there is one), with the socket address as fallback.

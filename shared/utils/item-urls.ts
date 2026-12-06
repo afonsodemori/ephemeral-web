@@ -19,3 +19,11 @@ export function viewUrlFor(hosts: Pick<ItemHosts, 'appUrl'>, key: string): strin
 export function contentUrlFor(hosts: Pick<ItemHosts, 'contentUrl'>, key: string): string {
   return `${hosts.contentUrl.replace(/\/+$/, '')}/${key}`;
 }
+
+/**
+ * A content URL with a flag such as `download` or `raw` appended: `?download`, or `&download` after
+ * a signed URL's `?exp=…&sig=…` (the signature doesn't cover it).
+ */
+export function contentUrlWith(contentUrl: string, flag: 'download' | 'raw'): string {
+  return `${contentUrl}${contentUrl.includes('?') ? '&' : '?'}${flag}`;
+}

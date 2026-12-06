@@ -5,7 +5,8 @@ import { items } from '../../db/schema';
 // Public read for the view page `/view/:key`. Rules: docs/specs/mvp.md (Pages), docs/specs/files.md (Viewing).
 // Unknown key or an unprotected link (nothing to show here) → 404; not live → 410.
 // A protected item returns no content or target: those come from POST /api/items/:key/unlock.
-// A file returns its metadata: its bytes come only from the user-content host.
+// Nor, for a file, its name, size or type: a name can say as much as the content.
+// An unprotected file returns its metadata: its bytes come only from the user-content host.
 export default defineEventHandler((event): ViewItem => {
   setResponseHeaders(event, { 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store' });
 
@@ -13,12 +14,7 @@ export default defineEventHandler((event): ViewItem => {
   const item = useDb().select().from(items).where(eq(items.key, key)).get();
   const isProtected = item?.passwordHash != null;
 
-  if (
-    !item ||
-    (item.kind === 'link' && !isProtected) ||
-    // Protected files come with #76: until then a file never has a password.
-    (item.kind === 'file' && isProtected)
-  ) {
+  if (!item || (item.kind === 'link' && !isProtected)) {
     throw createError({ statusCode: 404, statusMessage: 'Not found' });
   }
 
@@ -31,6 +27,8 @@ export default defineEventHandler((event): ViewItem => {
     createdAt: item.createdAt.toISOString(),
     expiresAt: item.expiresAt?.toISOString() ?? null,
   };
+
+  if (isProtected) return { ...meta, kind: item.kind, protected: true };
 
   if (item.kind === 'file') {
     // A live file always has its metadata; treat a missing one as gone rather than crash.
@@ -47,8 +45,6 @@ export default defineEventHandler((event): ViewItem => {
       contentUrl: contentUrlFor(useRuntimeConfig(event).public, item.key),
     };
   }
-
-  if (isProtected) return { ...meta, kind: item.kind, protected: true };
 
   // A live paste always has content; treat a missing one as gone rather than crash.
   if (item.content === null) {

@@ -3,6 +3,7 @@
   import { z } from 'zod';
   import { customKeyField } from '#shared/schemas/custom-key';
   import { expiryFields, requireCustomExpiry } from '#shared/schemas/expiry';
+  import { passwordField } from '#shared/schemas/password';
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
   import {
     capFor,
@@ -30,6 +31,7 @@
     size: number;
     mimeType: string;
     expiresAt: string | null;
+    protected: boolean;
   }
 
   type CopyField = 'shortUrl' | 'viewUrl' | 'contentUrl';
@@ -40,10 +42,13 @@
     { field: 'contentUrl', label: 'Direct URL', copyLabel: 'Copy direct URL' },
   ];
 
-  /** The expiry and key fields, checked the same way as on the server. The file is checked in `validate`. */
+  /** The expiry, key and password fields, checked the same way as on the server. The file is checked in `validate`. */
   const metadataSchema = z
-    .object({ customKey: customKeyField.optional(), ...expiryFields })
+    .object({ customKey: customKeyField.optional(), password: passwordField.optional(), ...expiryFields })
     .superRefine(requireCustomExpiry);
+
+  /** The bearer-token trade-off of a signed content URL (CONTENT_URL_TTL_SECONDS on the server). */
+  const PROTECTED_FILE_NOTE = "Anyone with the file's unlocked address can open it for up to 4 hours.";
 
   const props = defineProps<{ isAdmin: boolean }>();
   const emit = defineEmits<{ created: [] }>();
@@ -53,6 +58,7 @@
     expiry: ExpiryChoice;
     expiresAt?: string;
     customKey?: string;
+    password?: string;
   }>({
     file: null,
     expiry: DEFAULT_EXPIRY,
@@ -67,6 +73,13 @@
   const error = ref<string | null>(null);
   const created = ref<CreatedFile | null>(null);
   const copied = ref<CopyField | null>(null);
+  /** The password of the file just uploaded: shown once in the result card. */
+  const createdPassword = ref<string | null>(null);
+  const passwordCopied = ref(false);
+  /** A protected file's direct URL answers 403 without a signature: only its page opens it. */
+  const copyFields = computed(() =>
+    created.value?.protected ? COPY_FIELDS.filter(({ field }) => field !== 'contentUrl') : COPY_FIELDS,
+  );
   let controller: AbortController | null = null;
 
   // The browser's type and the name only pick the cap and the icon: an unknown type gets the largest cap.
@@ -103,6 +116,8 @@
     const file = form.value.file;
     if (!file) return;
     const { expiry, expiresAt, customKey } = form.value;
+    // Trimmed like the schema does on the server, so the result card shows what unlocks the file.
+    const password = form.value.password?.trim();
 
     loading.value = true;
     error.value = null;
@@ -116,7 +131,7 @@
     try {
       const { key, chunkSize } = await $fetch<{ key: string; chunkSize: number }>('/api/files', {
         method: 'POST',
-        body: { name: file.name, size: file.size, expiry, expiresAt, customKey },
+        body: { name: file.name, size: file.size, expiry, expiresAt, customKey, password },
         signal,
       });
       pendingKey = key;
@@ -128,9 +143,12 @@
         signal,
       });
       pendingKey = null;
+      createdPassword.value = password ?? null;
+      passwordCopied.value = false;
       emit('created');
       form.value.file = null;
       form.value.customKey = undefined;
+      form.value.password = undefined;
       copied.value = null;
     } catch (e) {
       // Cancelled, or failed for good: the form can't resume it, so tombstone the pending item and
@@ -175,6 +193,13 @@
     return 'Something went wrong. Try again.';
   }
 
+  async function copyPassword() {
+    if (!createdPassword.value) return;
+    await navigator.clipboard.writeText(createdPassword.value);
+    passwordCopied.value = true;
+    setTimeout(() => (passwordCopied.value = false), 2000);
+  }
+
   async function copy(field: CopyField) {
     if (!created.value) return;
     await navigator.clipboard.writeText(created.value[field]);
@@ -217,6 +242,7 @@
       </UFormField>
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
+      <PasswordField v-model:password="form.password" :note="PROTECTED_FILE_NOTE" />
       <div v-if="progress !== null" class="space-y-1">
         <UProgress :model-value="Math.round(progress * 100)" />
         <p class="text-sm text-muted">{{ retrying ? 'Retrying…' : 'Uploading…' }} {{ Math.round(progress * 100) }}%</p>
@@ -231,7 +257,7 @@
 
     <UCard v-if="created">
       <dl class="space-y-2">
-        <div v-for="{ field, label, copyLabel } in COPY_FIELDS" :key="field" class="flex items-center gap-2">
+        <div v-for="{ field, label, copyLabel } in copyFields" :key="field" class="flex items-center gap-2">
           <dt class="w-20 shrink-0 text-sm text-muted">{{ label }}</dt>
           <dd class="flex min-w-0 items-center gap-2">
             <ULink
@@ -254,6 +280,21 @@
           </dd>
         </div>
       </dl>
+      <div v-if="created.protected && createdPassword" class="mt-2 space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-muted">Password</span>
+          <span class="font-mono text-sm">{{ createdPassword }}</span>
+          <UButton
+            :icon="passwordCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+            :aria-label="passwordCopied ? 'Copied' : 'Copy password'"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            @click="copyPassword"
+          />
+        </div>
+        <p class="text-xs text-muted">It won't be shown again.</p>
+      </div>
       <p class="mt-2 text-sm text-muted">
         {{ created.expiresAt ? `Expires ${new Date(created.expiresAt).toLocaleString()}` : 'Never expires' }}
       </p>

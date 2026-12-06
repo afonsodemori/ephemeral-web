@@ -159,11 +159,17 @@ describe('fileSchema', () => {
     expect(fileSchema.parse(valid)).toEqual({ ...valid, expiry: '1w' });
   });
 
-  it('trims the name and drops unknown fields (password until #76)', () => {
-    expect(fileSchema.parse({ ...valid, name: '  photo.png ', password: 'secret123' })).toEqual({
+  it('trims the name and drops unknown fields', () => {
+    expect(fileSchema.parse({ ...valid, name: '  photo.png ', mimeType: 'image/png' })).toEqual({
       ...valid,
       expiry: '1w',
     });
+  });
+
+  it('accepts an optional password, trimmed like a paste’s', () => {
+    expect(fileSchema.parse({ ...valid, password: '  secret123 ' })).toMatchObject({ password: 'secret123' });
+    expect(fileSchema.safeParse({ ...valid, password: '   ' }).success).toBe(false);
+    expect(fileSchema.safeParse({ ...valid, password: 'a'.repeat(129) }).success).toBe(false);
   });
 
   it.each([

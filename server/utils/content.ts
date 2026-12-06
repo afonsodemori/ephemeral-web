@@ -3,6 +3,7 @@ import type { H3Event } from 'h3';
 import { eq } from 'drizzle-orm';
 import { acceptedFileType, rendersAsMarkdown } from '../../shared/utils/files';
 import { items } from '../db/schema';
+import { deriveContentKey, verifyContentSignature } from './content-signing';
 import { contentDisposition, downloadName, servedType } from './file-types';
 import { ifRangeMatches, parseRange } from './http-range';
 import { renderMarkdownPage } from './markdown-page';
@@ -32,7 +33,32 @@ const SHARED_HEADERS = {
   'Cross-Origin-Resource-Policy': 'cross-origin',
 } as const;
 
-const PLAIN_STATUS_TEXT = { 404: 'Not Found\n', 410: 'Gone\n', 416: 'Range Not Satisfiable\n' } as const;
+/** A protected file is never cached: its signed URL is a bearer token that runs out. */
+const PROTECTED_HEADERS = { ...SHARED_HEADERS, 'Cache-Control': 'private, no-store' } as const;
+
+const PLAIN_STATUS_TEXT = {
+  403: "This link has expired or is invalid. Open the item's page again.\n",
+  404: 'Not Found\n',
+  410: 'Gone\n',
+  416: 'Range Not Satisfiable\n',
+} as const;
+
+/** Nuxt's own minimum for `appSecret` (`deriveSecret()`, which seals the session). */
+const APP_SECRET_MIN_LENGTH = 32;
+let contentKey: Buffer | undefined;
+
+/**
+ * The key that signs protected files' content URLs, derived once per process from `appSecret`
+ * (`NUXT_APP_SECRET`), read the way Nuxt's `deriveSecret()` reads it for the session.
+ */
+export function contentSigningKey(): Buffer {
+  if (contentKey) return contentKey;
+  const secret: unknown = useRuntimeConfig().appSecret;
+  if (typeof secret !== 'string' || secret.length < APP_SECRET_MIN_LENGTH) {
+    throw createError({ status: 500, message: '`appSecret` is not set.' });
+  }
+  return (contentKey = deriveContentKey(secret));
+}
 
 /**
  * Plain-text status for the content host. Never createError: Nuxt's error page (the app
@@ -54,6 +80,7 @@ export function sendPlainStatus(event: H3Event, status: keyof typeof PLAIN_STATU
  * one detected at upload, and the content is sandboxed on its own domain, never framed.
  * Markdown up to MARKDOWN_RENDER_MAX_BYTES is sent as a rendered page; `?raw` sends its source.
  * The bytes answer a single `Range` (206, or 416 when unsatisfiable), so browsers can seek in a video.
+ * A password-protected file needs a valid signature (`exp`, `sig`, from the unlock), else 403, and is never cached.
  */
 export async function handleContentKey(event: H3Event, key: string) {
   const item = useDb().select().from(items).where(eq(items.key, key)).get();
@@ -64,6 +91,14 @@ export async function handleContentKey(event: H3Event, key: string) {
   if (!isLive(item) || !type || item.fileName === null || item.uploadedAt === null) {
     return sendPlainStatus(event, 410);
   }
+
+  const query = getQuery(event);
+  const isProtected = item.passwordHash !== null;
+  // Checked before the file is opened. Unprotected files ignore `exp` and `sig`.
+  if (isProtected && !verifyContentSignature({ key, exp: query.exp, sig: query.sig }, contentSigningKey())) {
+    return sendPlainStatus(event, 403);
+  }
+  const headers = isProtected ? PROTECTED_HEADERS : SHARED_HEADERS;
 
   let file;
   try {
@@ -82,7 +117,6 @@ export async function handleContentKey(event: H3Event, key: string) {
     throw error;
   }
 
-  const query = getQuery(event);
   const download = query.download !== undefined;
 
   // Markdown is rendered as a page, unless the source is asked for (`?raw`, `?download`).
@@ -100,7 +134,7 @@ export async function handleContentKey(event: H3Event, key: string) {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Length': String(Buffer.byteLength(html)),
       'Content-Security-Policy': MARKDOWN_CONTENT_SECURITY_POLICY,
-      ...SHARED_HEADERS,
+      ...headers,
     });
     return event.method === 'HEAD' ? send(event) : html;
   }
@@ -128,7 +162,7 @@ export async function handleContentKey(event: H3Event, key: string) {
       // Archives have nothing to show: always saved, never opened by the browser.
       download || type.class === 'archive' ? 'attachment' : 'inline',
     ),
-    ...SHARED_HEADERS,
+    ...headers,
     ...fileHeaders,
   });
   if (range) {

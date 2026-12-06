@@ -4,8 +4,9 @@
   import type { UnlockedItem, ViewItem } from '#shared/types/items';
   import { classForMime, rendersAsMarkdown } from '#shared/utils/files';
 
-  // Paste view, file view, and the password prompt for protected links and pastes.
-  // Nothing about an unlock is kept: every visit asks again.
+  // Paste view, file view, and the password prompt for protected links, pastes and files.
+  // Nothing about an unlock is kept: every visit asks again. A protected file shows nothing (no name,
+  // size or type) until it's unlocked, then plays from a signed content URL that works for up to 4 hours.
   // File bytes come only from the content host: this page shows images with <img>, videos and audio
   // with the browser's own <video> and <audio> players, and links to everything else. User content is
   // never framed (frame-ancestors 'none'), rendered Markdown included: Open shows it as a page on the content host.
@@ -60,7 +61,7 @@
     return { title: 'Something went wrong', description: 'This page could not be loaded. Try again later.' };
   });
 
-  // Unlock: the server checks the password and returns the content or the target.
+  // Unlock: the server checks the password and returns the content, the target or the file's signed URL.
   const unlockForm = ref<{ password: string }>({ password: '' });
   const unlocking = ref(false);
   const unlockError = ref<string | null>(null);
@@ -96,8 +97,14 @@
     return null;
   });
 
-  /** The file's metadata, for a file item. */
-  const file = computed(() => (data.value?.kind === 'file' ? data.value : null));
+  /** The file's metadata and content URL, once readable: unprotected, or unlocked (a signed URL). */
+  const file = computed(() => {
+    if (unlocked.value?.kind === 'file') return { ...unlocked.value, expiresAt: data.value?.expiresAt ?? null };
+    if (data.value?.kind === 'file' && !data.value.protected) return data.value;
+    return null;
+  });
+  /** A signed URL is a bearer token: a protected file offers no direct link to copy. */
+  const canCopyDirect = computed(() => data.value?.kind === 'file' && !data.value.protected);
   const fileClass = computed(() => (file.value ? classForMime(file.value.mimeType) : undefined));
   /** Archives are download only: the card names their format, and Download is the main button. */
   const ARCHIVE_LABELS: Record<string, string> = {
@@ -174,7 +181,7 @@
             />
             <UButton
               v-if="isRenderedMarkdown"
-              :to="`${file.contentUrl}?raw`"
+              :to="contentUrlWith(file.contentUrl, 'raw')"
               external
               target="_blank"
               rel="noopener noreferrer"
@@ -193,6 +200,7 @@
               @click="copy('link')"
             />
             <UButton
+              v-if="canCopyDirect"
               :icon="copied === 'direct' ? 'i-lucide-check' : 'i-lucide-copy'"
               :label="copied === 'direct' ? 'Copied' : 'Copy direct link'"
               color="neutral"
@@ -202,7 +210,7 @@
             />
             <!-- An external link: the download attribute is ignored cross-origin, ?download sets attachment. -->
             <UButton
-              :to="`${file.contentUrl}?download`"
+              :to="contentUrlWith(file.contentUrl, 'download')"
               external
               rel="noopener noreferrer"
               icon="i-lucide-download"
@@ -227,7 +235,7 @@
             playsinline
             class="max-h-screen w-full rounded-md bg-elevated"
           >
-            <a :href="`${file.contentUrl}?download`" rel="noopener noreferrer">Download the video</a>
+            <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">Download the video</a>
           </video>
           <!-- No codec check before #77: an HEVC MP4 plays only where the browser and OS support it. -->
           <p class="text-sm text-muted">If the video doesn't play, download it.</p>
@@ -235,7 +243,7 @@
 
         <!-- The browser's own player, like video: Range from the content host, no autoplay. Tags stay as uploaded. -->
         <audio v-else-if="fileClass === 'audio'" :src="file.contentUrl" controls preload="metadata" class="w-full">
-          <a :href="`${file.contentUrl}?download`" rel="noopener noreferrer">Download the audio</a>
+          <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">Download the audio</a>
         </audio>
 
         <!-- No preview: PDFs and text are opened from the content host (Open), never framed. Archives are only downloaded. -->

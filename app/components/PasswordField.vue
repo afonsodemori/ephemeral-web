@@ -6,6 +6,11 @@
   // so a hidden field is never validated or sent.
 
   const password = defineModel<string | undefined>('password');
+  /** A line added to the field's help, such as how long a file's unlocked address works. */
+  const props = defineProps<{ note?: string }>();
+
+  const NOT_ENCRYPTED = 'The content is not encrypted. The password only controls who can open it.';
+  const help = computed(() => (props.note ? `${NOT_ENCRYPTED} ${props.note}` : NOT_ENCRYPTED));
 
   const enabled = computed({
     get: () => password.value !== undefined,
@@ -29,11 +34,7 @@
     <UCheckbox v-model="enabled" label="Password protect" />
 
     <template v-if="password !== undefined">
-      <UFormField
-        name="password"
-        label="Password"
-        help="The content is not encrypted. The password only controls who can open it."
-      >
+      <UFormField name="password" label="Password" :help="help">
         <UInput
           v-model="password"
           type="text"
