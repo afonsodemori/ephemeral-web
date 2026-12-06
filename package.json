@@ -24,6 +24,7 @@
     "@nuxt/ui": "^4.13.1",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
+    "markdown-it": "^15.0.3",
     "nuxt": "^4.7.0",
     "nuxt-auth-utils": "^0.6.2",
     "tailwindcss": "^4.3.5",

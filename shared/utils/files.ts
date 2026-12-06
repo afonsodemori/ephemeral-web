@@ -58,6 +58,29 @@ export function textExtension(name: string): TextExtension | undefined {
   return TEXT_EXTENSIONS.find((allowed) => allowed === extension);
 }
 
+/**
+ * Markdown at most this size is rendered as a page on the content host; a larger one is served
+ * as plain text, so a request's time stays bounded.
+ */
+export const MARKDOWN_RENDER_MAX_BYTES = 1024 * 1024;
+
+/** Text extensions the content host renders as Markdown. */
+const MARKDOWN_EXTENSIONS: readonly TextExtension[] = ['md', 'markdown'];
+
+/**
+ * Whether the content host renders this file as a Markdown page (without `?raw` or `?download`):
+ * a text file (stored as `text/plain`) named `.md` or `.markdown`, at most `MARKDOWN_RENDER_MAX_BYTES`.
+ */
+export function rendersAsMarkdown(mime: string, name: string, size: number): boolean {
+  const extension = textExtension(name);
+  return (
+    mime === 'text/plain' &&
+    extension !== undefined &&
+    MARKDOWN_EXTENSIONS.includes(extension) &&
+    size <= MARKDOWN_RENDER_MAX_BYTES
+  );
+}
+
 /** Types browsers give text files (`File.type`). Only a client hint: stored types are canonical. */
 const BROWSER_TEXT_TYPES = ['text/markdown', 'text/csv', 'text/tab-separated-values', 'application/json'];
 

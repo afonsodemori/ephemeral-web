@@ -17,6 +17,9 @@ const OTHER_ADMIN_SUB = 'files-admin-2';
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const TEXT_MAX_BYTES = 5 * 1024 * 1024;
 const CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
+const MARKDOWN_CSP =
+  "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+const MARKDOWN_RENDER_MAX_BYTES = 1024 * 1024;
 const HOUR_MS = 60 * 60 * 1000;
 
 describe('file uploads', async () => {
@@ -370,7 +373,7 @@ describe('file uploads', async () => {
 
     it.each([
       ['notes.txt', 'Olá, mundo! Ça va? 😀\n'],
-      ['README.md', '\ufeff# Título\n\n<script>alert(1)</script>\n'],
+      ['notes.csv', '\ufeffname,city\nJoão,Lisboa\n'],
     ])('serves %s as UTF-8 plain text, bytes unchanged, under its own extension', async (name, text) => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const bytes = Buffer.from(text, 'utf8');
@@ -431,6 +434,119 @@ describe('file uploads', async () => {
       expect(open).toContain('target="_blank"');
       expect(open).toContain('rel="noopener noreferrer"');
       expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+    });
+  });
+
+  describe('Markdown files', () => {
+    const source = '\ufeff# Título\n\nSee [the docs](https://example.com/docs).\n\n<script>alert(1)</script>\n';
+
+    it('renders a .md file as a scriptless HTML page, never framed', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key, res: putRes } = await upload(cookie, Buffer.from(source), 'README.md');
+      expect(JSON.parse(putRes.body).mimeType).toBe('text/plain');
+
+      const res = await content(key);
+
+      expect(res.status).toBe(200);
+      expect(res.headers).toMatchObject({
+        'content-type': 'text/html; charset=utf-8',
+        'content-length': String(res.raw.length),
+        'content-security-policy': MARKDOWN_CSP,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, max-age=300',
+        'x-robots-tag': 'noindex, nofollow',
+        'referrer-policy': 'no-referrer',
+      });
+      expect(res.body).toContain('<title>README.md</title>');
+      expect(res.body).toContain('<h1>Título</h1>');
+      expect(res.body).toContain(
+        '<a href="https://example.com/docs" target="_blank" rel="noopener noreferrer nofollow ugc">the docs</a>',
+      );
+      expect(res.body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+      expect(res.body).not.toContain('<script');
+
+      const head = await content(key, 'HEAD');
+      expect(head.status).toBe(200);
+      expect(head.headers['content-type']).toBe('text/html; charset=utf-8');
+      expect(head.headers['content-length']).toBe(String(res.raw.length));
+      expect(head.raw.length).toBe(0);
+    });
+
+    it('sends the source with ?raw and downloads the .md with ?download', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = Buffer.from(source);
+      const { key } = await upload(cookie, bytes, 'notes.markdown');
+
+      const raw = await content(key, 'GET', '?raw');
+      expect(raw.status).toBe(200);
+      expect(raw.raw.equals(bytes)).toBe(true);
+      expect(raw.headers).toMatchObject({
+        'content-type': 'text/plain; charset=utf-8',
+        'content-security-policy': CSP,
+        'content-disposition': `inline; filename="notes.markdown"; filename*=UTF-8''notes.markdown`,
+      });
+
+      const download = await content(key, 'GET', '?download');
+      expect(download.raw.equals(bytes)).toBe(true);
+      expect(download.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect(download.headers['content-disposition']).toBe(
+        `attachment; filename="notes.markdown"; filename*=UTF-8''notes.markdown`,
+      );
+    });
+
+    it('serves a .md over 1 MB as plain text', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = Buffer.from(`# Big\n\n${'a'.repeat(MARKDOWN_RENDER_MAX_BYTES)}\n`);
+      const { key } = await upload(cookie, bytes, 'big.md');
+
+      const res = await content(key);
+
+      expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect(res.headers['content-security-policy']).toBe(CSP);
+      expect(res.raw.equals(bytes)).toBe(true);
+    });
+
+    it('keeps a .txt with Markdown syntax as plain text', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = Buffer.from(source);
+      const { key } = await upload(cookie, bytes, 'notes.txt');
+
+      const res = await content(key);
+
+      expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect(res.raw.equals(bytes)).toBe(true);
+    });
+
+    it('links a Markdown file from its view page with Open and Raw, and never frames it', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, Buffer.from(source), 'view.md');
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(page.status).toBe(200);
+      expect(page.body).not.toContain('<iframe');
+      // Escaped text only on the app host: the source is never rendered there.
+      expect(page.body).not.toContain('<h1>Título</h1>');
+      for (const href of [`http://${hosts.content}/${key}`, `http://${hosts.content}/${key}?raw`]) {
+        const link = page.body.match(new RegExp(`<a[^>]*href="${href.replace(/[?.]/g, '\\$&')}"[^>]*>`))?.[0];
+        expect(link, href).toBeDefined();
+        expect(link).toContain('target="_blank"');
+        expect(link).toContain('rel="noopener noreferrer"');
+      }
+      expect(page.body).toContain('>Raw<');
+      expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+    });
+
+    it('shows no Raw link for a .md served as plain text, nor for other text', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const big = await upload(cookie, Buffer.alloc(MARKDOWN_RENDER_MAX_BYTES + 1, 'a'), 'big-view.md');
+      const txt = await upload(cookie, Buffer.from('# not markdown\n'), 'view-plain.txt');
+
+      for (const { key } of [big, txt]) {
+        const page = await request(`/view/${key}`, { host: hosts.app });
+        expect(page.status).toBe(200);
+        expect(page.body).not.toContain(`href="http://${hosts.content}/${key}?raw"`);
+      }
     });
   });
 

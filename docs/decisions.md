@@ -4,6 +4,16 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-06
 
+- **Markdown files are rendered on the user-content host, opened rather than framed** (#71, owner decisions in the issue; spec: [specs/files.md](specs/files.md#rendered-markdown)).
+  - `markdown-it`, with `html: false`, `linkify: true`, no typographer, no `breaks`. It covers CommonMark plus tables and strikethrough. It isn't dependency-free as the issue said: it brings six small packages (`argparse`, `entities`, `linkify-it`, `mdurl`, `punycode.js`, `uc.micro`).
+  - `@types/markdown-it`, named in the issue, wasn't installed: markdown-it 15 ships its own types.
+  - **No HTML sanitizer**: with raw HTML off it's escaped, never passed through, and markdown-it's default `validateLink` refuses `javascript:`, `vbscript:`, `file:` and non-image `data:` URLs. The CSP allows no scripts as a second layer.
+  - **Images become links** labeled with their alt text: a remote image would let a file's author track every viewer. The CSP has no `img-src` either.
+  - **CSS system colors** (`Canvas`, `CanvasText`, `LinkText`, `GrayText`) with `color-scheme: light dark`: the page follows the device's mode with no hex values, which CLAUDE.md allows only in the icons and the status page.
+  - **1 MB render cap**: a larger `.md` is served as plain text, so rendering stays fast. `?raw` and `?download` always send the source.
+  - **Departs from the issue: not framed** (owner, 2026-12-06). The issue, written before #70 settled that user content is never framed, planned an `<iframe sandbox>` on `/view/:key` and `frame-ancestors <app origin>`. The rendered page keeps `frame-ancestors 'none'`, and the view page keeps the file card with Open, plus a Raw link. The CSP is `sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'`.
+  - The rendered page sends no `Content-Disposition`: inline is the default, and a `.md` name would be wrong for the HTML page a browser saves.
+
 - **User content is never framed: `frame-ancestors 'none'` for every file, and `/view/:key` links to PDFs and text instead of embedding them** (#70, owner; spec: [specs/files.md](specs/files.md#user-content-host)). This departs from the issue, which planned an `<iframe>` for PDFs (without `sandbox`) and an `<iframe sandbox>` for text, and a narrower CSP for PDFs if needed.
   - Owner's check (tables below): Chrome 158, Firefox 161 and Safari 27.3 on macOS, plus Safari 27.2 and Firefox 161.1 on iOS 18.7.
     - **Top-level:** a PDF renders in every browser with every header tested, `sandbox; default-src 'none'` included.

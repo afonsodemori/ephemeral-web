@@ -2,12 +2,13 @@
   import type { FormSubmitEvent } from '@nuxt/ui';
   import { unlockSchema, type UnlockInput } from '#shared/schemas/password';
   import type { UnlockedItem, ViewItem } from '#shared/types/items';
-  import { classForMime } from '#shared/utils/files';
+  import { classForMime, rendersAsMarkdown } from '#shared/utils/files';
 
   // Paste view, file view, and the password prompt for protected links and pastes.
   // Nothing about an unlock is kept: every visit asks again.
   // File bytes come only from the content host: this page shows images with <img> and
-  // links to everything else. User content is never framed (frame-ancestors 'none').
+  // links to everything else. User content is never framed (frame-ancestors 'none'),
+  // rendered Markdown included: Open shows it as a page on the content host.
 
   type CopyTarget = 'text' | 'link' | 'direct';
 
@@ -100,6 +101,10 @@
   const fileClass = computed(() => (file.value ? classForMime(file.value.mimeType) : undefined));
   /** PDFs and text open in the browser from the content host, in a new tab. */
   const canOpen = computed(() => fileClass.value === 'pdf' || fileClass.value === 'text');
+  /** Markdown opens rendered; Raw opens its source as plain text (`?raw`). */
+  const isRenderedMarkdown = computed(
+    () => !!file.value && rendersAsMarkdown(file.value.mimeType, file.value.name, file.value.size),
+  );
 
   const shortUrl = shortUrlFor(config, key);
   const copied = ref<CopyTarget | null>(null);
@@ -151,6 +156,18 @@
               rel="noopener noreferrer"
               icon="i-lucide-external-link"
               label="Open"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
+            <UButton
+              v-if="isRenderedMarkdown"
+              :to="`${file.contentUrl}?raw`"
+              external
+              target="_blank"
+              rel="noopener noreferrer"
+              icon="i-lucide-file-code"
+              label="Raw"
               color="neutral"
               variant="outline"
               size="sm"
