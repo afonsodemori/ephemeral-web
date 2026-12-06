@@ -7,7 +7,22 @@ import { setup, url } from '@nuxt/test-utils/e2e';
 import { describe, expect, it } from 'vitest';
 import { testAuthNuxtConfig, testLogin } from '../helpers/auth';
 import { testEnv } from '../helpers/env';
-import { GPS_LATITUDE, ebml, jpeg, jpegWithMetadata, mov, mp4, pdf, png } from '../helpers/files';
+import {
+  GPS_LATITUDE,
+  ebml,
+  flac,
+  jpeg,
+  jpegWithMetadata,
+  m4a,
+  mov,
+  mp3,
+  mp4,
+  ogg,
+  pattern,
+  pdf,
+  png,
+  wav,
+} from '../helpers/files';
 import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
@@ -779,6 +794,76 @@ describe('file uploads', async () => {
       expect(video).toMatch(/\splaysinline[\s>=]/);
       expect(video).not.toContain('autoplay');
       expect(page.body).toContain('If the video doesn&#39;t play, download it.');
+      expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+    });
+  });
+
+  describe('audio', () => {
+    it.each([
+      ['an MP3 (ID3)', 'song.mp3', () => mp3(), 'audio/mpeg', 'song.mp3'],
+      ['an MP3 (bare frame)', 'take.MP3', () => mp3({ id3: false }), 'audio/mpeg', 'take.mp3'],
+      ['an M4A', 'memo.m4a', () => m4a(), 'audio/mp4', 'memo.m4a'],
+      ['an Ogg Opus', 'voice.opus', () => ogg('opus'), 'audio/ogg', 'voice.ogg'],
+      ['an Ogg Vorbis', 'track.ogg', () => ogg('vorbis'), 'audio/ogg', 'track.ogg'],
+      ['a WAV', 'beep.wav', () => wav(), 'audio/wav', 'beep.wav'],
+      ['a FLAC', 'album.flac', () => flac(), 'audio/flac', 'album.flac'],
+    ])('stores %s and serves it inline as its type', async (_, name, bytes, mime, downloadAs) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const sent = bytes();
+
+      const { key, res } = await upload(cookie, sent, name);
+
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toMatchObject({ mimeType: mime, size: sent.length, name });
+      const served = await content(key);
+      expect(served.status).toBe(200);
+      expect(served.raw.equals(sent)).toBe(true);
+      expect(served.headers).toMatchObject({
+        'content-type': mime,
+        'content-security-policy': CSP,
+        'content-disposition': `inline; filename="${downloadAs}"; filename*=UTF-8''${downloadAs}`,
+        'accept-ranges': 'bytes',
+      });
+    });
+
+    it('answers a Range request on an audio file with 206', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = mp3({ padding: 1000 });
+      const { key } = await upload(cookie, bytes, 'seek.mp3');
+
+      const res = await content(key, 'GET', '', { range: 'bytes=100-199' });
+
+      expect(res.status).toBe(206);
+      expect(res.headers['content-type']).toBe('audio/mpeg');
+      expect(res.headers['content-range']).toBe(`bytes 100-199/${bytes.length}`);
+      expect(res.raw.equals(bytes.subarray(100, 200))).toBe(true);
+    });
+
+    it('refuses an Ogg Theora video with the 415 that lists the formats, and tombstones the item', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, Buffer.concat([ogg('theora'), pattern(100)]), 'clip.ogv');
+
+      expect(res.status).toBe(415);
+      expect(JSON.parse(res.body).message).toContain('Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC.');
+      expect(row(key)!.purged_at).toEqual(expect.any(Number));
+    });
+
+    it('plays audio on its view page with the browser’s player, never framed', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, mp3(), 'view.mp3');
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(page.status).toBe(200);
+      expect(page.body).not.toContain('<iframe');
+      expect(page.body).not.toContain('<video');
+      const audio = page.body.match(/<audio[^>]*>/)?.[0];
+      expect(audio).toBeDefined();
+      expect(audio).toContain(`src="http://${hosts.content}/${key}"`);
+      expect(audio).toMatch(/\scontrols[\s>=]/);
+      expect(audio).toContain('preload="metadata"');
+      expect(audio).not.toContain('autoplay');
       expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
     });
   });

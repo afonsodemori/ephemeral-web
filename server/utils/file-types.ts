@@ -49,8 +49,8 @@ function ftypMajorBrand(head: Uint8Array): string | null {
 
 /**
  * MP4 major brands browsers play as `video/mp4`. Not here: `qt  ` (MOV) and `3g*` (3GP),
- * refused as videos browsers don't all play (#77 converts them), `M4A ` (audio, #74),
- * and image brands (AVIF is matched before, HEIC never).
+ * refused as videos browsers don't all play (#77 converts them), `M4A ` (audio, matched
+ * as `audio/mp4`), and image brands (AVIF is matched before, HEIC never).
  */
 const MP4_BRANDS = new Set(['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V ']);
 
@@ -114,6 +114,44 @@ export function ebmlDocType(head: Uint8Array): string | null {
   return null;
 }
 
+/**
+ * An ID3v2 tag at offset 0, which MP3 files start with: `ID3`, a major version of 2 to 4,
+ * a revision other than `FF`, a flags byte, then a 4-byte "syncsafe" size whose bytes
+ * are all below `80`. The checks past `ID3` keep a text file that begins with "ID3 tags…"
+ * out of the audio class.
+ */
+function isId3v2(head: Uint8Array): boolean {
+  if (!startsWith(head, ascii('ID3')) || head.length < 10) return false;
+  const major = head[3]!;
+  return major >= 2 && major <= 4 && head[4] !== 0xff && head.subarray(6, 10).every((byte) => byte < 0x80);
+}
+
+/**
+ * An MPEG audio frame header at offset 0 (an MP3 without an ID3 tag): the 11-bit sync
+ * (`FF Ex` or `FF Fx`), a version other than the reserved `01`, layer III (`01`),
+ * a bitrate index other than `1111` and a sample-rate index other than `11`.
+ */
+function isMp3Frame(head: Uint8Array): boolean {
+  if (head.length < 4 || head[0] !== 0xff || (head[1]! & 0xe0) !== 0xe0) return false;
+  const version = (head[1]! >> 3) & 0b11;
+  const layer = (head[1]! >> 1) & 0b11;
+  const bitrate = head[2]! >> 4;
+  const sampleRate = (head[2]! >> 2) & 0b11;
+  return version !== 0b01 && layer === 0b01 && bitrate !== 0b1111 && sampleRate !== 0b11;
+}
+
+/**
+ * Ogg audio: the first page (`OggS`, version 0) holds one packet per lacing value
+ * (page segment count at offset 26, the table after it), and its first packet is a
+ * Vorbis (`01 vorbis`) or Opus (`OpusHead`) identification header. Anything else
+ * in an Ogg (Theora video, FLAC, Speex) is refused.
+ */
+function isOggAudio(head: Uint8Array): boolean {
+  if (!startsWith(head, ascii('OggS')) || head.length < 27 || head[4] !== 0) return false;
+  const packet = 27 + head[26]!;
+  return startsWith(head, [0x01, ...ascii('vorbis')], packet) || startsWith(head, ascii('OpusHead'), packet);
+}
+
 const SIGNATURES: [mime: string, matches: (head: Uint8Array) => boolean][] = [
   ['image/jpeg', (h) => startsWith(h, [0xff, 0xd8, 0xff])],
   ['image/png', (h) => startsWith(h, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
@@ -124,6 +162,11 @@ const SIGNATURES: [mime: string, matches: (head: Uint8Array) => boolean][] = [
   ['application/pdf', (h) => startsWith(h, ascii('%PDF-'))],
   ['video/mp4', isMp4],
   ['video/webm', (h) => ebmlDocType(h) === 'webm'],
+  ['audio/mpeg', (h) => isId3v2(h) || isMp3Frame(h)],
+  ['audio/mp4', (h) => ftypMajorBrand(h) === 'M4A '],
+  ['audio/ogg', isOggAudio],
+  ['audio/wav', (h) => startsWith(h, ascii('RIFF')) && startsWith(h, ascii('WAVE'), 8)],
+  ['audio/flac', (h) => startsWith(h, ascii('fLaC'))],
 ];
 
 /**

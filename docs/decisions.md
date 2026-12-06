@@ -4,6 +4,18 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-06
 
+- **Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV and FLAC, played by the browser's own player** (#74, owner decisions of 2026-12-05 in the issue; spec: [specs/files.md](specs/files.md#type-detection)).
+  - **Formats by their bytes**: MP3 by an ID3v2 tag or an MPEG layer III frame header, M4A by the `ftyp` major brand `M4A ` (not on the MP4 video allowlist), Ogg by `OggS` plus a Vorbis or Opus first packet (Ogg Theora video is refused), WAV by `RIFF…WAVE`, FLAC by `fLaC`. Class `audio`, cap 100 MB.
+  - **`<audio controls preload="metadata">`**, full width, no library, no autoplay, a Download link as the fallback. Every format plays natively, so nothing is transcoded. Range requests (#73) already serve the bytes.
+  - **Tags (ID3 artist, album, cover art) stay as uploaded**: they're not location data, and the uploader chose them.
+  - **Safari plays Ogg Vorbis and Ogg Opus since Safari 18.4** (March 2025, macOS Sequoia 15.4, iOS 18.4, iPadOS 18.4; "WebKit Features in Safari 18.4" on the WebKit blog). Current Safari plays every accepted format, so the view page has no Safari note. The release names only macOS Sequoia, so older systems (macOS Sonoma and Ventura, iOS 17) may not play Ogg. The Download button stays on the page for them. The owner's manual check confirms it in real browsers.
+  - Details the issue left open:
+    - **Stricter than the issue: an ID3v2 tag must have a major version of 2 to 4, a revision other than `FF` and a syncsafe size** (4 bytes below `80`), and an MPEG frame header must not use the reserved version `01`. Magic bytes are checked before text, so a bare `ID3` would turn `ID3 tags explained.md` into an MP3.
+    - An Ogg is read only up to its first packet. The lacing table is followed, but the CRC isn't checked.
+    - Ogg is downloaded as `.ogg`, an Opus file too (`voice.opus` → `voice.ogg`): one canonical extension per type, and every player opens `.ogg`.
+    - An audio-only MP4 with a video major brand (`isom`, `mp42`, written by some Android recorders) stays `video/mp4` and plays in `<video>`. Telling it apart would mean walking the `moov` box.
+    - The form's `accept` list adds `audio/x-m4a` and the extensions `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.wav`, `.flac`. Some systems give audio files no type or another name (`audio/x-wav`, `audio/x-flac`), which only pick the cap and the icon. The server decides from the bytes.
+
 - **Videos: MP4 and WebM played by the browser's own player, and Range requests on the content host** (#73, owner decisions of 2026-12-05 in the issue; spec: [specs/files.md](specs/files.md#range-requests)).
   - **MP4 by an allowlist of `ftyp` major brands** (`isom`, `iso2`, `iso4`, `iso5`, `iso6`, `mp41`, `mp42`, `avc1`, `dash`, `M4V `). The `ftyp` box is shared with MOV, 3GP, M4A, AVIF and HEIC, so "any `ftyp`" would let in formats browsers can't play. Only the major brand counts: a camera brand with `mp42` among its compatible brands is refused.
   - **WebM by its EBML DocType** (`webm`), read by walking the EBML header's elements. Matroska shares the magic bytes but not the DocType, and browsers don't all play it.
