@@ -52,8 +52,9 @@
     setResponseStatus(useRequestEvent()!, fetchStatus.value);
   }
   // The owner's page can hold a protected item's content: never cache it anywhere.
+  // Nuxt's own composable: h3's setResponseHeader() is a server auto-import, undefined in app code.
   if (import.meta.server && owned.value) {
-    setResponseHeader(useRequestEvent()!, 'Cache-Control', 'private, no-store');
+    useResponseHeader('Cache-Control').value = 'private, no-store';
   }
 
   const gone = computed(() => {
