@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   durationSeconds,
+  formatSeconds,
   inputFormatFor,
+  jobDoneLine,
+  jobFailedLine,
+  jobKind,
+  pictureInfo,
   isBrowserPlayable,
   isReadableVideo,
   isRemux,
@@ -443,5 +448,79 @@ describe('mp4IndexFirst', () => {
     expect(await mp4IndexFirst(file(box('ftyp'), Buffer.from([0, 0, 0, 0, 0x6d, 0x6f, 0x6f, 0x76])))).toBe(true);
     expect(await mp4IndexFirst(file(Buffer.from([0, 0, 0, 2, 0x66, 0x72, 0x65, 0x65]), box('moov')))).toBe(false);
     expect(await mp4IndexFirst(file(box('ftyp')))).toBe(false);
+  });
+});
+
+describe('job log lines', () => {
+  const MB = 1024 * 1024;
+  const hevc = { codec: 'hevc', width: 1920, height: 1080 };
+  const h264 = { codec: 'h264', width: 1920, height: 1080 };
+
+  it('names what a job does', () => {
+    const plan = (video: 'copy' | 'encode', audio: 'copy' | 'encode' | 'none') => ({
+      videoIndex: 0,
+      audioIndex: 1,
+      video,
+      audio,
+    });
+    expect(jobKind(plan('encode', 'copy'), true)).toBe('encode');
+    expect(jobKind(plan('copy', 'copy'), true)).toBe('remux');
+    expect(jobKind(plan('copy', 'none'), true)).toBe('remux');
+    expect(jobKind(plan('copy', 'encode'), true)).toBe('remux, audio to AAC');
+    expect(jobKind(plan('encode', 'encode'), false)).toBe('poster only');
+  });
+
+  it('reads the picture’s codec and size', () => {
+    expect(pictureInfo(probe([audio('aac', 0), { ...video('hevc'), index: 1 }]))).toEqual(hevc);
+    expect(pictureInfo(probe([audio('aac', 0)]))).toBeNull();
+  });
+
+  it.each([
+    [0.42, '0.4 s'],
+    [37.4, '37 s'],
+    [60, '1 min'],
+    [125, '2 min 5 s'],
+    [3600, '1 h'],
+    [3720, '1 h 2 min'],
+  ])('formats %d seconds as %s', (seconds, text) => {
+    expect(formatSeconds(seconds)).toBe(text);
+  });
+
+  it('logs an encode with its speed and sizes, and nothing that identifies the file', () => {
+    expect(
+      jobDoneLine({
+        kind: 'encode',
+        input: hevc,
+        output: h264,
+        durationSeconds: 111.2,
+        elapsedMs: 37_000,
+        originalBytes: 186.6 * MB,
+        outputBytes: 58 * MB,
+        queued: 2,
+      }),
+    ).toBe(
+      '[video] done: encode hevc 1920x1080 → h264 1920x1080, 1 min 51 s of video in 37 s (3.0× realtime), 187 MB → 58 MB (31%), queue 2',
+    );
+  });
+
+  it('logs a poster-only job briefly, and leaves out what it doesn’t know', () => {
+    const base = { input: h264, durationSeconds: 0, originalBytes: 2 * MB, queued: 0 };
+    expect(jobDoneLine({ ...base, kind: 'poster only', output: null, outputBytes: null, elapsedMs: 400 })).toBe(
+      '[video] done: poster only (MP4 already plays everywhere), 0.4 s, queue 0',
+    );
+    expect(jobDoneLine({ ...base, kind: 'remux', output: null, outputBytes: null, elapsedMs: 1200 })).toBe(
+      '[video] done: remux h264 1920x1080 → ?, 0 s of video in 1.2 s, 2 MB, queue 0',
+    );
+  });
+
+  it('logs a failure with the job and the time it took', () => {
+    expect(
+      jobFailedLine(
+        { kind: 'encode', input: hevc, durationSeconds: 111, elapsedMs: 12_000, originalBytes: 186.6 * MB, queued: 1 },
+        'ffmpeg stalled',
+      ),
+    ).toBe(
+      '[video] failed after 12 s: encode hevc 1920x1080, 1 min 51 s of video, 187 MB, queue 1; the original stays (ffmpeg stalled)',
+    );
   });
 });

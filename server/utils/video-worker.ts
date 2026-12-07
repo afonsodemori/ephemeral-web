@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Db } from '../db/client';
 import {
+  countQueuedVideoJobs,
   failVideoJob,
   finishVideoJob,
   markPosterReady,
@@ -24,7 +25,12 @@ import {
   uploadsDir,
 } from './uploads';
 import {
+  durationSeconds,
   inputFormatFor,
+  jobDoneLine,
+  jobFailedLine,
+  jobKind,
+  pictureInfo,
   planTranscode,
   POSTER_TIMEOUT_MS,
   posterArgs,
@@ -35,6 +41,7 @@ import {
   STALL_MS,
   transcodeArgs,
   transcodeTimeoutMs,
+  type JobStats,
 } from './video';
 
 // The video worker (#77, docs/specs/files.md, Transcoding): one job at a time, in this process.
@@ -89,12 +96,15 @@ export function restartVideoJobs(db: Db): void {
   }
 }
 
-/** One log line: never a key or a file name, so paths are cut out of ffmpeg's message. */
-function logFailure(what: string, key: string, error: unknown): void {
+/** An error for one log line: never a key or a file name, so paths are cut out of ffmpeg's message. */
+function redactedReason(key: string, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   const detail = error instanceof ProcessError && error.stderrLine ? `: ${error.stderrLine}` : '';
-  const redacted = `${message}${detail}`.split(uploadsDir()).join('<uploads>').split(key).join('<key>');
-  console.warn(`[video] ${what} (${redacted})`);
+  return `${message}${detail}`.split(uploadsDir()).join('<uploads>').split(key).join('<key>');
+}
+
+function logFailure(what: string, key: string, error: unknown): void {
+  console.warn(`[video] ${what} (${redactedReason(key, error)})`);
 }
 
 async function removeDerivedFiles(key: string): Promise<void> {
@@ -127,10 +137,19 @@ async function runVideoJob(db: Db, { key, mimeType, needsTranscode }: VideoJob):
 
   const signal = trackVideoJob(key);
   const inputFormat = inputFormatFor(mimeType);
+  const started = Date.now();
+  // Filled once the original is probed: the numbers of the job's log line.
+  let stats: Omit<JobStats, 'output' | 'outputBytes' | 'elapsedMs' | 'queued'> | null = null;
   try {
     const probe = await probeVideo(input, mimeType);
     const plan = planTranscode(mimeType, probe);
     if (!plan) throw new Error('no video stream');
+    stats = {
+      kind: jobKind(plan, needsTranscode),
+      input: pictureInfo(probe),
+      durationSeconds: durationSeconds(probe),
+      originalBytes: size,
+    };
 
     try {
       const args = posterArgs(plan, posterTime(probe), { input, output: posterPartial, inputFormat });
@@ -150,7 +169,11 @@ async function runVideoJob(db: Db, { key, mimeType, needsTranscode }: VideoJob):
 
     // The original already plays everywhere, starts fast and fits 1080p: no copy (needsTranscodedCopy()).
     if (!needsTranscode) {
-      if (!finishVideoJob(db, key, null)) await removeDerivedFiles(key);
+      if (finishVideoJob(db, key, null)) {
+        const elapsedMs = Date.now() - started;
+        const queued = countQueuedVideoJobs(db);
+        console.info(jobDoneLine({ ...stats, output: null, outputBytes: null, elapsedMs, queued }));
+      } else await removeDerivedFiles(key);
       return true;
     }
 
@@ -161,11 +184,25 @@ async function runVideoJob(db: Db, { key, mimeType, needsTranscode }: VideoJob):
     // The rename and the update run in one tick, so sweepOrphans() never sees a transcoded
     // file whose job isn't done yet.
     renameSync(transcodedPartial, derivedPath(key, 'transcoded'));
-    if (!finishVideoJob(db, key, transcodedSize)) await removeDerivedFiles(key);
+    if (!finishVideoJob(db, key, transcodedSize)) {
+      await removeDerivedFiles(key);
+      return true;
+    }
+    const elapsedMs = Date.now() - started;
+    // The output's picture, for the log only: a probe that fails just leaves it out.
+    const output = await probeVideo(derivedPath(key, 'transcoded'), 'video/mp4').then(pictureInfo, () => null);
+    const queued = countQueuedVideoJobs(db);
+    console.info(jobDoneLine({ ...stats, output, outputBytes: transcodedSize, elapsedMs, queued }));
   } catch (error) {
     await Promise.all([unlinkIfExists(transcodedPartial), unlinkIfExists(posterPartial)]);
-    if (failVideoJob(db, key)) logFailure('transcoding failed; the original stays', key, error);
-    else await removeDerivedFiles(key);
+    if (!failVideoJob(db, key)) await removeDerivedFiles(key);
+    else if (!stats) logFailure('transcoding failed; the original stays', key, error);
+    else {
+      const elapsedMs = Date.now() - started;
+      console.warn(
+        jobFailedLine({ ...stats, elapsedMs, queued: countQueuedVideoJobs(db) }, redactedReason(key, error)),
+      );
+    }
   } finally {
     untrackVideoJob(key);
   }

@@ -334,3 +334,8 @@ export function finishVideoJob(db: Db, key: string, size: number | null, now = n
 export function failVideoJob(db: Db, key: string): boolean {
   return db.update(items).set({ transcodeStatus: 'failed' }).where(runningJob(key)).run().changes > 0;
 }
+
+/** How many video jobs are waiting, for the worker's log line. */
+export function countQueuedVideoJobs(db: Db): number {
+  return db.select({ n: count() }).from(items).where(eq(items.transcodeStatus, 'queued')).get()?.n ?? 0;
+}

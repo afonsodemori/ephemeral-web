@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { open } from 'node:fs/promises';
+import { formatBytes } from '../../shared/utils/files';
 
 // ffprobe and ffmpeg for videos (#77). Spec: docs/specs/files.md (Transcoding).
 // Pure, kept free of Nitro auto-imports so unit tests can import it. ffmpeg is always spawned
@@ -356,6 +357,94 @@ export function posterArgs(plan: TranscodePlan, seconds: number, { input, output
     '-y',
     output,
   ];
+}
+
+/** What a job does, for its log line. */
+export type JobKind = 'encode' | 'remux' | 'remux, audio to AAC' | 'poster only';
+
+export function jobKind(plan: TranscodePlan, needsTranscode: boolean): JobKind {
+  if (!needsTranscode) return 'poster only';
+  if (plan.video === 'encode') return 'encode';
+  return isRemux(plan) ? 'remux' : 'remux, audio to AAC';
+}
+
+export interface PictureInfo {
+  codec: string;
+  width: number;
+  height: number;
+}
+
+/** The picture's codec and coded size, for the log. */
+export function pictureInfo(probe: VideoProbe): PictureInfo | null {
+  const video = videoStream(probe);
+  return video ? { codec: video.codec_name ?? '?', width: video.width ?? 0, height: video.height ?? 0 } : null;
+}
+
+const picture = (info: PictureInfo | null) => (info ? `${info.codec} ${info.width}x${info.height}` : '?');
+
+/** `0.4 s`, `37 s`, `2 min 5 s`, `1 h 2 min`. */
+export function formatSeconds(seconds: number): string {
+  if (seconds < 10) return `${Math.round(seconds * 10) / 10} s`;
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  if (seconds < 3600) {
+    const s = Math.round(seconds % 60);
+    return `${Math.floor(seconds / 60)} min${s ? ` ${s} s` : ''}`;
+  }
+  const min = Math.round((seconds % 3600) / 60);
+  return `${Math.floor(seconds / 3600)} h${min ? ` ${min} min` : ''}`;
+}
+
+/**
+ * A job's numbers for its log line. Never a key or a file name: codecs, sizes and times
+ * don't identify a file.
+ */
+export interface JobStats {
+  kind: JobKind;
+  input: PictureInfo | null;
+  /** The transcoded picture; null for a poster-only job, or when it couldn't be probed. */
+  output: PictureInfo | null;
+  durationSeconds: number;
+  elapsedMs: number;
+  originalBytes: number;
+  /** The transcoded MP4's size; null for a poster-only job. */
+  outputBytes: number | null;
+  /** Jobs still waiting. */
+  queued: number;
+}
+
+/**
+ * `[video] done: encode hevc 1920x1080 → h264 1920x1080, 1 min 51 s of video in 37 s (3.0× realtime),
+ * 186.6 MB → 58 MB (31%), queue 2`.
+ */
+export function jobDoneLine(stats: JobStats): string {
+  const elapsed = formatSeconds(stats.elapsedMs / 1000);
+  if (stats.kind === 'poster only') {
+    return `[video] done: poster only (MP4 already plays everywhere), ${elapsed}, queue ${stats.queued}`;
+  }
+  const speed =
+    stats.durationSeconds > 0 && stats.elapsedMs > 0
+      ? ` (${(stats.durationSeconds / (stats.elapsedMs / 1000)).toFixed(1)}× realtime)`
+      : '';
+  const sizes =
+    stats.outputBytes === null
+      ? formatBytes(stats.originalBytes)
+      : `${formatBytes(stats.originalBytes)} → ${formatBytes(stats.outputBytes)} (${Math.round((stats.outputBytes / stats.originalBytes) * 100)}%)`;
+  return (
+    `[video] done: ${stats.kind} ${picture(stats.input)} → ${picture(stats.output)}, ` +
+    `${formatSeconds(stats.durationSeconds)} of video in ${elapsed}${speed}, ${sizes}, queue ${stats.queued}`
+  );
+}
+
+/**
+ * `[video] failed after 12 s: encode hevc 1920x1080, 1 min 51 s of video, 186.6 MB, queue 2; the original
+ * stays (<reason>)`. The caller redacts `reason` (paths, the key).
+ */
+export function jobFailedLine(stats: Omit<JobStats, 'output' | 'outputBytes'>, reason: string): string {
+  return (
+    `[video] failed after ${formatSeconds(stats.elapsedMs / 1000)}: ${stats.kind} ${picture(stats.input)}, ` +
+    `${formatSeconds(stats.durationSeconds)} of video, ${formatBytes(stats.originalBytes)}, queue ${stats.queued}; ` +
+    `the original stays (${reason})`
+  );
 }
 
 /** ffprobe's arguments: streams and format as JSON, the input format forced. */
