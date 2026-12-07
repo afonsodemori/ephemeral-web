@@ -40,9 +40,9 @@
   });
 
   const fetchStatus = computed(() => error.value?.statusCode);
-  /** Set when the item expires or is removed while the prompt is open. */
-  const goneAfterUnlock = ref(false);
-  const status = computed(() => (goneAfterUnlock.value ? 410 : fetchStatus.value));
+  /** Set when the item expires while the page is open, or is found gone by an unlock. */
+  const goneLocally = ref(false);
+  const status = computed(() => (goneLocally.value ? 410 : fetchStatus.value));
 
   /** Whether the signed-in user created the item: Delete instead of Report, and no password prompt. */
   const owned = computed(() => data.value?.owned ?? false);
@@ -98,7 +98,7 @@
       if (result.kind === 'link') window.location.replace(result.targetUrl);
     } catch (e) {
       const err = e as { statusCode?: number; data?: { message?: string } };
-      if (err.statusCode === 404 || err.statusCode === 410) goneAfterUnlock.value = true;
+      if (err.statusCode === 404 || err.statusCode === 410) goneLocally.value = true;
       else if (err.statusCode === 403) unlockError.value = 'Wrong password.';
       else if (err.statusCode === 429) unlockError.value = err.data?.message ?? 'Too many attempts. Try again later.';
       else unlockError.value = 'Something went wrong. Try again.';
@@ -202,10 +202,35 @@
   onMounted(() => {
     pollTimer = setInterval(() => {
       const readable = data.value?.kind === 'file' && (!data.value.protected || owned.value);
-      if (readable && transcodePending.value && document.visibilityState === 'visible') refresh();
+      if (readable && !goneLocally.value && transcodePending.value && document.visibilityState === 'visible') {
+        refresh();
+      }
     }, 10_000);
   });
   onBeforeUnmount(() => clearInterval(pollTimer));
+
+  // Live expiry (#100): when the item expires while the page is open, show the 410 copy, as a reload
+  // would, instead of a countdown that keeps going ("Expires 2 minutes ago"). Timers in a background tab
+  // can fire late, so the page checks again when it becomes visible. The server enforces expiry anyway.
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  function checkExpiry() {
+    clearTimeout(expiryTimer);
+    const ms = msUntilExpiry(data.value?.expiresAt ?? null);
+    if (ms === null) return;
+    if (ms === 0) goneLocally.value = true;
+    else expiryTimer = setTimeout(checkExpiry, ms);
+  }
+  function onVisibilityChange() {
+    if (document.visibilityState === 'visible') checkExpiry();
+  }
+  onMounted(() => {
+    checkExpiry();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  });
+  onBeforeUnmount(() => {
+    clearTimeout(expiryTimer);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  });
 
   /** Each version's format and size, shown in the Copy and Download menus. */
   const originalDescription = computed(() =>
@@ -298,7 +323,7 @@
 
 <template>
   <UContainer class="py-12">
-    <div v-if="data && !goneAfterUnlock" class="space-y-4">
+    <div v-if="data && !goneLocally" class="space-y-4">
       <UAlert
         v-if="justCreated"
         color="success"
