@@ -372,6 +372,55 @@ describe('password-protected items', async () => {
       expect(res.body).not.toContain(TEXT);
     });
 
+    it('offers Report, not Delete, above the prompt', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      for (const headers of [{}, { cookie: otherCookie }]) {
+        const res = await request(`/view/${key}`, { host: hosts.app, headers });
+
+        expect(res.body).toContain('This paste is password protected');
+        expect(res.body).toContain(`href="/report?key=${key}"`);
+        expect(res.body).not.toContain('Delete</span>');
+        expect(res.headers['cache-control']).not.toBe('private, no-store');
+      }
+    });
+
+    it('shows its owner a protected paste without the prompt, with Delete and no Report (#100)', async () => {
+      const { key } = await create('paste', PASSWORD);
+      withDb((sqlite) => sqlite.prepare('UPDATE items SET content = ? WHERE key = ?').run('<b>owned</b>', key));
+
+      const res = await request(`/view/${key}`, { host: hosts.app, headers: { cookie } });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('private, no-store');
+      expect(res.body).not.toContain('password protected');
+      expect(res.body).toContain('&lt;b&gt;owned&lt;/b&gt;');
+      expect(res.body).not.toContain('<b>owned</b>');
+      expect(res.body).toContain('Delete</span>');
+      expect(res.body).not.toContain('/report?key=');
+    });
+
+    it.each([false, true])(
+      'shows its owner a link (protected: %s) with Open, never a redirect',
+      async (isProtected) => {
+        const { key } = await create('link', isProtected ? PASSWORD : undefined);
+
+        const res = await request(`/view/${key}`, { host: hosts.app, headers: { cookie } });
+
+        expect(res.status).toBe(200);
+        expect(res.headers['cache-control']).toBe('private, no-store');
+        expect(res.body).toContain('<title>Link · Ephemeral</title>');
+        expect(res.body).not.toContain('password protected');
+        expect(res.body).not.toContain('Redirecting');
+        const open = res.body.match(new RegExp(`<a[^>]*href="${TARGET}"[^>]*>`))?.[0] ?? '';
+        expect(open).toContain('target="_blank"');
+        expect(open).toContain('rel="noopener noreferrer"');
+        expect(res.body).toContain('Copy link');
+        expect(res.body).toContain('Delete</span>');
+        expect(res.body).not.toContain('/report?key=');
+      },
+    );
+
     it('shows the prompt and never the target of a protected link', async () => {
       const { key } = await create('link', PASSWORD);
 

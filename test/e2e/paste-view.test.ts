@@ -87,8 +87,11 @@ describe('paste view', async () => {
 
       expect(res.status).toBe(200);
       expect(res.body).toContain('Hello from a paste');
-      expect(res.body).toContain('Report this paste');
-      expect(res.body).toContain('/report?key=ViewLiv1');
+      // A Report button in the row above the content (#100), not a link below it. No Delete: not the owner's.
+      expect(res.body).toContain('href="/report?key=ViewLiv1"');
+      expect(res.body).toContain('Report</span>');
+      expect(res.body).not.toContain('Report this paste');
+      expect(res.body).not.toContain('Delete</span>');
     });
 
     it('sends noindex as a header and a meta tag', async () => {
@@ -149,7 +152,7 @@ describe('paste view', async () => {
       expect(res.body).toContain('2 KB');
       expect(res.body).toContain(`href="${contentUrl}?download"`);
       expect(res.body).toContain('Copy direct link');
-      expect(res.body).toContain('Report this file');
+      expect(res.body).toContain('href="/report?key=ViewImg1"');
       expect(res.headers['x-robots-tag']).toBe('noindex');
       expect(res.body).toMatch(/<meta name="robots" content="noindex, nofollow">/);
     });

@@ -8,16 +8,6 @@
   const KIND_LABELS = { link: 'Link', paste: 'Paste', file: 'File' } as const;
 
   const copied = ref<string | null>(null);
-  const confirming = ref<DashboardItem | null>(null);
-  const deleting = ref(false);
-  const error = ref<string | null>(null);
-
-  const confirmOpen = computed({
-    get: () => confirming.value !== null,
-    set: (open) => {
-      if (!open && !deleting.value) confirming.value = null;
-    },
-  });
 
   async function copy(item: DashboardItem) {
     await navigator.clipboard.writeText(item.shortUrl);
@@ -30,36 +20,10 @@
   function itemFileIcon(item: DashboardItem): string {
     return fileIcon(item.mimeType ? classForMime(item.mimeType) : undefined);
   }
-
-  function openUrl(item: DashboardItem): string {
-    return item.kind === 'link' && item.targetUrl ? item.targetUrl : `/view/${item.key}`;
-  }
-
-  async function confirmDelete() {
-    const item = confirming.value;
-    if (!item) return;
-    deleting.value = true;
-    error.value = null;
-
-    try {
-      await $fetch(`/api/items/${item.key}`, { method: 'DELETE' });
-    } catch (e) {
-      const status = (e as { statusCode?: number }).statusCode;
-      // 404: already gone (expired or deleted elsewhere). Refresh the list either way.
-      if (status === 401) error.value = 'Your session has expired. Sign in again.';
-      else if (status !== 404) error.value = 'Could not delete this item. Try again.';
-    } finally {
-      deleting.value = false;
-      confirming.value = null;
-      emit('deleted');
-    }
-  }
 </script>
 
 <template>
   <div class="space-y-4">
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
-
     <p v-if="items.length === 0" class="text-sm text-muted">No live items yet.</p>
 
     <ul v-else class="divide-y divide-default rounded-md border border-default">
@@ -108,39 +72,18 @@
           </p>
         </div>
         <div class="flex shrink-0 gap-2">
+          <!-- Every kind opens its page (#100): a link's shows its target, with its own Open. -->
           <UButton
-            :to="openUrl(item)"
-            :external="item.kind === 'link'"
-            :target="item.kind === 'link' ? '_blank' : undefined"
+            :to="`/view/${item.key}`"
             icon="i-lucide-external-link"
             label="Open"
             color="neutral"
             variant="outline"
             size="sm"
           />
-          <UButton
-            icon="i-lucide-trash-2"
-            label="Delete"
-            color="error"
-            variant="outline"
-            size="sm"
-            @click="confirming = item"
-          />
+          <DeleteItemButton :item-key="item.key" @deleted="emit('deleted')" />
         </div>
       </li>
     </ul>
-
-    <UModal
-      v-model:open="confirmOpen"
-      title="Delete this item?"
-      description="Its short URL stops working at once. This can't be undone."
-    >
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton label="Cancel" color="neutral" variant="outline" :disabled="deleting" @click="confirmOpen = false" />
-          <UButton label="Delete" color="error" :loading="deleting" @click="confirmDelete" />
-        </div>
-      </template>
-    </UModal>
   </div>
 </template>

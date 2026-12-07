@@ -257,7 +257,7 @@ At finish, unless `keep_metadata`, before the file goes live:
 
 ## Viewing on the app host
 
-`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link", "Copy direct link" (unprotected only), "Download" (`<content-url>?download`, or `&download` after a signed URL) and "Report". A video's Copy and Download are menus instead (Transcoding). A protected file shows only the unlock form until it's unlocked (Password-protected files). The content itself comes from the content host only:
+`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link", "Copy direct link" (unprotected only), "Download" (`<content-url>?download`, or `&download` after a signed URL) and "Report", or "Delete" for the file's owner (#100). A video's Copy and Download are menus instead (Transcoding). A protected file shows only the unlock form until it's unlocked (Password-protected files). The content itself comes from the content host only:
 
 | Class   | On the view page                                                                                     |
 | ------- | ---------------------------------------------------------------------------------------------------- |

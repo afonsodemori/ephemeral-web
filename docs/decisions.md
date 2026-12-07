@@ -9,6 +9,8 @@ Short log of decisions and why. Newest first.
   - **Not a one-time token or browser storage**: a token in the URL ends up in history and logs, and `localStorage` would keep a password on disk. The session already proves who the owner is, so no new secret is needed, and it holds on reload.
   - **A banned user counts as signed out**, like everywhere else they're refused.
   - This replaces #59's "every visit asks again, the owner included".
+- **Every item opens on its view page, a link included, and the view page ends its button row with Delete or Report** (#100, owner).
+  - **Why**: the dashboard's Open used to take a link straight to its target, while pastes and files opened their page. Now every kind opens `/view/:key`, and a link's page has its own Open (the target, in a new tab). The owner can delete from there, and reporting one's own item made no sense, so they get Delete instead of Report. Report moved from a link under the content to a button with the others.
 - **The File tab shows a photo's, video's or audio file's metadata and lets the uploader choose whether it's stripped** (#96, owner; spec: [specs/files.md](specs/files.md#metadata)). This replaces #69's "every image is stripped" and #77's "the video original stays untouched".
   - **Why**: the uploader should see what a file gives away (GPS, camera, dates, tags) and decide. Some want it kept: a photographer's credits, a recording's tags.
   - **Defaults**: when the page finds metadata, "remove" is unchecked (the owner's choice: keeping is the default for what the uploader sees). When it finds none, or can't read the format (WebM, MKV, AVI), "remove" is checked, because metadata the uploader never saw should only be kept on purpose. A caller that omits `keepMetadata` gets it stripped.
