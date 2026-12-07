@@ -89,15 +89,15 @@
       class="flex flex-col gap-3"
       @submit="onSubmit"
     >
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-start">
-        <UFormField name="url" class="flex-1">
-          <UInput v-model="form.url" type="url" placeholder="https://example.com/a/long/url" class="w-full" />
-        </UFormField>
-        <UButton type="submit" :loading="loading" label="Shorten" />
-      </div>
+      <UFormField name="url">
+        <UInput v-model="form.url" type="url" placeholder="https://example.com/a/long/url" class="w-full" />
+      </UFormField>
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
       <PasswordField v-model:password="form.password" />
+      <div>
+        <UButton type="submit" :loading="loading" label="Shorten" />
+      </div>
     </UForm>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
