@@ -10,7 +10,7 @@ const dev = {
 const prod = {
   appUrl: 'https://ephemeral.afonso.dev',
   shortUrl: 'https://fns.fyi',
-  contentUrl: 'https://ephemeralusercontent.demori.xyz',
+  contentUrl: 'https://ephemeral.fnsusercontent.fyi',
 };
 
 describe('resolveHostRole', () => {
@@ -25,7 +25,7 @@ describe('resolveHostRole', () => {
   it.each([
     ['ephemeral.afonso.dev', 'app'],
     ['fns.fyi', 'short'],
-    ['ephemeralusercontent.demori.xyz', 'content'],
+    ['ephemeral.fnsusercontent.fyi', 'content'],
   ] as const)('matches %s without a port as %s', (host, role) => {
     expect(resolveHostRole(host, prod)).toBe(role);
   });

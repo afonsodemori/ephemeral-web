@@ -2,6 +2,10 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-07
+
+- **User content moves to `fnsusercontent.fyi`**: `ephemeral.fnsusercontent.fyi` in production, `ephemeral.staging.fnsusercontent.fyi` in staging, replacing the `demori.xyz` hosts. It's still a registrable domain apart from the app's and the short links', so uploaded content can never reach the app's cookies. Hosts come from `NUXT_PUBLIC_CONTENT_URL`, so the app doesn't change. DNS, TLS and the proxy are set up on the server.
+
 ## 2026-12-06
 
 - **Password-protected files open through a short-lived signed content URL** (#76, owner decisions of 2026-12-05 in the issue; spec: [specs/files.md](specs/files.md#password-protected-files)).
@@ -316,7 +320,7 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-01
 
-- **Preview environment renamed to staging.** "Staging" is what the server side already calls this environment for other apps. Hosts: `ephemeral.staging.afonso.dev`, `staging.fns.fyi`, `ephemeralusercontent.staging.demori.xyz`. The GitHub Environment and the Deploy workflow option are `staging` too.
+- **Preview environment renamed to staging.** "Staging" is what the server side already calls this environment for other apps. Hosts: `ephemeral.staging.afonso.dev`, `staging.fns.fyi`, `ephemeralusercontent.staging.demori.xyz`. The GitHub Environment and the Deploy workflow option are `staging` too. _User content superseded 2026-12-07: `ephemeral.staging.fnsusercontent.fyi`._
 - **The deploy script lives on the server, outside this repo**, and recreates only this service, waiting for a healthcheck and rolling back to the previous tag if it fails. The deploy key's forced command is the security boundary, not the user it belongs to: on a Docker host, deploying needs root-equivalent access anyway.
 - **Dependabot runs monthly, with grouped updates.** GitHub Actions bumps arrive as one PR. npm minor and patch bumps arrive as one PR, and each npm major bump gets its own PR so a breaking change can be reviewed alone. Monthly keeps the noise low. Security fixes don't wait for the schedule.
 
@@ -338,7 +342,7 @@ Short log of decisions and why. Newest first.
 - **nuxt-auth-utils for GitHub OAuth.** Sealed cookie sessions, no sessions table.
 - **Hosting: Docker Compose on Oracle Cloud VPSes, behind nginx.** _(Corrected 2026-11-30: preview and production are on separate VPSes.)_ One VPS per environment, all running the same image, each with its own `/data` volume. nginx is already on the VPS, so it's the reverse proxy. It must forward the original `Host` header, since the app routes by host.
 - **Backups are handled outside this repo**, with nginx and crons. This repo only keeps the DB backup-friendly: WAL mode, path from env, `/data` mounted from a host folder so a host cron can reach it.
-- **Three hosts per environment** (app, short links, user content). User content lives on a separate registrable domain (`demori.xyz`) so uploaded content can never reach the app's cookies.
+- **Three hosts per environment** (app, short links, user content). User content lives on a separate registrable domain (`demori.xyz`) so uploaded content can never reach the app's cookies. _Superseded 2026-12-07: `fnsusercontent.fyi`._
 - **Preview behind Cloudflare Zero Trust.** Access control happens at the edge; the app doesn't gate preview itself.
 - **robots.txt depends on the host.** Allowed on the app host, disallowed on short-link and user-content hosts. Served by a server route because one image serves every host and environment.
 - **One key namespace** for links, pastes and files. One key generator, one expiry check, every item gets a short URL.
