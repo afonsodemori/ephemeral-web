@@ -45,7 +45,7 @@ Paste text is never rendered as HTML or markdown on the app host (no `v-html`). 
 ## Redirects
 
 - Link → `302` to the target. Paste or password-protected link → `302` to `<app-host>/view/:key`. Both with `Cache-Control: no-store`, so disabling a link takes effect at once.
-- Unknown key → `404`. Expired, disabled, deleted or purged → `410`. The body is a small, self-contained HTML page (#63, `server/utils/status-page.ts`): the mark and "Ephemeral", the message and a link back to the app, light or dark from `prefers-color-scheme`, no script. Its language comes from `Accept-Language`, matched on the primary subtag: en, pt-BR, es-ES, fr-FR, it-IT, ca-ES, English otherwise (`Content-Language`, `Vary: Accept-Language`).
+- Unknown key → `404`. Expired, disabled, deleted or purged → `410`. The body is a small, self-contained HTML page (#63, `server/utils/status-page.ts`): the mark and "Ephemeral", the message and a link back to the app, light or dark from `prefers-color-scheme`, no script. Its language comes from `Accept-Language`, matched on the primary subtag, from the app's languages (`shared/i18n/locales.ts`, [i18n.md](i18n.md)): en-US, es-ES, pt-BR, it-IT, fr-FR, ca-ES, el-GR, English otherwise (`Content-Language`, `Vary: Accept-Language`).
 
 ## Data model
 

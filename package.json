@@ -22,6 +22,7 @@
   "dependencies": {
     "@internationalized/date": "^3.12.4",
     "@nuxt/ui": "^4.13.1",
+    "@nuxtjs/i18n": "^10.8.0",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
     "markdown-it": "^15.0.3",

@@ -1,0 +1,22 @@
+{
+  "layout": {
+    "signIn": "Inicia la sessió",
+    "signInWithGoogle": "Inicia la sessió amb Google",
+    "accountMenu": "Menú del compte",
+    "account": "Compte {id}",
+    "signOut": "Tanca la sessió"
+  },
+  "footer": {
+    "terms": "Condicions",
+    "privacy": "Privadesa",
+    "reportAbuse": "Denuncia un abús"
+  },
+  "language": {
+    "label": "Idioma"
+  },
+  "statusPage": {
+    "notFound": "Aquest enllaç no existeix",
+    "gone": "Aquest enllaç ha caducat o s’ha eliminat",
+    "home": "Ves a Ephemeral"
+  }
+}

@@ -1403,11 +1403,14 @@ describe('file uploads', async () => {
       expect(page.status).toBe(200);
       expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
       expect(page.body).toContain('ZIP archive');
-      expect(page.body).not.toContain('<iframe');
-      expect(page.body).not.toContain('<img');
-      expect(page.body).not.toContain('<video');
-      expect(page.body).not.toContain('<audio');
-      expect(page.body).not.toContain('>Open<');
+      // The page's content, not the layout: the footer's language select shows a flag.
+      const main = page.body.match(/<main[\s\S]*<\/main>/)?.[0] ?? '';
+      expect(main).toContain('ZIP archive');
+      expect(main).not.toContain('<iframe');
+      expect(main).not.toContain('<img');
+      expect(main).not.toContain('<video');
+      expect(main).not.toContain('<audio');
+      expect(main).not.toContain('>Open<');
     });
   });
 

@@ -1,7 +1,8 @@
 import type { H3Event } from 'h3';
 import { eq } from 'drizzle-orm';
 import { items } from '../db/schema';
-import { pickStatusLocale, renderStatusPage } from './status-page';
+import { pickLocale } from '../../shared/i18n/locales';
+import { renderStatusPage } from './status-page';
 
 // Short-host `/:key` handling. Rules: docs/specs/mvp.md (Redirects).
 
@@ -18,7 +19,7 @@ const PAGE_HEADERS = {
  * No app layout, no Nuxt error page, no session.
  */
 export function sendStatusPage(event: H3Event, status: 404 | 410): string {
-  const locale = pickStatusLocale(getRequestHeader(event, 'accept-language'));
+  const locale = pickLocale(getRequestHeader(event, 'accept-language'));
 
   setResponseStatus(event, status);
   setResponseHeaders(event, { ...PAGE_HEADERS, 'Content-Language': locale });

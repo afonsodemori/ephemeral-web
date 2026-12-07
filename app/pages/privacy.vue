@@ -98,7 +98,9 @@
       Ephemeral sets only strictly necessary cookies, so it does not ask for consent. One session cookie keeps you
       signed in, and lasts until you sign out or close your browser. It holds your account number and the address of
       your profile picture. While you sign in, a second cookie protects the Google sign-in against forgery, and expires
-      after 10 minutes. There are no analytics, ads or tracking.
+      after 10 minutes. A third cookie, named lang, remembers the language you picked in the footer, for one year. It is
+      set only when you pick one. Otherwise the site follows your browser's language. There are no analytics, ads or
+      tracking.
     </p>
 
     <h2>6. Who else handles your data</h2>
