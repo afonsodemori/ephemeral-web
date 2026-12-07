@@ -7,11 +7,11 @@ export type FileClass = 'image' | 'pdf' | 'text' | 'video' | 'audio' | 'archive'
 /** Size cap per class, checked on create (declared size) and once the bytes are in (real size). */
 export const FILE_CLASSES: Record<FileClass, { maxBytes: number }> = {
   image: { maxBytes: 20 * 1024 * 1024 },
-  pdf: { maxBytes: 50 * 1024 * 1024 },
+  pdf: { maxBytes: 200 * 1024 * 1024 },
   text: { maxBytes: 5 * 1024 * 1024 },
-  video: { maxBytes: 100 * 1024 * 1024 },
+  video: { maxBytes: 500 * 1024 * 1024 },
   audio: { maxBytes: 100 * 1024 * 1024 },
-  archive: { maxBytes: 100 * 1024 * 1024 },
+  archive: { maxBytes: 500 * 1024 * 1024 },
 };
 
 /** The largest cap of any class: the most a create may declare. */

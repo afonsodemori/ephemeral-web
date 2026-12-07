@@ -34,7 +34,7 @@ import { deriveContentKey, signContentUrl } from '../../server/utils/content-sig
 
 const ADMIN_SUB = 'files-admin';
 const OTHER_ADMIN_SUB = 'files-admin-2';
-const MAX_FILE_BYTES = 100 * 1024 * 1024;
+const MAX_FILE_BYTES = 500 * 1024 * 1024;
 /** NUXT_UPLOAD_CHUNK_BYTES in testEnv(). */
 const CHUNK = 64 * 1024;
 const TEXT_MAX_BYTES = 5 * 1024 * 1024;
@@ -199,7 +199,7 @@ describe('file uploads', async () => {
       expect((await request(`/api/items/${body.key}`, { host: hosts.app })).status).toBe(410);
     });
 
-    it('refuses a declared size over 100 MB with 400', async () => {
+    it('refuses a declared size over 500 MB with 400', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
 
       expect((await create({ name: 'big.png', size: MAX_FILE_BYTES + 1 }, cookie)).status).toBe(400);

@@ -49,7 +49,7 @@ The class decides how a file is served and its size cap. The type is always dete
 | pdf     | PDF                                     | `application/pdf`, inline                | #70  |
 | text    | TXT, MD, CSV, JSON, LOG (UTF-8)         | `text/plain; charset=utf-8`, inline      | #70  |
 | text    | MD up to 1 MB, rendered                 | an HTML page built by the server, inline | #71  |
-| video   | MP4 (not MOV), WebM, up to 100 MB       | its own type, inline, Range              | #73  |
+| video   | MP4 (not MOV), WebM, up to 500 MB       | its own type, inline, Range              | #73  |
 | audio   | MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC | its own type, inline, Range              | #74  |
 | archive | zip, tar, gzip/tgz, bzip2, xz, 7z       | its own type, always `attachment`        | #75  |
 | video   | MOV, MKV, AVI, HEVC MP4 → H.264 MP4     | after transcoding                        | #77  |
@@ -119,7 +119,7 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 
   An audio-only MP4 whose major brand is a video one (`isom`, `mp42`: what some Android recorders write) stays `video/mp4` and plays in `<video>`. Not accepted: AAC in ADTS (`.aac`, its frame header has layer `00`), Opus in WebM (a WebM is a video), MIDI, AIFF.
 
-- Archives (#75), class `archive`, cap 100 MB. Download only: never extracted, listed or previewed, always served as `attachment`, so zip bombs don't apply. The signature table checks tar first: a tar starts with its first entry's name, which may look like another signature (`GIF89a.txt`).
+- Archives (#75), class `archive`, cap 500 MB. Download only: never extracted, listed or previewed, always served as `attachment`, so zip bombs don't apply. The signature table checks tar first: a tar starts with its first entry's name, which may look like another signature (`GIF89a.txt`).
 
   | Format | Detection                                                                                                                                                              | Served as, downloaded as                                    |
   | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -260,11 +260,11 @@ Sizes, one constant table in `shared/utils/files.ts`, checked on create (declare
 | Class   | Cap    |
 | ------- | ------ |
 | image   | 20 MB  |
-| pdf     | 50 MB  |
+| pdf     | 200 MB |
 | text    | 5 MB   |
-| video   | 100 MB |
+| video   | 500 MB |
 | audio   | 100 MB |
-| archive | 100 MB |
+| archive | 500 MB |
 
 - Since chunks (#72), the largest single request is the chunk size (10 MiB), whatever the cap.
 - Expiry, custom keys and the create quota follow the MVP rules for the creator's role. Files count toward the same quota.

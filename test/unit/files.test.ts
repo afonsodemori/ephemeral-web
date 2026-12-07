@@ -115,17 +115,17 @@ describe('fileClassFor', () => {
 describe('capFor', () => {
   it.each([
     ['image/png', 'photo.png', 20],
-    ['application/pdf', 'report.pdf', 50],
+    ['application/pdf', 'report.pdf', 200],
     ['text/plain', 'notes.txt', 5],
     ['text/markdown', 'README.md', 5],
     ['', 'server.log', 5],
-    ['video/mp4', 'clip.mp4', 100],
-    ['video/webm', 'clip.webm', 100],
+    ['video/mp4', 'clip.mp4', 500],
+    ['video/webm', 'clip.webm', 500],
     ['audio/mpeg', 'song.mp3', 100],
     ['audio/x-m4a', 'memo.m4a', 100],
-    ['application/zip', 'bundle.zip', 100],
-    ['application/x-zip-compressed', 'bundle.zip', 100],
-    ['application/x-compressed-tar', 'backup.tar.gz', 100],
+    ['application/zip', 'bundle.zip', 500],
+    ['application/x-zip-compressed', 'bundle.zip', 500],
+    ['application/x-compressed-tar', 'backup.tar.gz', 500],
   ])('gives %j (%s) its class cap', (mime, name, megabytes) => {
     expect(capFor(mime, name)).toBe(megabytes * 1024 * 1024);
   });
@@ -137,8 +137,8 @@ describe('capFor', () => {
 });
 
 describe('accepted types', () => {
-  it('caps files at 100 MB (video, audio, archives) and never accepts SVG, HTML or MOV', () => {
-    expect(MAX_FILE_BYTES).toBe(100 * 1024 * 1024);
+  it('caps files at 500 MB (video, archives) and never accepts SVG, HTML or MOV', () => {
+    expect(MAX_FILE_BYTES).toBe(500 * 1024 * 1024);
     expect(FILE_ACCEPT).toBe(
       'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,text/plain,video/mp4,video/webm,' +
         'audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/flac,' +
@@ -177,7 +177,7 @@ describe('fileSchema', () => {
     ['a name over 255 characters', { ...valid, name: 'a'.repeat(256) }],
     ['an empty file', { ...valid, size: 0 }],
     ['a fractional size', { ...valid, size: 1.5 }],
-    ['a size over 100 MB', { ...valid, size: MAX_FILE_BYTES + 1 }],
+    ['a size over 500 MB', { ...valid, size: MAX_FILE_BYTES + 1 }],
     ['a size as a string', { ...valid, size: '1234' }],
     ['a custom expiry without a date', { ...valid, expiry: 'custom' }],
   ])('rejects %s', (_, input) => {
