@@ -157,6 +157,46 @@ describe('paste view', async () => {
       expect(res.body).toMatch(/<meta name="robots" content="noindex, nofollow">/);
     });
 
+    /** The Download button: an anchor to `?download` labelled "Download" (the player's fallback link isn't). */
+    const downloadButton = (body: string, key: string) =>
+      body.match(
+        new RegExp(`<a[^>]*href="http://${hosts.content}/${key}\\?download"[^>]*>(?:(?!</a>).)*>Download</span>`, 's'),
+      )?.[0];
+
+    const video = (key: string, transcodeStatus: Seed['transcodeStatus']) =>
+      seed({
+        key,
+        kind: 'file',
+        fileName: 'clip.mp4',
+        fileSize: 4096,
+        mimeType: 'video/mp4',
+        originalPlayable: true,
+        transcodeStatus,
+      });
+
+    it('downloads a video’s original from the Download button, with the transcoded one in its menu', async () => {
+      video('ViewVid1', 'queued');
+
+      const res = await request('/view/ViewVid1', { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(downloadButton(res.body, 'ViewVid1')).toContain('rel="noopener noreferrer"');
+      expect(res.body).toContain('aria-label="More download options"');
+      expect(res.body).toContain('aria-label="More copy options"');
+    });
+
+    it('offers a plain Download button for a video that gets no transcoded version', async () => {
+      // No job: a video without a picture, like an MP4 every browser plays, gets no copy.
+      video('ViewVid2', null);
+
+      const res = await request('/view/ViewVid2', { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(downloadButton(res.body, 'ViewVid2')).toContain('rel="noopener noreferrer"');
+      expect(res.body).not.toContain('aria-label="More download options"');
+      expect(res.body).toContain('aria-label="More copy options"');
+    });
+
     it('answers 410 with the kind-neutral copy for a removed file', async () => {
       seed({
         key: 'ViewImg2',

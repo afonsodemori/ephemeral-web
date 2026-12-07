@@ -246,7 +246,8 @@
 
   const copyItems = computed<DropdownMenuItem[]>(() => [
     {
-      label: 'Direct link: original',
+      // "Original" only next to a transcoded version: alone, it's simply the video.
+      label: offersTranscoded.value ? 'Direct link: original' : 'Direct link',
       description: originalDescription.value,
       icon: 'i-lucide-copy',
       onSelect: () => copy('direct'),
@@ -265,6 +266,7 @@
   ]);
 
   // External links: the download attribute is ignored cross-origin, ?download sets attachment.
+  // Only for a video with a transcoded version: the button itself downloads the original.
   const downloadItems = computed<DropdownMenuItem[]>(() => {
     if (!file.value) return [];
     const transcoded = video.value?.transcoded;
@@ -277,19 +279,15 @@
         external: true,
         rel: 'noopener noreferrer',
       },
-      ...(offersTranscoded.value
-        ? [
-            {
-              label: 'Transcoded',
-              description: transcodedDescription.value,
-              icon: 'i-lucide-download',
-              to: transcoded ? contentUrlWith(transcoded.contentUrl, 'download') : undefined,
-              external: true,
-              rel: 'noopener noreferrer',
-              disabled: !transcoded,
-            },
-          ]
-        : []),
+      {
+        label: 'Transcoded',
+        description: transcodedDescription.value,
+        icon: 'i-lucide-download',
+        to: transcoded ? contentUrlWith(transcoded.contentUrl, 'download') : undefined,
+        external: true,
+        rel: 'noopener noreferrer',
+        disabled: !transcoded,
+      },
     ];
   });
 
@@ -423,7 +421,7 @@
               variant="outline"
               size="sm"
             />
-            <!-- A video (#77): Copy and Download offer the original and the transcoded version. -->
+            <!-- A video (#77): Copy and Download offer the original and the transcoded version, if it gets one. -->
             <template v-if="fileClass === 'video'">
               <!-- A signed URL is a bearer token: a protected video offers no direct link to copy. -->
               <UFieldGroup v-if="canCopyDirect" size="sm">
@@ -452,16 +450,37 @@
                 size="sm"
                 @click="copy('link')"
               />
-              <UDropdownMenu :items="downloadItems" :content="{ align: 'end' }">
+              <!-- The button downloads the original; the menu offers the transcoded version too. -->
+              <UFieldGroup v-if="offersTranscoded" size="sm">
                 <UButton
+                  :to="contentUrlWith(file.contentUrl, 'download')"
+                  external
+                  rel="noopener noreferrer"
                   icon="i-lucide-download"
-                  trailing-icon="i-lucide-chevron-down"
                   label="Download"
                   color="neutral"
                   variant="outline"
-                  size="sm"
                 />
-              </UDropdownMenu>
+                <UDropdownMenu :items="downloadItems" :content="{ align: 'end' }">
+                  <UButton
+                    icon="i-lucide-chevron-down"
+                    aria-label="More download options"
+                    color="neutral"
+                    variant="outline"
+                  />
+                </UDropdownMenu>
+              </UFieldGroup>
+              <UButton
+                v-else
+                :to="contentUrlWith(file.contentUrl, 'download')"
+                external
+                rel="noopener noreferrer"
+                icon="i-lucide-download"
+                label="Download"
+                color="neutral"
+                variant="outline"
+                size="sm"
+              />
             </template>
             <template v-else>
               <UButton
