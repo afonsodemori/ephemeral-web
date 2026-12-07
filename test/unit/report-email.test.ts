@@ -5,7 +5,7 @@ const report = { id: 7, itemKey: 'abc1234', reason: 'phishing' as const, details
 const hosts = {
   appUrl: 'https://ephemeral.afonso.dev',
   shortUrl: 'https://fns.fyi',
-  contentUrl: 'https://ephemeralusercontent.demori.xyz',
+  contentUrl: 'https://ephemeral.fnsusercontent.fyi',
 };
 
 describe('formatReportEmail', () => {
@@ -74,7 +74,7 @@ describe('formatReportEmail', () => {
     expect(text).toContain('File name: invoice.png');
     expect(text).toContain('File type: image/png');
     expect(text).toContain('File size: 1.5 KB');
-    expect(text).toContain('Content URL: https://ephemeralusercontent.demori.xyz/abc1234');
+    expect(text).toContain('Content URL: https://ephemeral.fnsusercontent.fyi/abc1234');
     expect(text).not.toContain('Paste preview');
   });
 

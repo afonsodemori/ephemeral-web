@@ -42,11 +42,11 @@ Work is tracked as GitHub issues (milestone "MVP" for now). Each issue is one PR
 
 One app serves all three hosts. Nitro middleware routes by `Host` header. Never hardcode hosts: read them from `runtimeConfig.public` (`appUrl`, `shortUrl`, `contentUrl`; env `NUXT_PUBLIC_APP_URL`, `NUXT_PUBLIC_SHORT_URL`, `NUXT_PUBLIC_CONTENT_URL`).
 
-| Role         | Dev                          | Staging                                   | Production                        |
-| ------------ | ---------------------------- | ----------------------------------------- | --------------------------------- |
-| App UI       | `localhost:3000`             | `ephemeral.staging.afonso.dev`            | `ephemeral.afonso.dev`            |
-| Short links  | `fns.localhost:3000`         | `staging.fns.fyi`                         | `fns.fyi`                         |
-| User content | `usercontent.localhost:3000` | `ephemeralusercontent.staging.demori.xyz` | `ephemeralusercontent.demori.xyz` |
+| Role         | Dev                          | Staging                                | Production                     |
+| ------------ | ---------------------------- | -------------------------------------- | ------------------------------ |
+| App UI       | `localhost:3000`             | `ephemeral.staging.afonso.dev`         | `ephemeral.afonso.dev`         |
+| Short links  | `fns.localhost:3000`         | `staging.fns.fyi`                      | `fns.fyi`                      |
+| User content | `usercontent.localhost:3000` | `ephemeral.staging.fnsusercontent.fyi` | `ephemeral.fnsusercontent.fyi` |
 
 ## Domain rules
 
