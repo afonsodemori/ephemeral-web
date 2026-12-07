@@ -29,9 +29,9 @@ Run everything inside the devcontainer. `node_modules` is a Docker volume, so ne
 
 ## Working on an issue
 
-Work is tracked as GitHub issues (milestone "MVP" for now). Each issue is one PR. When asked to implement an issue:
+Work is tracked as GitHub issues, grouped by milestone ("MVP" shipped and is closed; current: "File uploads"). Each issue is one PR. When asked to implement an issue:
 
-- Read the issue (`gh issue view <n>`) and the spec it points to (`docs/specs/mvp.md`) first. If an issue listed under "Depends on" isn't merged into `develop` yet, stop and say so.
+- Read the issue (`gh issue view <n>`) and the spec it points to (`docs/specs/mvp.md`, `docs/specs/files.md`, ...) first. If an issue listed under "Depends on" isn't merged into `develop` yet, stop and say so.
 - Branch off an up-to-date `develop`: `feature/<n>-<slug>` (or `fix/`, `chore/`, `docs/`).
 - Plan first when the issue spans several areas (DB, auth, a new dependency). Stay within the issue's scope: its "Out of scope" list is binding. Ask before adding a dependency the issue doesn't name.
 - Owner input marked `TODO` in an issue (names, addresses, provider choices): ask, don't invent.
