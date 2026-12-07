@@ -16,7 +16,6 @@
     UNREADABLE_AUDIO_MESSAGE,
     UNREADABLE_IMAGE_MESSAGE,
     UNREADABLE_VIDEO_MESSAGE,
-    UNSUPPORTED_FILE_MESSAGE,
   } from '#shared/utils/files';
   import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
   import type { PrivacyCheckState } from './MetadataPrivacyCheck.vue';
@@ -37,10 +36,11 @@
     .object({ customKey: customKeyField.optional(), password: passwordField.optional(), ...expiryFields })
     .superRefine(requireCustomExpiry);
 
-  /** The bearer-token trade-off of a signed content URL (CONTENT_URL_TTL_SECONDS on the server). */
-  const PROTECTED_FILE_NOTE = "Anyone with the file's unlocked address can open it for up to 4 hours.";
-
   const props = defineProps<{ isAdmin: boolean }>();
+  const { t, locale } = useI18n();
+
+  /** The bearer-token trade-off of a signed content URL (CONTENT_URL_TTL_SECONDS on the server). */
+  const protectedFileNote = computed(() => t('fileForm.protectedNote'));
 
   const form = ref<{
     file: File | null;
@@ -130,19 +130,28 @@
     return kind === undefined || kind === 'avif' || !removeMetadata.value;
   });
 
-  const tooLargeMessage = (max: number) => `This file is too large (max ${formatBytes(max)}).`;
+  const tooLargeMessage = (max: number) => t('fileForm.errors.tooLarge', { size: formatBytes(max, locale.value) });
+
+  /** "42%", "42 %": the upload's progress in the page's number format. */
+  const progressLabel = computed(() => {
+    if (progress.value === null) return '';
+    const percent = new Intl.NumberFormat(locale.value, { style: 'percent' }).format(
+      Math.round(progress.value * 100) / 100,
+    );
+    return t(retrying.value ? 'fileForm.retrying' : 'fileForm.uploading', { percent });
+  });
 
   /** UForm `validate`. Reads the form directly: the file isn't part of the schema's state. */
   function validate(): FormError[] {
     const state = form.value;
     const errors = [...validateExpiry(state, props.isAdmin), ...validateCustomKey(state, props.isAdmin)];
-    if (!state.file) errors.push({ name: 'file', message: 'Choose a file.' });
-    else if (state.file.size === 0) errors.push({ name: 'file', message: 'The file is empty.' });
+    if (!state.file) errors.push({ name: 'file', message: t('fileForm.errors.choose') });
+    else if (state.file.size === 0) errors.push({ name: 'file', message: t('fileForm.errors.empty') });
     else if (tooLarge.value) errors.push({ name: 'file', message: tooLargeMessage(cap.value!) });
     return errors;
   }
 
-  /** 415 messages from the server, shown as they are. Any other 415 gets the list of accepted formats. */
+  /** 415 messages from the server, shown as they are (#106). Any other 415 gets the list of accepted formats. */
   const SERVER_415_MESSAGES: string[] = [
     UNREADABLE_IMAGE_MESSAGE,
     UNREADABLE_VIDEO_MESSAGE,
@@ -152,7 +161,7 @@
 
   /** Dropped files the `accept` list leaves out. Picked files reach the server, which answers 415. */
   function onReject() {
-    error.value = UNSUPPORTED_FILE_MESSAGE;
+    error.value = t('fileForm.errors.unsupported');
   }
 
   async function onSubmit() {
@@ -231,19 +240,20 @@
     revokePreview();
   });
 
+  /** The server's message as it is (#106 translates those), else this form's own. */
   function errorMessage(e: unknown, file: File): string {
     const err = e as { statusCode?: number; data?: { message?: string } };
     if (err.statusCode === 413) return tooLargeMessage(capFor(file.type, file.name));
     if (err.statusCode === 415) {
       const message = err.data?.message;
-      return message && SERVER_415_MESSAGES.includes(message) ? message : UNSUPPORTED_FILE_MESSAGE;
+      return message && SERVER_415_MESSAGES.includes(message) ? message : t('fileForm.errors.unsupported');
     }
-    if (err.statusCode === 507) return 'Storage is full. Try again later.';
-    if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
-    if (err.statusCode === 400) return err.data?.message ?? 'Check the fields and try again.';
-    if (err.statusCode === 401) return 'Your session has expired. Sign in again.';
-    if (err.statusCode === 403) return err.data?.message ?? 'Not allowed.';
-    return 'Something went wrong. Try again.';
+    if (err.statusCode === 507) return t('fileForm.errors.storageFull');
+    if (err.statusCode === 429) return err.data?.message ?? t('common.errors.quota');
+    if (err.statusCode === 400) return err.data?.message ?? t('common.errors.checkFields');
+    if (err.statusCode === 401) return t('common.errors.sessionExpired');
+    if (err.statusCode === 403) return err.data?.message ?? t('common.errors.notAllowed');
+    return t('common.errors.generic');
   }
 </script>
 
@@ -261,8 +271,8 @@
         <UFileUpload
           v-model="form.file"
           :accept="FILE_ACCEPT"
-          label="Drop a file here"
-          description="Images, PDF, UTF-8 text, video (MP4, WebM, MOV, MKV, AVI, 3GP), audio or archives"
+          :label="t('fileForm.drop')"
+          :description="t('fileForm.accepted')"
           layout="list"
           :disabled="loading"
           class="min-h-40 w-full"
@@ -277,11 +287,11 @@
               :class="ui.fileLeadingAvatar()"
             />
           </template>
-          <template #file-size="{ file }">{{ formatBytes(file.size) }}</template>
+          <template #file-size="{ file }">{{ formatBytes(file.size, locale) }}</template>
         </UFileUpload>
         <template v-if="form.file && cap !== null" #hint>
           <span :class="tooLarge ? 'text-error' : 'text-muted'">
-            {{ formatBytes(form.file.size) }} / {{ formatBytes(cap) }}
+            {{ formatBytes(form.file.size, locale) }} / {{ formatBytes(cap, locale) }}
           </span>
         </template>
       </UFormField>
@@ -293,14 +303,19 @@
       />
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
-      <PasswordField v-model:password="form.password" :note="PROTECTED_FILE_NOTE" />
+      <PasswordField v-model:password="form.password" :note="protectedFileNote" />
       <div v-if="progress !== null" class="space-y-1">
         <UProgress :model-value="Math.round(progress * 100)" />
-        <p class="text-sm text-muted">{{ retrying ? 'Retrying…' : 'Uploading…' }} {{ Math.round(progress * 100) }}%</p>
+        <p class="text-sm text-muted">{{ progressLabel }}</p>
       </div>
       <div class="flex gap-2">
-        <UButton type="submit" :loading="loading" :disabled="tooLarge || readingMetadata" label="Upload file" />
-        <UButton v-if="loading" label="Cancel" color="neutral" variant="outline" @click="cancel" />
+        <UButton
+          type="submit"
+          :loading="loading"
+          :disabled="tooLarge || readingMetadata"
+          :label="t('fileForm.submit')"
+        />
+        <UButton v-if="loading" :label="t('common.cancel')" color="neutral" variant="outline" @click="cancel" />
       </div>
     </UForm>
 

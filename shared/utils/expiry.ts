@@ -2,20 +2,26 @@
 // endpoints; the server always re-checks with resolveExpiry(). Rules: docs/specs/mvp.md (Limits).
 // Pure module: no Nuxt auto-imports.
 
+import { DEFAULT_LOCALE } from '../i18n/locales';
+import { formatDuration } from './durations';
+
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-/** Fixed durations, not calendar months: 1 month is 30 days, 1 year is 365 days. */
+/**
+ * Fixed durations, not calendar months: 1 month is 30 days, 1 year is 365 days. `duration` is what
+ * the select shows, in the page's language (formatDuration()); "Never" is a message key there.
+ */
 export const EXPIRY_PRESETS = [
-  { id: '10m', label: '10 minutes', ms: 10 * MINUTE_MS },
-  { id: '1h', label: '1 hour', ms: HOUR_MS },
-  { id: '1d', label: '1 day', ms: DAY_MS },
-  { id: '1w', label: '1 week', ms: 7 * DAY_MS },
-  { id: '2w', label: '2 weeks', ms: 14 * DAY_MS },
-  { id: '1mo', label: '1 month', ms: 30 * DAY_MS },
-  { id: '1y', label: '1 year', ms: 365 * DAY_MS },
-  { id: 'never', label: 'Never', ms: null },
+  { id: '10m', ms: 10 * MINUTE_MS, duration: { value: 10, unit: 'minute' } },
+  { id: '1h', ms: HOUR_MS, duration: { value: 1, unit: 'hour' } },
+  { id: '1d', ms: DAY_MS, duration: { value: 1, unit: 'day' } },
+  { id: '1w', ms: 7 * DAY_MS, duration: { value: 1, unit: 'week' } },
+  { id: '2w', ms: 14 * DAY_MS, duration: { value: 2, unit: 'week' } },
+  { id: '1mo', ms: 30 * DAY_MS, duration: { value: 1, unit: 'month' } },
+  { id: '1y', ms: 365 * DAY_MS, duration: { value: 1, unit: 'year' } },
+  { id: 'never', ms: null, duration: null },
 ] as const;
 
 export type ExpiryPresetId = (typeof EXPIRY_PRESETS)[number]['id'];
@@ -66,11 +72,10 @@ export function expiryPolicy(isAdmin: boolean): ExpiryPolicy {
   return isAdmin ? ADMIN_POLICY : USER_POLICY;
 }
 
-/** "7 days", "1 year": the custom maximum, for messages. */
-export function formatMaxDuration(ms: number): string {
-  if (ms === 365 * DAY_MS) return '1 year';
-  const days = Math.round(ms / DAY_MS);
-  return `${days} day${days === 1 ? '' : 's'}`;
+/** "7 days", "1 year" ("7 jours", "1 an"): the custom maximum, for messages, in `locale`. */
+export function formatMaxDuration(ms: number, locale: string): string {
+  if (ms === 365 * DAY_MS) return formatDuration({ value: 1, unit: 'year' }, locale);
+  return formatDuration({ value: Math.round(ms / DAY_MS), unit: 'day' }, locale);
 }
 
 /**
@@ -81,7 +86,8 @@ export function customExpiryError(at: Date | null, policy: ExpiryPolicy, now = n
   const earliest = now.getTime() + policy.customMinMs - graceMs;
   const latest = now.getTime() + policy.customMaxMs;
   if (!at || Number.isNaN(at.getTime()) || at.getTime() < earliest || at.getTime() > latest) {
-    return `Choose a time between 30 minutes and ${formatMaxDuration(policy.customMaxMs)} from now.`;
+    // English until the server's messages become codes the page translates (#106).
+    return `Choose a time between 30 minutes and ${formatMaxDuration(policy.customMaxMs, DEFAULT_LOCALE)} from now.`;
   }
   return null;
 }
@@ -118,7 +124,9 @@ export function resolveExpiry(input: ExpiryInput, isAdmin: boolean, now = new Da
 
   const preset = EXPIRY_PRESETS.find((p) => p.id === input.expiry);
   if (!preset || preset.ms === null || !policy.presets.has(preset.id)) {
-    throw new ExpiryNotAllowedError(`Content can expire in at most ${formatMaxDuration(policy.customMaxMs)}.`);
+    throw new ExpiryNotAllowedError(
+      `Content can expire in at most ${formatMaxDuration(policy.customMaxMs, DEFAULT_LOCALE)}.`,
+    );
   }
   return new Date(now.getTime() + preset.ms);
 }

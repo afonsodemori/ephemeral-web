@@ -771,7 +771,7 @@ describe('file uploads', async () => {
       expect(api.textPreview).toEqual({ text: 'a'.repeat(100 * 1024 - 1), truncated: true });
 
       const page = await request(`/view/${key}`, { host: hosts.app });
-      expect(page.body).toContain('Showing the first 100 KB.');
+      expect(page.body).toContain('Showing the first 100 kB.');
       expect(page.body).not.toContain('z'.repeat(10));
     });
 

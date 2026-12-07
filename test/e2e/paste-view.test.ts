@@ -199,7 +199,7 @@ describe('paste view', async () => {
       expect(img).toContain(`src="${contentUrl}"`);
       expect(img).toContain('alt="holiday.png"');
       expect(res.body).toContain('holiday.png');
-      expect(res.body).toContain('2 KB');
+      expect(res.body).toContain('2 kB');
       expect(res.body).toContain(`href="${contentUrl}?download"`);
       expect(res.body).toContain('aria-label="More copy options"');
       expect(res.body).not.toContain('Copy direct link');

@@ -3,10 +3,12 @@
 
   definePageMeta({ middleware: 'auth' });
 
+  const { t } = useI18n();
+
   useSeoMeta({
-    title: 'Dashboard · Ephemeral',
-    ogTitle: 'Dashboard · Ephemeral',
-    ogDescription: 'Create short links and pastes that expire, and manage your own.',
+    title: () => t('dashboard.seo.title'),
+    ogTitle: () => t('dashboard.seo.title'),
+    ogDescription: () => t('dashboard.seo.description'),
     robots: 'noindex',
   });
 
@@ -17,20 +19,18 @@
 
   // Files are admin-only until #78.
   const tabs = computed(() => [
-    { label: 'Link', icon: 'i-lucide-link', slot: 'link' as const },
-    { label: 'Paste', icon: 'i-lucide-file-text', slot: 'paste' as const },
-    ...(isAdmin.value ? [{ label: 'File', icon: 'i-lucide-upload', slot: 'file' as const }] : []),
+    { label: t('common.kind.link'), icon: 'i-lucide-link', slot: 'link' as const },
+    { label: t('common.kind.paste'), icon: 'i-lucide-file-text', slot: 'paste' as const },
+    ...(isAdmin.value ? [{ label: t('common.kind.file'), icon: 'i-lucide-upload', slot: 'file' as const }] : []),
   ]);
   const description = computed(() =>
-    isAdmin.value
-      ? 'Create a short link, a text paste or a file, and choose when it expires.'
-      : 'Create a short link or a text paste, and choose when it expires.',
+    isAdmin.value ? t('dashboard.descriptionWithFiles') : t('dashboard.description'),
   );
 </script>
 
 <template>
   <UContainer class="py-12">
-    <UPageHeader title="Dashboard" :description="description" />
+    <UPageHeader :title="t('dashboard.title')" :description="description" />
 
     <UTabs :items="tabs" variant="link" class="mt-8">
       <template #link>
@@ -51,13 +51,13 @@
     </UTabs>
 
     <section class="mt-12">
-      <h2 class="mb-4 text-lg font-semibold">Your items</h2>
+      <h2 class="mb-4 text-lg font-semibold">{{ t('dashboard.yourItems') }}</h2>
       <UAlert
         v-if="error"
         color="error"
         variant="subtle"
         icon="i-lucide-circle-alert"
-        title="Could not load your items."
+        :title="t('dashboard.loadError')"
         class="mb-4"
       />
       <ItemList :items="items" @deleted="refresh()" />

@@ -23,6 +23,8 @@
   // Pastes and text files (#102) show their text escaped in a <pre> (a text file its first 100 KB), never
   // rendered here: Preview opens Markdown rendered on the content host, Raw its plain text, Download saves it.
   // Every item's Copy link has a menu of its direct links on the content host, unless it's protected.
+  // Each kind has its own sentences ("This paste is password protected"): a kind's name is never
+  // spliced into another string. Sizes and dates are in the page's language.
 
   type CopyTarget = 'text' | 'password';
 
@@ -31,20 +33,16 @@
   const config = useRuntimeConfig().public;
 
   const { data, error, refresh } = await useFetch<ViewItem>(`/api/items/${encodeURIComponent(key)}`);
+  const { t, locale } = useI18n();
 
-  const KIND_LABELS = { link: 'Link', paste: 'Paste', file: 'File' } as const;
-  const OG_DESCRIPTIONS = {
-    link: 'A link shared with Ephemeral.',
-    paste: 'A text paste shared with Ephemeral.',
-    file: 'A file shared with Ephemeral.',
-  } as const;
-  const kindLabel = computed(() => KIND_LABELS[data.value?.kind ?? 'paste']);
+  /** The item's kind, for its sentences. A paste's while there's no item (404, 410). */
+  const kind = computed(() => data.value?.kind ?? 'paste');
 
   // A generic preview: never the item's text, target, file name or key.
   useSeoMeta({
-    title: () => `${kindLabel.value} · Ephemeral`,
-    ogTitle: () => `${kindLabel.value} · Ephemeral`,
-    ogDescription: () => OG_DESCRIPTIONS[data.value?.kind ?? 'paste'],
+    title: () => t(`view.seo.title.${kind.value}`),
+    ogTitle: () => t(`view.seo.title.${kind.value}`),
+    ogDescription: () => t(`view.seo.description.${kind.value}`),
     robots: 'noindex, nofollow',
   });
 
@@ -67,19 +65,9 @@
   }
 
   const gone = computed(() => {
-    if (status.value === 404) {
-      return {
-        title: "This content doesn't exist",
-        description: 'Links, pastes and files on Ephemeral expire.',
-      };
-    }
-    if (status.value === 410) {
-      return {
-        title: 'This content has expired or was removed',
-        description: 'Links, pastes and files on Ephemeral expire.',
-      };
-    }
-    return { title: 'Something went wrong', description: 'This page could not be loaded. Try again later.' };
+    if (status.value === 404) return { title: t('view.gone.notFound'), description: t('view.gone.description') };
+    if (status.value === 410) return { title: t('view.gone.expired'), description: t('view.gone.description') };
+    return { title: t('view.gone.error'), description: t('view.gone.errorDescription') };
   });
 
   // Unlock: the server checks the password and returns the content, the target or the file's signed URL.
@@ -107,10 +95,11 @@
       if (result.kind === 'link') window.location.replace(result.targetUrl);
     } catch (e) {
       const err = e as { statusCode?: number; data?: { message?: string } };
+      // A 429's message comes from the server, shown as it is until #106.
       if (err.statusCode === 404 || err.statusCode === 410) goneLocally.value = true;
-      else if (err.statusCode === 403) unlockError.value = 'Wrong password.';
-      else if (err.statusCode === 429) unlockError.value = err.data?.message ?? 'Too many attempts. Try again later.';
-      else unlockError.value = 'Something went wrong. Try again.';
+      else if (err.statusCode === 403) unlockError.value = t('view.errors.wrongPassword');
+      else if (err.statusCode === 429) unlockError.value = err.data?.message ?? t('view.errors.tooManyAttempts');
+      else unlockError.value = t('common.errors.generic');
     } finally {
       unlocking.value = false;
     }
@@ -140,17 +129,17 @@
   /** A signed URL is a bearer token: a protected paste or file offers no direct link to copy. */
   const canCopyDirect = computed(() => !!data.value && !data.value.protected);
   const fileClass = computed(() => (file.value ? classForMime(file.value.mimeType) : undefined));
-  /** Archives are download only: the card names their format, and Download is the main button. */
+  /** Archives are download only: the card names their format (a message key), and Download is the main button. */
   const ARCHIVE_LABELS: Record<string, string> = {
-    'application/zip': 'ZIP archive',
-    'application/gzip': 'gzip archive',
-    'application/x-bzip2': 'bzip2 archive',
-    'application/x-xz': 'xz archive',
-    'application/x-7z-compressed': '7z archive',
-    'application/x-tar': 'tar archive',
+    'application/zip': 'view.archive.zip',
+    'application/gzip': 'view.archive.gzip',
+    'application/x-bzip2': 'view.archive.bzip2',
+    'application/x-xz': 'view.archive.xz',
+    'application/x-7z-compressed': 'view.archive.sevenZip',
+    'application/x-tar': 'view.archive.tar',
   };
   const archiveLabel = computed(() =>
-    fileClass.value === 'archive' ? (ARCHIVE_LABELS[file.value!.mimeType] ?? 'Archive') : null,
+    fileClass.value === 'archive' ? t(ARCHIVE_LABELS[file.value!.mimeType] ?? 'view.archive.other') : null,
   );
   /** PDFs open in the browser from the content host, in a new tab. Text has Preview and Raw instead. */
   const canOpen = computed(() => fileClass.value === 'pdf');
@@ -260,14 +249,19 @@
     document.removeEventListener('visibilitychange', onVisibilityChange);
   });
 
-  /** Each version's format and size, shown in the Copy and Download menus. */
-  const originalDescription = computed(() =>
-    file.value ? `${videoFormatLabel(file.value.mimeType)} · ${formatBytes(file.value.size)}` : '',
-  );
+  /** A size in the page's language ("1,5 Mo"). */
+  const size = (bytes: number) => formatBytes(bytes, locale.value);
+
+  /** Each version's format and size, shown in the Copy and Download menus ("MOV · 412 MB"). */
+  const originalDescription = computed(() => {
+    if (!file.value) return '';
+    const format = videoFormatLabel(file.value.mimeType) ?? t('view.video.format');
+    return `${format} · ${size(file.value.size)}`;
+  });
   const transcodedDescription = computed(() => {
     const v = video.value;
-    if (v?.transcoded) return `${TRANSCODED_VIDEO_LABEL} · ${formatBytes(v.transcoded.size)}`;
-    return v?.status === 'failed' ? 'Transcoding failed' : 'Transcoding…';
+    if (v?.transcoded) return `${TRANSCODED_VIDEO_LABEL} · ${size(v.transcoded.size)}`;
+    return v?.status === 'failed' ? t('view.video.transcodingFailed') : t('common.transcoding');
   });
   /** A video without a picture, or an MP4 every browser already plays, gets no copy: only its original is offered. */
   const offersTranscoded = computed(() => !!video.value?.transcodes);
@@ -276,22 +270,22 @@
   const directLinks = computed(() => {
     if (!canCopyDirect.value) return [];
     if (paste.value) {
-      const raw = { label: 'Direct link: raw', url: rawUrl.value };
-      return previewUrl.value ? [{ label: 'Direct link: preview', url: previewUrl.value }, raw] : [raw];
+      const raw = { label: t('view.directLink.raw'), url: rawUrl.value };
+      return previewUrl.value ? [{ label: t('view.directLink.preview'), url: previewUrl.value }, raw] : [raw];
     }
     if (!file.value) return [];
     if (video.value) {
       return [
         {
           // "Original" only next to a transcoded version: alone, it's simply the video.
-          label: offersTranscoded.value ? 'Direct link: original' : 'Direct link',
+          label: offersTranscoded.value ? t('view.directLink.original') : t('view.directLink.plain'),
           description: originalDescription.value,
           url: file.value.contentUrl,
         },
         ...(offersTranscoded.value
           ? [
               {
-                label: 'Direct link: transcoded',
+                label: t('view.directLink.transcoded'),
                 description: transcodedDescription.value,
                 url: video.value.transcoded?.contentUrl ?? null,
               },
@@ -301,11 +295,11 @@
     }
     if (previewUrl.value) {
       return [
-        { label: 'Direct link: preview', url: previewUrl.value },
-        { label: 'Direct link: raw', url: rawUrl.value },
+        { label: t('view.directLink.preview'), url: previewUrl.value },
+        { label: t('view.directLink.raw'), url: rawUrl.value },
       ];
     }
-    return [{ label: 'Direct link', url: file.value.contentUrl }];
+    return [{ label: t('view.directLink.plain'), url: file.value.contentUrl }];
   });
 
   // External links: the download attribute is ignored cross-origin, ?download sets attachment.
@@ -315,7 +309,7 @@
     const transcoded = video.value?.transcoded;
     return [
       {
-        label: 'Original',
+        label: t('view.download.original'),
         description: originalDescription.value,
         icon: 'i-lucide-download',
         to: contentUrlWith(file.value.contentUrl, 'download'),
@@ -323,7 +317,7 @@
         rel: 'noopener noreferrer',
       },
       {
-        label: 'Transcoded',
+        label: t('view.download.transcoded'),
         description: transcodedDescription.value,
         icon: 'i-lucide-download',
         to: transcoded ? contentUrlWith(transcoded.contentUrl, 'download') : undefined,
@@ -362,27 +356,27 @@
         color="success"
         variant="subtle"
         icon="i-lucide-circle-check"
-        :title="`${kindLabel} created`"
+        :title="t(`view.created.${kind}`)"
         close
         @update:open="justCreated = null"
       >
         <template #description>
           <template v-if="justCreated.password">
             <span class="flex flex-wrap items-center gap-2">
-              Password
+              {{ t('common.password') }}
               <span class="font-mono">{{ justCreated.password }}</span>
               <UButton
                 :icon="copied === 'password' ? 'i-lucide-check' : 'i-lucide-copy'"
-                :aria-label="copied === 'password' ? 'Copied' : 'Copy password'"
+                :aria-label="copied === 'password' ? t('common.copied') : t('common.copyPassword')"
                 color="neutral"
                 variant="ghost"
                 size="xs"
                 @click="copy('password')"
               />
             </span>
-            <span class="block">Share it separately from the link. It won't be shown again.</span>
+            <span class="block">{{ t('view.createdPassword') }}</span>
           </template>
-          <template v-else>Share it with Copy link.</template>
+          <template v-else>{{ t('view.createdShare') }}</template>
         </template>
       </UAlert>
 
@@ -399,28 +393,28 @@
             target="_blank"
             rel="noopener noreferrer"
             icon="i-lucide-external-link"
-            label="Open"
+            :label="t('common.open')"
             color="neutral"
             variant="outline"
             size="sm"
           />
           <CopyLinkButton :short-url="shortUrl" :direct-links="[]" />
-          <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
+          <ViewItemAction :item-key="key" :kind="kind" :owned="owned" />
         </div>
       </div>
 
-      <p v-else-if="unlocked?.kind === 'link'" class="text-sm">
-        Redirecting to
-        <a :href="unlocked.targetUrl" class="break-all text-primary underline">{{ unlocked.targetUrl }}</a>
-        …
-      </p>
+      <i18n-t v-else-if="unlocked?.kind === 'link'" keypath="view.redirecting" tag="p" scope="global" class="text-sm">
+        <template #url>
+          <a :href="unlocked.targetUrl" class="break-all text-primary underline">{{ unlocked.targetUrl }}</a>
+        </template>
+      </i18n-t>
 
       <template v-else-if="file">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="min-w-0 space-y-1">
             <h1 class="font-semibold break-all">{{ file.name }}</h1>
             <p class="text-sm text-muted">
-              {{ formatBytes(file.size) }} ·
+              {{ size(file.size) }} ·
               <ItemExpiry :expires-at="file.expiresAt" />
             </p>
           </div>
@@ -432,7 +426,7 @@
               target="_blank"
               rel="noopener noreferrer"
               icon="i-lucide-external-link"
-              label="Open"
+              :label="t('common.open')"
               color="neutral"
               variant="outline"
               size="sm"
@@ -446,14 +440,14 @@
                 external
                 rel="noopener noreferrer"
                 icon="i-lucide-download"
-                label="Download"
+                :label="t('common.download')"
                 color="neutral"
                 variant="outline"
               />
               <UDropdownMenu :items="downloadItems" :content="{ align: 'end' }">
                 <UButton
                   icon="i-lucide-chevron-down"
-                  aria-label="More download options"
+                  :aria-label="t('view.moreDownloadOptions')"
                   color="neutral"
                   variant="outline"
                 />
@@ -466,12 +460,12 @@
               external
               rel="noopener noreferrer"
               icon="i-lucide-download"
-              label="Download"
+              :label="t('common.download')"
               :color="archiveLabel ? 'primary' : 'neutral'"
               :variant="archiveLabel ? 'solid' : 'outline'"
               size="sm"
             />
-            <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
+            <ViewItemAction :item-key="key" :kind="kind" :owned="owned" />
           </div>
         </div>
 
@@ -492,7 +486,9 @@
             class="max-h-screen w-full rounded-md bg-elevated"
             @error="onPlayerError"
           >
-            <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">Download the video</a>
+            <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">
+              {{ t('view.video.downloadFallback') }}
+            </a>
           </video>
           <!-- The original doesn't play in this browser: wait for the transcoded version. -->
           <div
@@ -509,31 +505,32 @@
             <div class="relative max-w-md space-y-2 p-6 text-center">
               <template v-if="video?.status === 'failed'">
                 <UIcon name="i-lucide-circle-alert" class="size-8 text-muted" />
-                <p class="font-medium">This video couldn't be transcoded.</p>
+                <p class="font-medium">{{ t('view.video.failed') }}</p>
                 <p class="text-sm text-muted">
                   <a
                     :href="contentUrlWith(file.contentUrl, 'download')"
                     rel="noopener noreferrer"
                     class="text-primary underline"
                   >
-                    Download the original.
+                    {{ t('view.video.downloadOriginal') }}
                   </a>
                 </p>
               </template>
               <template v-else>
                 <UIcon name="i-lucide-loader-circle" class="size-8 animate-spin text-muted" />
-                <p class="font-medium">This video is being transcoded for your browser.</p>
-                <p class="text-sm text-muted">
-                  It will play here when it's ready. You can already
-                  <a
-                    :href="contentUrlWith(file.contentUrl, 'download')"
-                    rel="noopener noreferrer"
-                    class="text-primary underline"
-                  >
-                    download the original.
-                  </a>
-                </p>
-                <p v-if="unlockedByPassword" class="text-sm text-muted">Unlock again in a few minutes to watch it.</p>
+                <p class="font-medium">{{ t('view.video.transcoding') }}</p>
+                <i18n-t keypath="view.video.playWhenReady" tag="p" scope="global" class="text-sm text-muted">
+                  <template #download>
+                    <a
+                      :href="contentUrlWith(file.contentUrl, 'download')"
+                      rel="noopener noreferrer"
+                      class="text-primary underline"
+                    >
+                      {{ t('view.video.downloadOriginalLink') }}
+                    </a>
+                  </template>
+                </i18n-t>
+                <p v-if="unlockedByPassword" class="text-sm text-muted">{{ t('view.video.unlockLater') }}</p>
               </template>
             </div>
           </div>
@@ -541,15 +538,17 @@
 
         <!-- The browser's own player, like video: Range from the content host, no autoplay. Tags stay as uploaded. -->
         <audio v-else-if="fileClass === 'audio'" :src="file.contentUrl" controls preload="metadata" class="w-full">
-          <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">Download the audio</a>
+          <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">
+            {{ t('view.audio.downloadFallback') }}
+          </a>
         </audio>
 
         <!-- A text file (#102): its first 100 KB, escaped like a paste. Never v-html, never rendered here. -->
         <template v-else-if="textPreview">
           <p v-if="textPreview.truncated" class="text-sm text-muted">
-            Showing the first {{ formatBytes(TEXT_PREVIEW_MAX_BYTES) }}.
+            {{ t('view.textPreview.truncated', { size: size(TEXT_PREVIEW_MAX_BYTES) }) }}
             <a :href="rawUrl ?? undefined" target="_blank" rel="noopener noreferrer" class="text-primary underline">
-              Open the full file.
+              {{ t('view.textPreview.openFull') }}
             </a>
           </p>
           <UCard :ui="{ body: 'p-0 sm:p-0' }">
@@ -564,7 +563,7 @@
             <div class="min-w-0">
               <p class="truncate font-medium">{{ file.name }}</p>
               <p class="text-sm text-muted">
-                {{ formatBytes(file.size) }}
+                {{ size(file.size) }}
                 <template v-if="archiveLabel">· {{ archiveLabel }}</template>
               </p>
             </div>
@@ -579,7 +578,7 @@
             <TextOpenButtons v-if="rawUrl" :preview-url="previewUrl" :raw-url="rawUrl" />
             <UButton
               :icon="copied === 'text' ? 'i-lucide-check' : 'i-lucide-copy'"
-              :label="copied === 'text' ? 'Copied' : 'Copy text'"
+              :label="copied === 'text' ? t('common.copied') : t('view.copyText')"
               color="neutral"
               variant="outline"
               size="sm"
@@ -592,12 +591,12 @@
               external
               rel="noopener noreferrer"
               icon="i-lucide-download"
-              label="Download"
+              :label="t('common.download')"
               color="neutral"
               variant="outline"
               size="sm"
             />
-            <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
+            <ViewItemAction :item-key="key" :kind="kind" :owned="owned" />
           </div>
         </div>
 
@@ -609,17 +608,17 @@
 
       <div v-else class="mx-auto max-w-md space-y-4">
         <div class="flex justify-end">
-          <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
+          <ViewItemAction :item-key="key" :kind="kind" :owned="owned" />
         </div>
         <UCard>
           <template #header>
             <div class="flex items-center gap-2">
               <UIcon name="i-lucide-lock" class="size-5 text-muted" />
-              <h1 class="font-semibold">This {{ kindLabel.toLowerCase() }} is password protected</h1>
+              <h1 class="font-semibold">{{ t(`view.protected.${kind}`) }}</h1>
             </div>
           </template>
           <UForm :schema="unlockSchema" :state="unlockForm" class="space-y-3" @submit="onUnlock">
-            <UFormField name="password" label="Password">
+            <UFormField name="password" :label="t('common.password')">
               <UInput v-model="unlockForm.password" type="password" autocomplete="off" autofocus class="w-full" />
             </UFormField>
             <UAlert
@@ -629,7 +628,7 @@
               icon="i-lucide-circle-alert"
               :title="unlockError"
             />
-            <UButton type="submit" :loading="unlocking" label="Unlock" />
+            <UButton type="submit" :loading="unlocking" :label="t('view.unlock')" />
           </UForm>
         </UCard>
       </div>
@@ -639,7 +638,7 @@
       v-else
       :title="gone.title"
       :description="gone.description"
-      :links="[{ label: 'Go to Ephemeral', to: '/', color: 'neutral', variant: 'outline' }]"
+      :links="[{ label: t('view.gone.home'), to: '/', color: 'neutral', variant: 'outline' }]"
     />
   </UContainer>
 </template>

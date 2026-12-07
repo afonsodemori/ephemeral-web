@@ -12,25 +12,45 @@ import {
 } from '../../shared/utils/files';
 
 describe('formatBytes', () => {
+  /** Intl separates with no-break spaces (U+00A0, U+202F in French): compared as plain spaces. */
+  const plain = (text: string) => text.replace(/[\u00a0\u202f]/g, ' ');
+
+  // English is the default (the server's logs and emails). CLDR's English short units: `kB`, bytes spelled out.
   it.each([
-    [0, '0 B'],
-    [1023, '1023 B'],
-    [1024, '1 KB'],
-    [1536, '1.5 KB'],
-    [100 * 1024, '100 KB'],
+    [0, '0 bytes'],
+    [1, '1 byte'],
+    [1023, '1,023 bytes'],
+    [1024, '1 kB'],
+    [1536, '1.5 kB'],
+    [100 * 1024, '100 kB'],
     [20 * 1024 * 1024, '20 MB'],
     [2.25 * 1024 ** 3, '2.3 GB'],
     // One decimal under 10, rounding up to the next whole number.
-    [9.96 * 1024, '10 KB'],
-    [10.4 * 1024, '10 KB'],
+    [9.96 * 1024, '10 kB'],
+    [10.4 * 1024, '10 kB'],
     // Rounding up to 1024 moves to the next unit.
     [1024 * 1024 - 1, '1 MB'],
     [1024 * 1024, '1 MB'],
     [1024 ** 3 - 1, '1 GB'],
     // GB is the largest unit.
-    [2048 * 1024 ** 3, '2048 GB'],
+    [2048 * 1024 ** 3, '2,048 GB'],
   ])('%i bytes → %s', (bytes, expected) => {
     expect(formatBytes(bytes)).toBe(expected);
+    expect(formatBytes(bytes, 'en-US')).toBe(expected);
+  });
+
+  // Same steps and rounding, in French words and numbers: octets, ko, Mo, Go and a decimal comma.
+  it.each([
+    [0, '0 octet'],
+    [1023, '1 023 octets'],
+    [1024, '1 ko'],
+    [1536, '1,5 ko'],
+    [100 * 1024, '100 ko'],
+    [20 * 1024 * 1024, '20 Mo'],
+    [2.25 * 1024 ** 3, '2,3 Go'],
+    [1024 * 1024 - 1, '1 Mo'],
+  ])('%i bytes → %s in fr-FR', (bytes, expected) => {
+    expect(plain(formatBytes(bytes, 'fr-FR'))).toBe(expected);
   });
 });
 
@@ -174,7 +194,7 @@ describe('videoFormatLabel', () => {
     ['video/x-matroska', 'MKV'],
     ['video/x-msvideo', 'AVI'],
     ['video/3gpp', '3GP'],
-    ['image/png', 'Video'],
+    ['image/png', null],
   ])('names %s %s', (mime, label) => {
     expect(videoFormatLabel(mime)).toBe(label);
   });

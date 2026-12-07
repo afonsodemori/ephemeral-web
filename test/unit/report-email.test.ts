@@ -73,7 +73,7 @@ describe('formatReportEmail', () => {
     expect(text).toContain('Kind: file');
     expect(text).toContain('File name: invoice.png');
     expect(text).toContain('File type: image/png');
-    expect(text).toContain('File size: 1.5 KB');
+    expect(text).toContain('File size: 1.5 kB');
     expect(text).toContain('Content URL: https://ephemeral.fnsusercontent.fyi/abc1234');
     expect(text).not.toContain('Paste preview');
   });
@@ -94,7 +94,7 @@ describe('formatReportEmail', () => {
 
     expect(text).toContain('File name: (wiped)');
     expect(text).toContain('File type: (unknown)');
-    expect(text).toContain('File size: 2 KB');
+    expect(text).toContain('File size: 2 kB');
   });
 
   it('says when the key is unknown', () => {

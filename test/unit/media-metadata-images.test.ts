@@ -25,7 +25,7 @@ describe('Exif in a JPEG', () => {
     expect(m.date).toBe('2026:11:29 18:42:07'); // DateTimeOriginal beats DateTime
     expect(m.lens).toBe('Apple iPhone 15 Pro back camera 6.86mm f/1.78');
     expect(m.software).toBe('17.1.2');
-    expect(m.other).toEqual(['Other camera settings']);
+    expect(m.other).toEqual(['metadata.other.cameraSettings']);
   });
 
   it('signs a southern and western position', async () => {
@@ -37,12 +37,12 @@ describe('Exif in a JPEG', () => {
   it('lists the rows the box shows, in order', async () => {
     const rows = await rowsOf(jpegWith(exifSegment(photoTiff())));
     expect(rows).toEqual([
-      { label: 'Location', value: '41.38878, 2.17000 (35 m)' },
-      { label: 'Date', value: '2026:11:29 18:42:07' },
-      { label: 'Camera', value: 'Apple iPhone 15 Pro' },
-      { label: 'Lens', value: 'Apple iPhone 15 Pro back camera 6.86mm f/1.78' },
-      { label: 'Software', value: '17.1.2' },
-      { label: 'Also', value: 'Other camera settings' },
+      { label: 'metadata.location', value: '41.38878, 2.17000 (35 m)' },
+      { label: 'metadata.date', value: '2026:11:29 18:42:07' },
+      { label: 'metadata.camera', value: 'Apple iPhone 15 Pro' },
+      { label: 'metadata.lens', value: 'Apple iPhone 15 Pro back camera 6.86mm f/1.78' },
+      { label: 'metadata.software', value: '17.1.2' },
+      { label: 'metadata.also', valueKeys: ['metadata.other.cameraSettings'] },
     ]);
   });
 
@@ -75,7 +75,14 @@ describe('Exif in a JPEG', () => {
     expect(m.camera).toBe('TestCam SN-0042');
     expect(m.comment).toBe('Shot on a TestCam');
     expect(m.location).toBeUndefined();
-    expect(m.other).toEqual(expect.arrayContaining(['GPS data', 'XMP', 'Other metadata', 'IPTC']));
+    expect(m.other).toEqual(
+      expect.arrayContaining([
+        'metadata.other.gps',
+        'metadata.other.xmp',
+        'metadata.other.metadata',
+        'metadata.other.iptc',
+      ]),
+    );
   });
 
   it('counts an Exif holding only the Orientation as nothing: the stripper keeps it anyway', async () => {
@@ -117,7 +124,7 @@ describe('PNG', () => {
     expect(m.camera).toBe('Apple iPhone 15 Pro');
     expect(m.software).toBe('17.1.2'); // Exif first; the tEXt Software comes second
     expect(m.date).toBe('2026:11:29 18:42:07');
-    expect(m.other).toEqual(expect.arrayContaining(['Text chunks', 'XMP']));
+    expect(m.other).toEqual(expect.arrayContaining(['metadata.other.textChunks', 'metadata.other.xmp']));
   });
 
   it('reads an uncompressed iTXt as UTF-8, and dates a PNG by tIME when that’s all it has', async () => {
@@ -142,7 +149,7 @@ describe('WebP and GIF', () => {
     for (const exif of [withHeader, photoTiff({ littleEndian: true })]) {
       const m = await metadataOf(webpWith({ exif, xmp: '<x:xmpmeta/>' }));
       expect(m.location!.latitude).toBeCloseTo(41.38878, 4);
-      expect(m.other).toContain('XMP');
+      expect(m.other).toContain('metadata.other.xmp');
     }
     expect(await rowsOf(webp())).toEqual([]);
   });
@@ -150,7 +157,7 @@ describe('WebP and GIF', () => {
   it('reads a GIF’s comment and lists its XMP', async () => {
     const m = await metadataOf(gifWith({ comment: 'Made by Jane', xmp: true }));
     expect(m.comment).toBe('Made by Jane');
-    expect(m.other).toEqual(['XMP']);
+    expect(m.other).toEqual(['metadata.other.xmp']);
     expect(await rowsOf(gif())).toEqual([]);
   });
 

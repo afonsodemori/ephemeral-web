@@ -86,7 +86,7 @@ describe('MP4, MOV and M4A', () => {
     expect(m.camera).toBe('Apple iPhone 15 Pro');
     expect(m.software).toBe('17.1.2');
     expect(m.date).toBe('2026-11-29T18:42:07+0100');
-    expect(m.other).toEqual(expect.arrayContaining(['Timed metadata track', 'Other tags']));
+    expect(m.other).toEqual(expect.arrayContaining(['metadata.other.timedMetadata', 'metadata.other.tags']));
   });
 
   it('reads iTunes-style tags in udta/meta/ilst, cover art included', async () => {
@@ -100,6 +100,13 @@ describe('MP4, MOV and M4A', () => {
     const moov = box('moov', box('udta', fullBox('meta', hdlr('mdir'), ilst)));
     const m = await metadataOf(Buffer.concat([m4a(), moov]));
     expect(m).toMatchObject({ title: 'Voice memo', artist: 'Jane Doe', software: 'Lavf61.7.100', coverArt: true });
+    // Labels are message keys; the file's own text stays as is, cover art is a key too.
+    expect(metadataRows(m)).toEqual([
+      { label: 'metadata.title', value: 'Voice memo' },
+      { label: 'metadata.artist', value: 'Jane Doe' },
+      { label: 'metadata.software', value: 'Lavf61.7.100' },
+      { label: 'metadata.coverArt', valueKeys: ['metadata.embeddedPicture'] },
+    ]);
   });
 
   it('reads 3GPP location and string boxes', async () => {
@@ -198,7 +205,7 @@ describe('MP3', () => {
     );
     const m = await metadataOf(Buffer.concat([tag, mp3({ id3: false })]));
     expect(m).toMatchObject({ album: 'Été', date: '2026-11-29' });
-    expect(m.other).toEqual(['Other tags']);
+    expect(m.other).toEqual(['metadata.other.tags']);
   });
 
   it('reads an ID3v1 tag at the end of the file', async () => {
@@ -220,7 +227,7 @@ describe('FLAC and Ogg', () => {
     );
     expect(m).toMatchObject({ title: 'Rain', artist: 'Jane', place: 'Lisbon', coverArt: true });
     expect(m.software).toBeUndefined();
-    expect(m.other).toEqual(['Other tags']);
+    expect(m.other).toEqual(['metadata.other.tags']);
   });
 
   it('finds nothing in a FLAC with only STREAMINFO', async () => {
@@ -269,7 +276,7 @@ describe('WAV', () => {
       ]),
     );
     expect(m).toMatchObject({ title: 'Interview', date: '2026-11-29', software: 'Zoom H5', artist: 'Jane' });
-    expect(m.other).toEqual(['Other metadata']);
+    expect(m.other).toEqual(['metadata.other.metadata']);
   });
 
   it('finds nothing in a plain WAV', async () => {

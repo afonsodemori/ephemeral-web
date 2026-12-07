@@ -9,7 +9,7 @@ import { readWav } from './wav';
 // the browser from the byte ranges each format needs. Spec: docs/specs/files.md (Metadata).
 // The server strips; this only fills the box. Pure module: runs in the page and in unit tests.
 
-export type { ByteSource, MediaMetadata } from './common';
+export type { ByteSource, MediaMetadata, OtherKey } from './common';
 export { blobSource, bytesSource } from './common';
 
 /** The formats told apart by their magic bytes. `isobmff` is MP4, MOV, 3GP and M4A. */
@@ -97,36 +97,38 @@ export async function readMediaMetadata(source: ByteSource): Promise<MediaMetada
   }
 }
 
-export interface MetadataRow {
-  label: string;
-  value: string;
-}
+/**
+ * One row of the box. `label` is a message key (`metadata.camera`) the box translates. The value is
+ * either what the file carries, shown as is (`value`: a camera model, a raw EXIF date), or message
+ * keys the box translates and lists (`valueKeys`: the blocks under "Also", "Embedded picture").
+ */
+export type MetadataRow = { label: string; value: string } | { label: string; valueKeys: string[] };
 
 /** The box's rows, in a fixed order. Empty when there's nothing to show. */
 export function metadataRows(metadata: MediaMetadata): MetadataRow[] {
   const rows: MetadataRow[] = [];
-  const add = (label: string, value: string | undefined) => {
-    if (value) rows.push({ label, value });
+  const add = (field: string, value: string | undefined) => {
+    if (value) rows.push({ label: `metadata.${field}`, value });
   };
   const { location } = metadata;
   if (location) {
     const position = `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`;
-    add('Location', location.altitude === undefined ? position : `${position} (${Math.round(location.altitude)} m)`);
+    add('location', location.altitude === undefined ? position : `${position} (${Math.round(location.altitude)} m)`);
   }
-  add('Place', metadata.place);
-  add('Date', metadata.date);
-  add('Camera', metadata.camera);
-  add('Lens', metadata.lens);
-  add('Serial number', metadata.serialNumber);
-  add('Owner', metadata.owner);
-  add('Title', metadata.title);
-  add('Artist', metadata.artist);
-  add('Album', metadata.album);
-  add('Description', metadata.description);
-  add('Comment', metadata.comment);
-  add('Copyright', metadata.copyright);
-  add('Software', metadata.software);
-  add('Cover art', metadata.coverArt ? 'Embedded picture' : undefined);
-  add('Also', metadata.other.join(', ') || undefined);
+  add('place', metadata.place);
+  add('date', metadata.date);
+  add('camera', metadata.camera);
+  add('lens', metadata.lens);
+  add('serialNumber', metadata.serialNumber);
+  add('owner', metadata.owner);
+  add('title', metadata.title);
+  add('artist', metadata.artist);
+  add('album', metadata.album);
+  add('description', metadata.description);
+  add('comment', metadata.comment);
+  add('copyright', metadata.copyright);
+  add('software', metadata.software);
+  if (metadata.coverArt) rows.push({ label: 'metadata.coverArt', valueKeys: ['metadata.embeddedPicture'] });
+  if (metadata.other.length > 0) rows.push({ label: 'metadata.also', valueKeys: [...metadata.other] });
   return rows;
 }

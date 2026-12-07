@@ -1,4 +1,7 @@
 {
+  "app": {
+    "ogImageAlt": "O logotipo do Ephemeral"
+  },
   "layout": {
     "signIn": "Entrar",
     "signInWithGoogle": "Entrar com o Google",
@@ -18,5 +21,320 @@
     "notFound": "Este link não existe",
     "gone": "Este link expirou ou foi removido",
     "home": "Ir para Ephemeral"
+  },
+  "common": {
+    "kind": {
+      "link": "Link",
+      "paste": "Texto",
+      "file": "Arquivo"
+    },
+    "open": "Abrir",
+    "download": "Baixar",
+    "delete": "Excluir",
+    "cancel": "Cancelar",
+    "report": "Denunciar",
+    "copied": "Copiado",
+    "copyPassword": "Copiar senha",
+    "password": "Senha",
+    "neverExpires": "Nunca expira",
+    "transcoding": "Convertendo…",
+    "errors": {
+      "generic": "Algo deu errado. Tente novamente.",
+      "sessionExpired": "Sua sessão expirou. Entre novamente.",
+      "quota": "Limite atingido. Tente novamente mais tarde.",
+      "notAllowed": "Não permitido.",
+      "checkFields": "Verifique os campos e tente novamente."
+    }
+  },
+  "index": {
+    "seo": {
+      "title": "Ephemeral: links curtos e textos que expiram",
+      "description": "Encurte um link ou compartilhe um texto que expira quando você quiser, em até 7 dias. Entre com o Google para criar."
+    },
+    "hero": {
+      "title": "Links curtos e textos que expiram",
+      "description": "Encurte um link ou compartilhe um texto. Você escolhe quando ele some, em até 7 dias. Entre com o Google para criar um."
+    },
+    "features": {
+      "links": {
+        "title": "Links curtos",
+        "description": "Transforme uma URL longa em uma curta, fácil de compartilhar."
+      },
+      "pastes": {
+        "title": "Textos",
+        "description": "Compartilhe um trecho de texto simples por meio de um link curto."
+      },
+      "expiry": {
+        "title": "Tudo expira",
+        "description": "Escolha quando links e textos param de funcionar: de 10 minutos a 7 dias."
+      }
+    },
+    "agree": "Ao entrar, você concorda com os {terms} e a {privacy}.",
+    "termsOfUse": "Termos de Uso",
+    "privacyPolicy": "Política de Privacidade"
+  },
+  "dashboard": {
+    "seo": {
+      "title": "Painel · Ephemeral",
+      "description": "Crie links curtos e textos que expiram, e gerencie os seus."
+    },
+    "title": "Painel",
+    "description": "Crie um link curto ou um texto, e escolha quando ele expira.",
+    "descriptionWithFiles": "Crie um link curto, um texto ou um arquivo, e escolha quando ele expira.",
+    "yourItems": "Seus itens",
+    "loadError": "Não foi possível carregar seus itens."
+  },
+  "report": {
+    "seo": {
+      "title": "Denunciar abuso · Ephemeral",
+      "description": "Denuncie um link curto, texto ou arquivo no Ephemeral usado para phishing, malware, spam ou outro abuso."
+    },
+    "title": "Denunciar abuso",
+    "description": "Conte para nós sobre um link curto, texto ou arquivo usado para phishing, malware, spam ou outro abuso. Você não precisa de uma conta.",
+    "reasons": {
+      "phishing": "Phishing ou golpe",
+      "malware": "Malware",
+      "spam": "Spam",
+      "illegal": "Conteúdo ilegal",
+      "copyright": "Direitos autorais ou outros direitos",
+      "other": "Outro motivo"
+    },
+    "received": "Denúncia recebida. Obrigado.",
+    "reviewed": "O operador analisa cada denúncia e desativa o conteúdo que viola os {terms}.",
+    "termsOfUse": "Termos de Uso",
+    "another": "Denunciar outra coisa",
+    "itemKey": "URL curta ou chave",
+    "reason": "Motivo",
+    "reasonPlaceholder": "Escolha um motivo",
+    "details": "Detalhes",
+    "detailsPlaceholder": "O que há de errado? Se for phishing, qual site ele imita?",
+    "email": "Seu e-mail (opcional)",
+    "emailHelp": "Só se você quiser ser contatado sobre esta denúncia.",
+    "send": "Enviar denúncia",
+    "writeTo": "Você também pode escrever para {email} com a URL curta e o motivo.",
+    "errors": {
+      "tooMany": "Denúncias demais vindas da sua rede. Tente novamente em uma hora.",
+      "generic": "Algo deu errado. Tente novamente ou escreva para o endereço abaixo."
+    }
+  },
+  "view": {
+    "seo": {
+      "title": {
+        "link": "Link · Ephemeral",
+        "paste": "Texto · Ephemeral",
+        "file": "Arquivo · Ephemeral"
+      },
+      "description": {
+        "link": "Um link compartilhado com o Ephemeral.",
+        "paste": "Um texto compartilhado com o Ephemeral.",
+        "file": "Um arquivo compartilhado com o Ephemeral."
+      }
+    },
+    "gone": {
+      "notFound": "Este conteúdo não existe",
+      "expired": "Este conteúdo expirou ou foi removido",
+      "description": "Links, textos e arquivos no Ephemeral expiram.",
+      "error": "Algo deu errado",
+      "errorDescription": "Não foi possível carregar esta página. Tente novamente mais tarde.",
+      "home": "Ir para Ephemeral"
+    },
+    "created": {
+      "link": "Link criado",
+      "paste": "Texto criado",
+      "file": "Arquivo criado"
+    },
+    "createdPassword": "Compartilhe-a separadamente do link. Ela não será mostrada novamente.",
+    "createdShare": "Compartilhe com Copiar link.",
+    "redirecting": "Redirecionando para {url}…",
+    "copyText": "Copiar texto",
+    "moreDownloadOptions": "Mais opções de download",
+    "directLink": {
+      "plain": "Link direto",
+      "raw": "Link direto: sem formatação",
+      "preview": "Link direto: visualização",
+      "original": "Link direto: original",
+      "transcoded": "Link direto: convertido"
+    },
+    "download": {
+      "original": "Original",
+      "transcoded": "Convertido"
+    },
+    "video": {
+      "format": "Vídeo",
+      "transcodingFailed": "Falha na conversão",
+      "downloadFallback": "Baixar o vídeo",
+      "failed": "Não foi possível converter este vídeo.",
+      "downloadOriginal": "Baixe o original.",
+      "transcoding": "Este vídeo está sendo convertido para o seu navegador.",
+      "playWhenReady": "Ele vai ser reproduzido aqui quando estiver pronto. Você já pode {download}.",
+      "downloadOriginalLink": "baixar o original",
+      "unlockLater": "Desbloqueie de novo em alguns minutos para assistir."
+    },
+    "audio": {
+      "downloadFallback": "Baixar o áudio"
+    },
+    "textPreview": {
+      "truncated": "Mostrando os primeiros {size}.",
+      "openFull": "Abrir o arquivo completo."
+    },
+    "archive": {
+      "zip": "Arquivo ZIP",
+      "gzip": "Arquivo gzip",
+      "bzip2": "Arquivo bzip2",
+      "xz": "Arquivo xz",
+      "sevenZip": "Arquivo 7z",
+      "tar": "Arquivo tar",
+      "other": "Arquivo compactado"
+    },
+    "protected": {
+      "link": "Este link está protegido por senha",
+      "paste": "Este texto está protegido por senha",
+      "file": "Este arquivo está protegido por senha"
+    },
+    "unlock": "Desbloquear",
+    "errors": {
+      "wrongPassword": "Senha incorreta.",
+      "tooManyAttempts": "Tentativas demais. Tente novamente mais tarde."
+    }
+  },
+  "terms": {
+    "seo": {
+      "title": "Termos de Uso · Ephemeral",
+      "description": "Os termos de uso do Ephemeral, um serviço de links curtos e textos que expiram."
+    },
+    "title": "Termos de Uso"
+  },
+  "privacy": {
+    "seo": {
+      "title": "Política de Privacidade · Ephemeral",
+      "description": "Quais dados o Ephemeral guarda, por quê, por quanto tempo, e os seus direitos."
+    },
+    "title": "Política de Privacidade"
+  },
+  "legalPage": {
+    "lastUpdated": "Última atualização: {date}",
+    "translationNote": "Esta tradução é oferecida por conveniência. Se divergir da versão em inglês, prevalece a versão em inglês.",
+    "readEnglish": "Ler a versão em inglês",
+    "readTranslation": "Ler a tradução"
+  },
+  "copyLink": {
+    "copy": "Copiar link",
+    "more": "Mais opções de cópia"
+  },
+  "customKey": {
+    "enable": "URL curta personalizada",
+    "label": "URL curta",
+    "help": "Letras, números, - e _. De {min} a {max} caracteres.",
+    "placeholder": "meu-link"
+  },
+  "deleteItem": {
+    "title": {
+      "link": "Excluir este link?",
+      "paste": "Excluir este texto?",
+      "file": "Excluir este arquivo?"
+    },
+    "description": "A URL curta dele para de funcionar na hora. Isso não pode ser desfeito.",
+    "failed": {
+      "link": "Não foi possível excluir este link. Tente novamente.",
+      "paste": "Não foi possível excluir este texto. Tente novamente.",
+      "file": "Não foi possível excluir este arquivo. Tente novamente."
+    }
+  },
+  "expiry": {
+    "label": "Expira em",
+    "never": "Nunca",
+    "custom": "Personalizado…",
+    "neverNotAllowed": "Você não tem permissão para criar conteúdo permanente.",
+    "on": "Data de expiração",
+    "time": "Hora",
+    "pickDate": "Escolha uma data",
+    "neverExpires": "Nunca expira."
+  },
+  "itemExpiry": {
+    "expires": "Expira {time}"
+  },
+  "itemList": {
+    "empty": "Nenhum item ativo ainda.",
+    "protected": "Protegido",
+    "copyShortUrl": "Copiar URL curta",
+    "expires": "Expira em {date}"
+  },
+  "linkForm": {
+    "urlPlaceholder": "https://example.com/uma/url/longa",
+    "submit": "Encurtar",
+    "errors": {
+      "notAllowed": "Esta URL não é permitida."
+    }
+  },
+  "pasteForm": {
+    "placeholder": "Cole seu texto aqui",
+    "markdown": "Markdown",
+    "markdownDescription": "Adiciona um botão Visualizar que o mostra formatado.",
+    "submit": "Criar texto",
+    "errors": {
+      "tooLarge": "Este texto é grande demais.",
+      "invalid": "Este texto está vazio ou é grande demais."
+    }
+  },
+  "fileForm": {
+    "drop": "Solte um arquivo aqui",
+    "accepted": "Imagens, PDF, texto UTF-8, vídeo (MP4, WebM, MOV, MKV, AVI, 3GP), áudio ou arquivos compactados",
+    "protectedNote": "Qualquer pessoa com o endereço desbloqueado do arquivo pode abri-lo por até 4 horas.",
+    "uploading": "Enviando… {percent}",
+    "retrying": "Tentando de novo… {percent}",
+    "submit": "Enviar arquivo",
+    "errors": {
+      "choose": "Escolha um arquivo.",
+      "empty": "O arquivo está vazio.",
+      "tooLarge": "Este arquivo é grande demais (máximo de {size}).",
+      "unsupported": "Este tipo de arquivo não é aceito. Imagens: JPEG, PNG, GIF, WebP, AVIF. Documentos: PDF. Texto UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Vídeo: MP4, WebM, MOV, MKV, AVI, 3GP. Áudio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Arquivos compactados: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
+      "storageFull": "O armazenamento está cheio. Tente novamente mais tarde."
+    }
+  },
+  "passwordField": {
+    "enable": "Proteger com senha",
+    "notEncrypted": "O conteúdo não é criptografado. A senha só controla quem pode abri-lo."
+  },
+  "privacyCheck": {
+    "title": "Verificação de privacidade",
+    "reading": "Procurando metadados…",
+    "found": "Este arquivo contém os dados abaixo. Eles serão compartilhados junto com ele, a menos que você os remova.",
+    "removeFound": "Remover estes dados antes de compartilhar",
+    "none": "Nenhum metadado encontrado, mas pode haver algum que esta página não consegue ler.",
+    "removeAny": "Remover qualquer metadado antes de compartilhar",
+    "avif": "Imagens AVIF são enviadas como estão: os metadados delas não podem ser removidos."
+  },
+  "metadata": {
+    "location": "Localização",
+    "place": "Lugar",
+    "date": "Data",
+    "camera": "Câmera",
+    "lens": "Lente",
+    "serialNumber": "Número de série",
+    "owner": "Proprietário",
+    "title": "Título",
+    "artist": "Artista",
+    "album": "Álbum",
+    "description": "Descrição",
+    "comment": "Comentário",
+    "copyright": "Direitos autorais",
+    "software": "Software",
+    "coverArt": "Capa",
+    "also": "Também",
+    "embeddedPicture": "Imagem incorporada",
+    "other": {
+      "xmp": "XMP",
+      "iptc": "IPTC",
+      "textChunks": "Blocos de texto",
+      "cameraSettings": "Outras configurações da câmera",
+      "gps": "Dados de GPS",
+      "timedMetadata": "Faixa de metadados temporizados",
+      "tags": "Outras tags",
+      "metadata": "Outros metadados"
+    }
+  },
+  "textOpen": {
+    "preview": "Visualizar",
+    "raw": "Sem formatação"
   }
 }

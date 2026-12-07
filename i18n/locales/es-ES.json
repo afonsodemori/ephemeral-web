@@ -1,4 +1,7 @@
 {
+  "app": {
+    "ogImageAlt": "El logotipo de Ephemeral"
+  },
   "layout": {
     "signIn": "Iniciar sesión",
     "signInWithGoogle": "Iniciar sesión con Google",
@@ -18,5 +21,320 @@
     "notFound": "Este enlace no existe",
     "gone": "Este enlace ha caducado o se ha eliminado",
     "home": "Ir a Ephemeral"
+  },
+  "common": {
+    "kind": {
+      "link": "Enlace",
+      "paste": "Texto",
+      "file": "Archivo"
+    },
+    "open": "Abrir",
+    "download": "Descargar",
+    "delete": "Eliminar",
+    "cancel": "Cancelar",
+    "report": "Denunciar",
+    "copied": "Copiado",
+    "copyPassword": "Copiar contraseña",
+    "password": "Contraseña",
+    "neverExpires": "No caduca nunca",
+    "transcoding": "Convirtiendo…",
+    "errors": {
+      "generic": "Algo ha salido mal. Inténtalo de nuevo.",
+      "sessionExpired": "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+      "quota": "Has alcanzado el límite. Inténtalo más tarde.",
+      "notAllowed": "No está permitido.",
+      "checkFields": "Revisa los campos e inténtalo de nuevo."
+    }
+  },
+  "index": {
+    "seo": {
+      "title": "Ephemeral: enlaces cortos y textos que caducan",
+      "description": "Acorta un enlace o comparte un texto que caduca cuando tú elijas, en un máximo de 7 días. Inicia sesión con Google para crear."
+    },
+    "hero": {
+      "title": "Enlaces cortos y textos que caducan",
+      "description": "Acorta un enlace o comparte un texto. Tú eliges cuándo desaparece, en un máximo de 7 días. Inicia sesión con Google para crear uno."
+    },
+    "features": {
+      "links": {
+        "title": "Enlaces cortos",
+        "description": "Convierte una URL larga en una corta, fácil de compartir."
+      },
+      "pastes": {
+        "title": "Textos",
+        "description": "Comparte un fragmento de texto plano a través de un enlace corto."
+      },
+      "expiry": {
+        "title": "Todo caduca",
+        "description": "Elige cuándo dejan de funcionar los enlaces y los textos: de 10 minutos a 7 días."
+      }
+    },
+    "agree": "Al iniciar sesión aceptas los {terms} y la {privacy}.",
+    "termsOfUse": "Términos de uso",
+    "privacyPolicy": "Política de privacidad"
+  },
+  "dashboard": {
+    "seo": {
+      "title": "Panel · Ephemeral",
+      "description": "Crea enlaces cortos y textos que caducan, y gestiona los tuyos."
+    },
+    "title": "Panel",
+    "description": "Crea un enlace corto o un texto, y elige cuándo caduca.",
+    "descriptionWithFiles": "Crea un enlace corto, un texto o un archivo, y elige cuándo caduca.",
+    "yourItems": "Tus elementos",
+    "loadError": "No se han podido cargar tus elementos."
+  },
+  "report": {
+    "seo": {
+      "title": "Denunciar abuso · Ephemeral",
+      "description": "Denuncia un enlace corto, un texto o un archivo de Ephemeral que se use para phishing, malware, spam u otros abusos."
+    },
+    "title": "Denunciar abuso",
+    "description": "Cuéntanos qué enlace corto, texto o archivo se usa para phishing, malware, spam u otros abusos. No necesitas una cuenta.",
+    "reasons": {
+      "phishing": "Phishing o estafa",
+      "malware": "Malware",
+      "spam": "Spam",
+      "illegal": "Contenido ilegal",
+      "copyright": "Derechos de autor u otros derechos",
+      "other": "Otro motivo"
+    },
+    "received": "Denuncia recibida. Gracias.",
+    "reviewed": "El operador revisa cada denuncia y desactiva el contenido que incumple los {terms}.",
+    "termsOfUse": "Términos de uso",
+    "another": "Denunciar otra cosa",
+    "itemKey": "URL corta o clave",
+    "reason": "Motivo",
+    "reasonPlaceholder": "Elige un motivo",
+    "details": "Detalles",
+    "detailsPlaceholder": "¿Qué tiene de malo? Si es phishing, ¿qué sitio imita?",
+    "email": "Tu correo electrónico (opcional)",
+    "emailHelp": "Solo si quieres que te contacten sobre esta denuncia.",
+    "send": "Enviar denuncia",
+    "writeTo": "También puedes escribir a {email} con la URL corta y el motivo.",
+    "errors": {
+      "tooMany": "Demasiadas denuncias desde tu red. Inténtalo de nuevo dentro de una hora.",
+      "generic": "Algo ha salido mal. Inténtalo de nuevo o escribe a la dirección de abajo."
+    }
+  },
+  "view": {
+    "seo": {
+      "title": {
+        "link": "Enlace · Ephemeral",
+        "paste": "Texto · Ephemeral",
+        "file": "Archivo · Ephemeral"
+      },
+      "description": {
+        "link": "Un enlace compartido con Ephemeral.",
+        "paste": "Un texto compartido con Ephemeral.",
+        "file": "Un archivo compartido con Ephemeral."
+      }
+    },
+    "gone": {
+      "notFound": "Este contenido no existe",
+      "expired": "Este contenido ha caducado o se ha eliminado",
+      "description": "Los enlaces, textos y archivos de Ephemeral caducan.",
+      "error": "Algo ha salido mal",
+      "errorDescription": "No se ha podido cargar esta página. Inténtalo más tarde.",
+      "home": "Ir a Ephemeral"
+    },
+    "created": {
+      "link": "Enlace creado",
+      "paste": "Texto creado",
+      "file": "Archivo creado"
+    },
+    "createdPassword": "Compártela por separado del enlace. No se volverá a mostrar.",
+    "createdShare": "Compártelo con Copiar enlace.",
+    "redirecting": "Redirigiendo a {url}…",
+    "copyText": "Copiar texto",
+    "moreDownloadOptions": "Más opciones de descarga",
+    "directLink": {
+      "plain": "Enlace directo",
+      "raw": "Enlace directo: sin formato",
+      "preview": "Enlace directo: vista previa",
+      "original": "Enlace directo: original",
+      "transcoded": "Enlace directo: convertido"
+    },
+    "download": {
+      "original": "Original",
+      "transcoded": "Convertido"
+    },
+    "video": {
+      "format": "Vídeo",
+      "transcodingFailed": "Error en la conversión",
+      "downloadFallback": "Descargar el vídeo",
+      "failed": "No se ha podido convertir este vídeo.",
+      "downloadOriginal": "Descarga el original.",
+      "transcoding": "Este vídeo se está convirtiendo para tu navegador.",
+      "playWhenReady": "Se reproducirá aquí cuando esté listo. Ya puedes {download}.",
+      "downloadOriginalLink": "descargar el original",
+      "unlockLater": "Vuelve a desbloquearlo dentro de unos minutos para verlo."
+    },
+    "audio": {
+      "downloadFallback": "Descargar el audio"
+    },
+    "textPreview": {
+      "truncated": "Se muestran los primeros {size}.",
+      "openFull": "Abrir el archivo completo."
+    },
+    "archive": {
+      "zip": "Archivo ZIP",
+      "gzip": "Archivo gzip",
+      "bzip2": "Archivo bzip2",
+      "xz": "Archivo xz",
+      "sevenZip": "Archivo 7z",
+      "tar": "Archivo tar",
+      "other": "Archivo comprimido"
+    },
+    "protected": {
+      "link": "Este enlace está protegido con contraseña",
+      "paste": "Este texto está protegido con contraseña",
+      "file": "Este archivo está protegido con contraseña"
+    },
+    "unlock": "Desbloquear",
+    "errors": {
+      "wrongPassword": "Contraseña incorrecta.",
+      "tooManyAttempts": "Demasiados intentos. Inténtalo más tarde."
+    }
+  },
+  "terms": {
+    "seo": {
+      "title": "Términos de uso · Ephemeral",
+      "description": "Los términos para usar Ephemeral, un servicio de enlaces cortos y textos que caducan."
+    },
+    "title": "Términos de uso"
+  },
+  "privacy": {
+    "seo": {
+      "title": "Política de privacidad · Ephemeral",
+      "description": "Qué datos guarda Ephemeral, por qué, durante cuánto tiempo, y tus derechos."
+    },
+    "title": "Política de privacidad"
+  },
+  "legalPage": {
+    "lastUpdated": "Última actualización: {date}",
+    "translationNote": "Esta traducción se ofrece por comodidad. Si difiere de la versión en inglés, prevalece la versión en inglés.",
+    "readEnglish": "Leer la versión en inglés",
+    "readTranslation": "Leer la traducción"
+  },
+  "copyLink": {
+    "copy": "Copiar enlace",
+    "more": "Más opciones de copia"
+  },
+  "customKey": {
+    "enable": "URL corta personalizada",
+    "label": "URL corta",
+    "help": "Letras, números, - y _. De {min} a {max} caracteres.",
+    "placeholder": "mi-enlace"
+  },
+  "deleteItem": {
+    "title": {
+      "link": "¿Eliminar este enlace?",
+      "paste": "¿Eliminar este texto?",
+      "file": "¿Eliminar este archivo?"
+    },
+    "description": "Su URL corta deja de funcionar al instante. No se puede deshacer.",
+    "failed": {
+      "link": "No se ha podido eliminar este enlace. Inténtalo de nuevo.",
+      "paste": "No se ha podido eliminar este texto. Inténtalo de nuevo.",
+      "file": "No se ha podido eliminar este archivo. Inténtalo de nuevo."
+    }
+  },
+  "expiry": {
+    "label": "Caduca en",
+    "never": "Nunca",
+    "custom": "Personalizado…",
+    "neverNotAllowed": "No tienes permiso para crear contenido permanente.",
+    "on": "Caduca el",
+    "time": "Hora",
+    "pickDate": "Elige una fecha",
+    "neverExpires": "No caduca nunca."
+  },
+  "itemExpiry": {
+    "expires": "Caduca {time}"
+  },
+  "itemList": {
+    "empty": "Aún no tienes elementos activos.",
+    "protected": "Protegido",
+    "copyShortUrl": "Copiar URL corta",
+    "expires": "Caduca el {date}"
+  },
+  "linkForm": {
+    "urlPlaceholder": "https://example.com/una/url/larga",
+    "submit": "Acortar",
+    "errors": {
+      "notAllowed": "Esta URL no está permitida."
+    }
+  },
+  "pasteForm": {
+    "placeholder": "Pega aquí tu texto",
+    "markdown": "Markdown",
+    "markdownDescription": "Añade un botón Vista previa que lo muestra con formato.",
+    "submit": "Crear texto",
+    "errors": {
+      "tooLarge": "Este texto es demasiado grande.",
+      "invalid": "Este texto está vacío o es demasiado grande."
+    }
+  },
+  "fileForm": {
+    "drop": "Suelta un archivo aquí",
+    "accepted": "Imágenes, PDF, texto UTF-8, vídeo (MP4, WebM, MOV, MKV, AVI, 3GP), audio o archivos comprimidos",
+    "protectedNote": "Cualquiera con la dirección desbloqueada del archivo podrá abrirlo durante un máximo de 4 horas.",
+    "uploading": "Subiendo… {percent}",
+    "retrying": "Reintentando… {percent}",
+    "submit": "Subir archivo",
+    "errors": {
+      "choose": "Elige un archivo.",
+      "empty": "El archivo está vacío.",
+      "tooLarge": "Este archivo es demasiado grande (máximo {size}).",
+      "unsupported": "Este tipo de archivo no es compatible. Imágenes: JPEG, PNG, GIF, WebP, AVIF. Documentos: PDF. Texto UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Vídeo: MP4, WebM, MOV, MKV, AVI, 3GP. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archivos comprimidos: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
+      "storageFull": "El almacenamiento está lleno. Inténtalo más tarde."
+    }
+  },
+  "passwordField": {
+    "enable": "Proteger con contraseña",
+    "notEncrypted": "El contenido no está cifrado. La contraseña solo controla quién puede abrirlo."
+  },
+  "privacyCheck": {
+    "title": "Comprobación de privacidad",
+    "reading": "Buscando metadatos…",
+    "found": "Este archivo contiene los datos de abajo. Se compartirán con él a menos que los elimines.",
+    "removeFound": "Eliminar estos datos antes de compartir",
+    "none": "No se han encontrado metadatos, pero podría haber alguno que esta página no puede leer.",
+    "removeAny": "Eliminar cualquier metadato antes de compartir",
+    "avif": "Las imágenes AVIF se suben tal cual: sus metadatos no se pueden eliminar."
+  },
+  "metadata": {
+    "location": "Ubicación",
+    "place": "Lugar",
+    "date": "Fecha",
+    "camera": "Cámara",
+    "lens": "Objetivo",
+    "serialNumber": "Número de serie",
+    "owner": "Propietario",
+    "title": "Título",
+    "artist": "Artista",
+    "album": "Álbum",
+    "description": "Descripción",
+    "comment": "Comentario",
+    "copyright": "Copyright",
+    "software": "Software",
+    "coverArt": "Portada",
+    "also": "Además",
+    "embeddedPicture": "Imagen incrustada",
+    "other": {
+      "xmp": "XMP",
+      "iptc": "IPTC",
+      "textChunks": "Bloques de texto",
+      "cameraSettings": "Otros ajustes de la cámara",
+      "gps": "Datos GPS",
+      "timedMetadata": "Pista de metadatos temporizados",
+      "tags": "Otras etiquetas",
+      "metadata": "Otros metadatos"
+    }
+  },
+  "textOpen": {
+    "preview": "Vista previa",
+    "raw": "Sin formato"
   }
 }

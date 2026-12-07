@@ -1,36 +1,37 @@
 <script setup lang="ts">
   definePageMeta({ middleware: 'guest' });
 
-  const title = 'Ephemeral: short links and pastes that expire';
-  const description =
-    'Shorten a link or share a text paste that expires when you choose, within 7 days. Sign in with Google to create.';
-  useSeoMeta({ title, description, ogTitle: title, ogDescription: description });
+  const { t } = useI18n();
 
-  const features = [
+  useSeoMeta({
+    title: () => t('index.seo.title'),
+    description: () => t('index.seo.description'),
+    ogTitle: () => t('index.seo.title'),
+    ogDescription: () => t('index.seo.description'),
+  });
+
+  const features = computed(() => [
     {
       icon: 'i-lucide-link',
-      title: 'Short links',
-      description: 'Turn a long URL into a short one that is easy to share.',
+      title: t('index.features.links.title'),
+      description: t('index.features.links.description'),
     },
     {
       icon: 'i-lucide-file-text',
-      title: 'Text pastes',
-      description: 'Share a snippet of plain text through a short link.',
+      title: t('index.features.pastes.title'),
+      description: t('index.features.pastes.description'),
     },
     {
       icon: 'i-lucide-timer',
-      title: 'Everything expires',
-      description: 'Choose when links and pastes stop working: from 10 minutes to 7 days.',
+      title: t('index.features.expiry.title'),
+      description: t('index.features.expiry.description'),
     },
-  ];
+  ]);
 </script>
 
 <template>
   <div>
-    <UPageHero
-      title="Short links and pastes that expire"
-      description="Shorten a link or share a text paste. You choose when it's gone, within 7 days. Sign in with Google to create one."
-    >
+    <UPageHero :title="t('index.hero.title')" :description="t('index.hero.description')">
       <template #headline>
         <AppLogo :size="96" class="text-primary" />
       </template>
@@ -41,19 +42,20 @@
             to="/auth/google"
             external
             icon="i-logos-google-icon"
-            label="Sign in with Google"
+            :label="t('layout.signInWithGoogle')"
             color="neutral"
             variant="outline"
             size="xl"
           />
-          <!-- prettier-ignore: on its own line, the period would render with a space before it. -->
-          <!-- prettier-ignore -->
-          <p class="text-sm text-muted">
-            By signing in you agree to the
-            <NuxtLink to="/terms" class="underline hover:text-default">Terms of Use</NuxtLink>
-            and
-            <NuxtLink to="/privacy" class="underline hover:text-default">Privacy Policy</NuxtLink>.
-          </p>
+          <!-- One sentence with the links in its slots, never fragments glued together. -->
+          <i18n-t keypath="index.agree" tag="p" scope="global" class="text-sm text-muted">
+            <template #terms>
+              <NuxtLink to="/terms" class="underline hover:text-default">{{ t('index.termsOfUse') }}</NuxtLink>
+            </template>
+            <template #privacy>
+              <NuxtLink to="/privacy" class="underline hover:text-default">{{ t('index.privacyPolicy') }}</NuxtLink>
+            </template>
+          </i18n-t>
         </div>
       </template>
     </UPageHero>

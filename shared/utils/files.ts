@@ -2,6 +2,8 @@
 // Pure module: no Nuxt auto-imports. Types are detected on the server
 // (server/utils/file-types.ts), never taken from the client.
 
+import { DEFAULT_LOCALE } from '../i18n/locales';
+
 export type FileClass = 'image' | 'pdf' | 'text' | 'video' | 'audio' | 'archive';
 
 /** Size cap per class, checked on create (declared size) and once the bytes are in (real size). */
@@ -262,9 +264,9 @@ const VIDEO_FORMAT_LABELS: Record<string, string> = {
   'video/3gpp': '3GP',
 };
 
-/** The format name of a stored video type (`MOV`), or `Video` for anything else. */
-export function videoFormatLabel(mime: string): string {
-  return VIDEO_FORMAT_LABELS[mime] ?? 'Video';
+/** The format name of a stored video type (`MOV`), or null for anything else: the page says "Video" in its language. */
+export function videoFormatLabel(mime: string): string | null {
+  return VIDEO_FORMAT_LABELS[mime] ?? null;
 }
 
 /** Every transcoded version is H.264 and AAC in MP4 (#77). */
@@ -290,22 +292,41 @@ export const FILE_ACCEPT = [
   ...ZIP_DOCUMENT_EXTENSIONS.map((extension) => `.${extension}`),
 ].join(',');
 
-const UNITS = ['KB', 'MB', 'GB'];
+const UNITS = ['kilobyte', 'megabyte', 'gigabyte'] as const;
 
 /** One decimal under 10, whole numbers from 10 up. */
 const roundSize = (value: number) => (value < 10 ? Math.round(value * 10) / 10 : Math.round(value));
 
-/** Bytes in binary units with the app's labels (1 KB = 1024 bytes): `512 B`, `1.5 KB`, `20 MB`. */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+const unitFormats = new Map<string, Intl.NumberFormat>();
+
+/** A cached `Intl.NumberFormat` for one unit: lists and upload progress format many sizes. */
+function unitFormat(locale: string, unit: 'byte' | (typeof UNITS)[number]): Intl.NumberFormat {
+  const cacheKey = `${locale} ${unit}`;
+  let format = unitFormats.get(cacheKey);
+  if (!format) {
+    // Bytes spelled out: CLDR's short English form is "512 byte". The larger units are symbols.
+    const unitDisplay = unit === 'byte' ? 'long' : 'short';
+    format = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay });
+    unitFormats.set(cacheKey, format);
+  }
+  return format;
+}
+
+/**
+ * Bytes in binary units (1 kB = 1024 bytes), in `locale`'s words and number format (docs/specs/i18n.md):
+ * `512 bytes`, `1.5 kB`, `20 MB`; `1,5 ko` in French. The server's own texts (logs, emails, #106's
+ * messages until then) keep the English default.
+ */
+export function formatBytes(bytes: number, locale: string = DEFAULT_LOCALE): string {
+  if (bytes < 1024) return unitFormat(locale, 'byte').format(bytes);
 
   let value = bytes / 1024;
   let unit = 0;
-  // Moves up on the rounded value, so 1023.99 KB shows as `1 MB`, never `1024 KB`.
+  // Moves up on the rounded value, so 1023.99 kB shows as `1 MB`, never `1024 kB`.
   while (roundSize(value) >= 1024 && unit < UNITS.length - 1) {
     value /= 1024;
     unit++;
   }
 
-  return `${roundSize(value)} ${UNITS[unit]}`;
+  return unitFormat(locale, UNITS[unit]!).format(roundSize(value));
 }

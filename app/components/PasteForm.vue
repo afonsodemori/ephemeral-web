@@ -10,6 +10,7 @@
   }
 
   const props = defineProps<{ isAdmin: boolean }>();
+  const { t, locale } = useI18n();
 
   const form = ref<{
     content: string;
@@ -31,7 +32,6 @@
 
   const size = computed(() => byteLength(form.value.content));
   const tooLarge = computed(() => size.value > PASTE_MAX_BYTES);
-  const formatKb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 
   async function onSubmit(event: FormSubmitEvent<PasteInput>) {
     loading.value = true;
@@ -56,14 +56,15 @@
     await navigateTo(`/view/${encodeURIComponent(created.key)}`);
   }
 
+  /** The server's message as it is (#106 translates those), else this form's own. */
   function errorMessage(e: unknown): string {
     const err = e as { statusCode?: number; data?: { message?: string } };
-    if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
-    if (err.statusCode === 413) return 'This paste is too large.';
-    if (err.statusCode === 400) return err.data?.message ?? 'This paste is empty or too large.';
-    if (err.statusCode === 401) return 'Your session has expired. Sign in again.';
-    if (err.statusCode === 403) return err.data?.message ?? 'Not allowed.';
-    return 'Something went wrong. Try again.';
+    if (err.statusCode === 429) return err.data?.message ?? t('common.errors.quota');
+    if (err.statusCode === 413) return t('pasteForm.errors.tooLarge');
+    if (err.statusCode === 400) return err.data?.message ?? t('pasteForm.errors.invalid');
+    if (err.statusCode === 401) return t('common.errors.sessionExpired');
+    if (err.statusCode === 403) return err.data?.message ?? t('common.errors.notAllowed');
+    return t('common.errors.generic');
   }
 </script>
 
@@ -83,27 +84,27 @@
           :rows="10"
           :maxrows="30"
           autoresize
-          placeholder="Paste your text here"
+          :placeholder="t('pasteForm.placeholder')"
           class="w-full"
           :ui="{ base: 'font-mono text-sm' }"
         />
         <template #hint>
           <span :class="tooLarge ? 'text-error' : 'text-muted'">
-            {{ formatKb(size) }} / {{ formatKb(PASTE_MAX_BYTES) }}
+            {{ formatBytes(size, locale) }} / {{ formatBytes(PASTE_MAX_BYTES, locale) }}
           </span>
         </template>
       </UFormField>
       <!-- Rendered on the user-content host only (#102): the app shows it as escaped text. -->
       <UCheckbox
         v-model="form.markdown"
-        label="Markdown"
-        description="Adds a Preview button that shows it formatted."
+        :label="t('pasteForm.markdown')"
+        :description="t('pasteForm.markdownDescription')"
       />
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
       <PasswordField v-model:password="form.password" />
       <div>
-        <UButton type="submit" :loading="loading" :disabled="tooLarge" label="Create paste" />
+        <UButton type="submit" :loading="loading" :disabled="tooLarge" :label="t('pasteForm.submit')" />
       </div>
     </UForm>
 
