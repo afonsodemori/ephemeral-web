@@ -153,8 +153,8 @@ describe('dashboard items API', async () => {
     const res = await request('/dashboard', { host: hosts.app, headers: { cookie } });
 
     expect(res.body).toContain('Password protect');
-    // The field and its notices show only once the box is checked.
-    expect(res.body).not.toContain('no way to recover');
+    // The field and its help show only once the box is checked.
+    expect(res.body).not.toContain('The content is not encrypted');
   });
 
   it('renders the "Custom short URL" checkbox on the dashboard, unchecked', async () => {

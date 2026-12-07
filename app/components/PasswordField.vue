@@ -3,7 +3,8 @@
 
   // "Password protect" checkbox for the create forms. When checked, an editable
   // field prefilled with a generated password. `undefined` means not protected,
-  // so a hidden field is never validated or sent.
+  // so a hidden field is never validated or sent. No warning to copy it first:
+  // the new item's page shows it once (#100).
 
   const password = defineModel<string | undefined>('password');
   /** A line added to the field's help, such as how long a file's unlocked address works. */
@@ -56,12 +57,6 @@
           </template>
         </UInput>
       </UFormField>
-      <UAlert
-        color="warning"
-        variant="subtle"
-        icon="i-lucide-triangle-alert"
-        title="There's no way to recover this password if you lose it. Copy it before you create."
-      />
     </template>
   </div>
 </template>
