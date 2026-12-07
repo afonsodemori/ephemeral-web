@@ -22,6 +22,8 @@ export const fileSchema = z
     customKey: customKeyField.optional(),
     /** Opens the file through a signed content URL (#76). Only its hash is stored. */
     password: passwordField.optional(),
+    /** The Privacy check (#96): true keeps an image's, video's or audio file's metadata. Omitted: stripped. */
+    keepMetadata: z.boolean().optional(),
     ...expiryFields,
   })
   .superRefine(requireCustomExpiry);

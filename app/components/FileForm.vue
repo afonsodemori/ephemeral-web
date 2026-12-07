@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import type { FormError } from '@nuxt/ui';
   import { z } from 'zod';
+  import { blobSource, metadataRows, readMediaMetadata } from '#shared/media-metadata';
   import { customKeyField } from '#shared/schemas/custom-key';
   import { expiryFields, requireCustomExpiry } from '#shared/schemas/expiry';
   import { passwordField } from '#shared/schemas/password';
@@ -11,11 +12,14 @@
     FILE_ACCEPT,
     fileClassFor,
     formatBytes,
+    MAX_FILE_BYTES,
+    UNREADABLE_AUDIO_MESSAGE,
     UNREADABLE_IMAGE_MESSAGE,
     UNREADABLE_VIDEO_MESSAGE,
     UNSUPPORTED_FILE_MESSAGE,
   } from '#shared/utils/files';
   import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
+  import type { PrivacyCheckState } from './MetadataPrivacyCheck.vue';
 
   // Two steps, as docs/specs/files.md (Upload protocol) describes: POST /api/files
   // checks the metadata and reserves the key, then PATCH requests send the bytes in chunks,
@@ -109,6 +113,48 @@
       if (file && fileClassFor(file.type, file.name) === 'image') previewUrl.value = URL.createObjectURL(file);
     },
   );
+
+  /**
+   * The Privacy check (#96): what the picked photo, video or audio file carries, read once per
+   * file from the byte ranges its format needs (never the whole of a large file). Found: removing
+   * is opt-in. Nothing found, or a format this page doesn't read: removing is the default.
+   * Whether a file gets a box comes from its bytes, never from the browser's type (often empty for
+   * MKV, FLAC or Opus): files no format matches (PDF, text, archives) have none.
+   */
+  const privacyCheck = ref<PrivacyCheckState | null>(null);
+  const removeMetadata = ref(true);
+  /** True while the picked file is read: the Upload button waits. */
+  const readingMetadata = ref(false);
+  watch(
+    () => form.value.file,
+    async (file) => {
+      privacyCheck.value = null;
+      removeMetadata.value = true;
+      readingMetadata.value = false;
+      if (!file || file.size === 0 || file.size > MAX_FILE_BYTES) return;
+
+      readingMetadata.value = true;
+      const fileClass = fileClassFor(file.type, file.name);
+      if (fileClass === 'image' || fileClass === 'video' || fileClass === 'audio') {
+        privacyCheck.value = { kind: 'reading' };
+      }
+      const { format, metadata } = await readMediaMetadata(blobSource(file));
+      if (form.value.file !== file) return; // another file was picked meanwhile
+      readingMetadata.value = false;
+      const rows = metadata ? metadataRows(metadata) : [];
+      if (format === null) privacyCheck.value = null;
+      else if (format === 'avif') privacyCheck.value = { kind: 'avif' };
+      else if (rows.length > 0) privacyCheck.value = { kind: 'found', rows };
+      else privacyCheck.value = { kind: 'none' };
+      removeMetadata.value = rows.length === 0;
+    },
+  );
+  /** Sent with POST /api/files: only a box's unchecked "remove" keeps the metadata. */
+  const keepMetadata = computed(() => {
+    const kind = privacyCheck.value?.kind;
+    return kind === undefined || kind === 'avif' || !removeMetadata.value;
+  });
+
   const tooLargeMessage = (max: number) => `This file is too large (max ${formatBytes(max)}).`;
 
   /** UForm `validate`. Reads the form directly: the file isn't part of the schema's state. */
@@ -122,7 +168,12 @@
   }
 
   /** 415 messages from the server, shown as they are. Any other 415 gets the list of accepted formats. */
-  const SERVER_415_MESSAGES: string[] = [UNREADABLE_IMAGE_MESSAGE, UNREADABLE_VIDEO_MESSAGE, EXECUTABLE_ZIP_MESSAGE];
+  const SERVER_415_MESSAGES: string[] = [
+    UNREADABLE_IMAGE_MESSAGE,
+    UNREADABLE_VIDEO_MESSAGE,
+    UNREADABLE_AUDIO_MESSAGE,
+    EXECUTABLE_ZIP_MESSAGE,
+  ];
 
   /** Dropped files the `accept` list leaves out. Picked files reach the server, which answers 415. */
   function onReject() {
@@ -148,7 +199,15 @@
     try {
       const { key, chunkSize } = await $fetch<{ key: string; chunkSize: number }>('/api/files', {
         method: 'POST',
-        body: { name: file.name, size: file.size, expiry, expiresAt, customKey, password },
+        body: {
+          name: file.name,
+          size: file.size,
+          expiry,
+          expiresAt,
+          customKey,
+          password,
+          keepMetadata: keepMetadata.value,
+        },
         signal,
       });
       pendingKey = key;
@@ -240,7 +299,7 @@
       class="flex flex-col gap-3"
       @submit="onSubmit"
     >
-      <UFormField name="file" help="Location and camera details are removed from JPEG, PNG, WebP and GIF photos.">
+      <UFormField name="file">
         <UFileUpload
           v-model="form.file"
           :accept="FILE_ACCEPT"
@@ -268,6 +327,12 @@
           </span>
         </template>
       </UFormField>
+      <MetadataPrivacyCheck
+        v-if="privacyCheck"
+        v-model:remove="removeMetadata"
+        :state="privacyCheck"
+        :disabled="loading"
+      />
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
       <PasswordField v-model:password="form.password" :note="PROTECTED_FILE_NOTE" />
@@ -276,7 +341,7 @@
         <p class="text-sm text-muted">{{ retrying ? 'Retrying…' : 'Uploading…' }} {{ Math.round(progress * 100) }}%</p>
       </div>
       <div class="flex gap-2">
-        <UButton type="submit" :loading="loading" :disabled="tooLarge" label="Upload file" />
+        <UButton type="submit" :loading="loading" :disabled="tooLarge || readingMetadata" label="Upload file" />
         <UButton v-if="loading" label="Cancel" color="neutral" variant="outline" @click="cancel" />
       </div>
     </UForm>

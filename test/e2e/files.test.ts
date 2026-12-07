@@ -25,7 +25,15 @@ import {
   zip,
 } from '../helpers/files';
 import { hosts } from '../helpers/hosts';
-import { VIDEO_LOCATION, probeBytes, topLevelBoxes, videoPacketsHash, videos } from '../helpers/videos';
+import {
+  AUDIO_TITLE,
+  VIDEO_LOCATION,
+  audio,
+  probeBytes,
+  topLevelBoxes,
+  videoPacketsHash,
+  videos,
+} from '../helpers/videos';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
 import { EXECUTABLE_ZIP_MESSAGE } from '../../shared/utils/files';
@@ -745,7 +753,8 @@ describe('file uploads', async () => {
       const bytes = videos.largeH264Mp4();
       expect(bytes.length).toBeGreaterThan(3 * CHUNK);
 
-      const { key, res } = await upload(cookie, bytes, 'clip.MP4');
+      // Kept as uploaded (#96): this checks the bytes served are the bytes sent.
+      const { key, res } = await upload(cookie, bytes, 'clip.MP4', { keepMetadata: true });
 
       expect(res.status).toBe(200);
       expect(JSON.parse(res.body)).toMatchObject({
@@ -788,7 +797,7 @@ describe('file uploads', async () => {
     ])('accepts %s and serves the original at once, under its own type', async (_, name, bytes, mime, served) => {
       const { cookie } = await testLogin(ADMIN_SUB);
 
-      const { key, res } = await upload(cookie, bytes(), name);
+      const { key, res } = await upload(cookie, bytes(), name, { keepMetadata: true });
 
       expect(res.status).toBe(200);
       expect(JSON.parse(res.body)).toMatchObject({ mimeType: mime, transcoding: true });
@@ -815,7 +824,7 @@ describe('file uploads', async () => {
 
     it('plays a video every browser plays at once on its view page, with the browser’s player, never framed', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const { key } = await upload(cookie, videos.h264Mp4(), 'view.mp4');
+      const { key } = await upload(cookie, videos.h264Mp4(), 'view.mp4', { keepMetadata: true });
       // Seen before the job is done, or after: either way the page has a player.
       const page = await request(`/view/${key}`, { host: hosts.app });
 
@@ -856,7 +865,8 @@ describe('file uploads', async () => {
       const original = videos.hevcMov();
       expect(probeBytes(original).format.tags?.location).toBe(VIDEO_LOCATION);
 
-      const { key, res } = await upload(cookie, original, 'IMG_0001.MOV');
+      // Kept (#96): stripping is tested below; here the original must keep its location.
+      const { key, res } = await upload(cookie, original, 'IMG_0001.MOV', { keepMetadata: true });
 
       expect(res.status).toBe(200);
       // Shared at once: the short URL leads to the page, the original downloads.
@@ -929,7 +939,8 @@ describe('file uploads', async () => {
     ])('only remuxes %s: the same video packets, in a new MP4', async (_, name, bytes, playable) => {
       const { cookie } = await testLogin(ADMIN_SUB);
 
-      const { key } = await upload(cookie, bytes(), name);
+      // Kept (#96): a stripped MP4 gets its index first, and then needs no copy.
+      const { key } = await upload(cookie, bytes(), name, { keepMetadata: true });
 
       expect((await viewItem(key)).video).toMatchObject({ originalPlayable: playable });
       expect(await waitForJob(key)).toBe('done');
@@ -1121,7 +1132,8 @@ describe('file uploads', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const sent = bytes();
 
-      const { key, res } = await upload(cookie, sent, name);
+      // Only headers, which ffmpeg can't read: kept as uploaded (#96), so it never runs.
+      const { key, res } = await upload(cookie, sent, name, { keepMetadata: true });
 
       expect(res.status).toBe(200);
       expect(JSON.parse(res.body)).toMatchObject({ mimeType: mime, size: sent.length, name });
@@ -1139,7 +1151,7 @@ describe('file uploads', async () => {
     it('answers a Range request on an audio file with 206', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const bytes = mp3({ padding: 1000 });
-      const { key } = await upload(cookie, bytes, 'seek.mp3');
+      const { key } = await upload(cookie, bytes, 'seek.mp3', { keepMetadata: true });
 
       const res = await content(key, 'GET', '', { range: 'bytes=100-199' });
 
@@ -1162,7 +1174,7 @@ describe('file uploads', async () => {
 
     it('plays audio on its view page with the browser’s player, never framed', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const { key } = await upload(cookie, mp3(), 'view.mp3');
+      const { key } = await upload(cookie, mp3(), 'view.mp3', { keepMetadata: true });
 
       const page = await request(`/view/${key}`, { host: hosts.app });
 
@@ -1176,6 +1188,111 @@ describe('file uploads', async () => {
       expect(audio).toContain('preload="metadata"');
       expect(audio).not.toContain('autoplay');
       expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+    });
+  });
+
+  describe('metadata (#96)', () => {
+    /** Waits for a video's job to end, so it doesn't run into the next test's. */
+    async function settle(key: string) {
+      for (let i = 0; i < 600 && ['queued', 'running'].includes(String(row(key)!.transcode_status)); i++)
+        await wait(100);
+    }
+
+    it('keeps a JPEG’s metadata when the uploader chose to, and strips it with keepMetadata false', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = jpegWithMetadata({ orientation: 6 });
+
+      const kept = await upload(cookie, bytes, 'kept.jpg', { keepMetadata: true });
+      expect(kept.res.status).toBe(200);
+      expect((await content(kept.key)).raw.equals(bytes)).toBe(true);
+      expect(row(kept.key)).toMatchObject({ keep_metadata: 1, file_size: bytes.length });
+
+      const stripped = await upload(cookie, bytes, 'stripped.jpg', { keepMetadata: false });
+      const served = (await content(stripped.key)).raw;
+      expect(served.includes(GPS_LATITUDE)).toBe(false);
+      expect(row(stripped.key)).toMatchObject({ keep_metadata: 0, file_size: served.length });
+    });
+
+    it('keeps a kept image that the stripper couldn’t read: it never walks it', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const bytes = jpegWithMetadata().subarray(0, 60);
+
+      const { key, res } = await upload(cookie, bytes, 'odd.jpg', { keepMetadata: true });
+
+      expect(res.status).toBe(200);
+      expect((await content(key)).raw.equals(bytes)).toBe(true);
+    });
+
+    it.each([
+      ['keepMetadata false', { keepMetadata: false }],
+      ['keepMetadata omitted', {}],
+    ])('strips a MOV’s location by remuxing it (%s): same packets, same type, live', async (_, extra) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const original = videos.hevcMov();
+      expect(probeBytes(original).format.tags?.location).toBe(VIDEO_LOCATION);
+
+      const { key, res } = await upload(cookie, original, 'IMG_0002.MOV', extra);
+
+      expect(res.status).toBe(200);
+      const served = await content(key);
+      expect(served.headers['content-type']).toBe('video/quicktime');
+      expect(served.raw.equals(original)).toBe(false);
+      const probe = probeBytes(served.raw);
+      expect(probe.format.tags?.location).toBeUndefined();
+      expect(probe.format.tags?.encoder).toBeUndefined();
+      expect(probe.streams.map((stream) => stream.codec_name)).toEqual(['hevc', 'aac']);
+      expect(videoPacketsHash(served.raw)).toBe(videoPacketsHash(original));
+      expect(JSON.parse(res.body).size).toBe(served.raw.length);
+      expect(row(key)!.file_size).toBe(served.raw.length);
+      expect(existsSync(`${partialPath(key)}.stripped`)).toBe(false);
+      await settle(key);
+    });
+
+    it('puts a stripped MP4’s index first, so a video every browser plays needs no copy', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const original = videos.h264Mp4();
+      expect(topLevelBoxes(original).indexOf('moov')).toBeGreaterThan(topLevelBoxes(original).indexOf('mdat'));
+
+      const { key, res } = await upload(cookie, original, 'clip.mp4');
+
+      expect(JSON.parse(res.body)).toMatchObject({ mimeType: 'video/mp4', transcoding: false });
+      const boxes = topLevelBoxes((await content(key)).raw);
+      expect(boxes.indexOf('moov')).toBeLessThan(boxes.indexOf('mdat'));
+      await settle(key);
+    });
+
+    it.each([
+      ['an MP3', 'tagged.mp3', () => audio.mp3WithTags(), 'audio/mpeg'],
+      ['a FLAC', 'tagged.flac', () => audio.flacWithTags(), 'audio/flac'],
+      ['an M4A', 'tagged.m4a', () => audio.m4aWithTags(), 'audio/mp4'],
+    ])('strips %s’s tags and cover art, or keeps them', async (_, name, bytes, mime) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const original = bytes();
+      expect(probeBytes(original).format.tags?.title).toBe(AUDIO_TITLE);
+
+      const kept = await upload(cookie, original, name, { keepMetadata: true });
+      expect((await content(kept.key)).raw.equals(original)).toBe(true);
+
+      const stripped = await upload(cookie, original, name, { keepMetadata: false });
+      expect(stripped.res.status).toBe(200);
+      const served = await content(stripped.key);
+      expect(served.headers['content-type']).toBe(mime);
+      const probe = probeBytes(served.raw);
+      expect(probe.format.tags?.title).toBeUndefined();
+      expect(probe.streams.map((stream) => stream.codec_type)).toEqual(['audio']);
+      expect(row(stripped.key)!.file_size).toBe(served.raw.length);
+    });
+
+    it('refuses audio ffmpeg can’t read when stripping, with 415, and leaves no file behind', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, mp3({ padding: 100 }), 'broken.mp3');
+
+      expect(res.status).toBe(415);
+      expect(JSON.parse(res.body).message).toBe("This audio file couldn't be read.");
+      expect(row(key)!.purged_at).toEqual(expect.any(Number));
+      expect(existsSync(partialPath(key))).toBe(false);
+      expect(existsSync(`${partialPath(key)}.stripped`)).toBe(false);
     });
   });
 
@@ -1312,7 +1429,7 @@ describe('file uploads', async () => {
     it('serves a range of a video, and of a download', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const bytes = videos.largeH264Mp4();
-      const { key } = await upload(cookie, bytes, 'seek.mp4');
+      const { key } = await upload(cookie, bytes, 'seek.mp4', { keepMetadata: true });
 
       const res = await content(key, 'GET', '', { range: `bytes=${CHUNK}-${CHUNK + 99}` });
       expect(res.status).toBe(206);

@@ -32,6 +32,7 @@ Order and dependencies. Steps on the same line can run in parallel once their de
 | #76   | Let creators password-protect files (signed content URLs)                 | #73        |
 | #77   | Transcode every video in the background with ffmpeg, keeping the original | #73        |
 | #78   | Open file uploads to every signed-in user                                 | #67–#76    |
+| #96   | Privacy check: show and choose to strip image, video and audio metadata   | #69, #77   |
 
 Why this order:
 
@@ -71,16 +72,18 @@ Columns added to `items` by #67 (one migration). `file_name` and `mime_type` are
 - `file_name` is sanitized on create (`sanitizeFileName()`): the base name only (after the last `/` or `\`), control characters removed, trimmed, at most 255 bytes of UTF-8 cut between characters, `file` if empty.
 - An unfinished upload is not live. `isLive()` and its SQL twin `liveCondition()` (`server/utils/items.ts`) gain the rule: a `file` with a null `uploaded_at` is not live.
 - The bytes live in `<NUXT_UPLOADS_DIR>/<key>` (`runtimeConfig.uploadsDir`, dev `.data/uploads`). Bytes still arriving live in `<uploadsDir>/.partial/<key>`, on the same filesystem, so finishing is an atomic rename.
+- Column added by #96 (Metadata): `keep_metadata`, true when the uploader kept the file's metadata in the Privacy check; null or false means it was stripped at finish. Not payload.
 - Columns added by #77, for videos (Transcoding): `transcode_status` (`queued`, `running`, `done`, `failed`; null for anything but a video with a picture), `original_playable`, `original_codecs`, `needs_transcode`, `transcoded_size` (kept on purge, like `file_size`), `transcoded_at` and `poster_at`. A tombstone clears all but `transcoded_size`.
 
 ## Upload protocol
 
 Two steps, so the metadata (expiry, custom key, quota, disk space) is checked before any bytes are sent:
 
-1. `POST /api/files` (app host, JSON, signed in, admin until #78): `{ name, size, expiry, expiresAt?, customKey?, password? }`.
+1. `POST /api/files` (app host, JSON, signed in, admin until #78): `{ name, size, expiry, expiresAt?, customKey?, password?, keepMetadata? }`.
+   - `keepMetadata` (#96, Metadata) is stored as `keep_metadata` on the pending item, since the strip runs at finish, in a later request. Omitted or false: the metadata is stripped.
    - A password (#76) is hashed with `hashPassword()` before the disk-space and quota checks, so nothing awaits between the quota check and the insert. Only the hash is stored.
    - It runs the same checks as links and pastes: `resolveExpiry()`, `assertCustomKeyAllowed()`, `enforceCreateQuota()`, `insertItem()` (409 on a taken key).
-   - It also checks that `size` fits under the largest class cap and that the disk keeps its reserve (Lifecycle and disk).
+   - It also checks that `size` fits under the largest class cap and that the disk keeps its reserve (Lifecycle and disk): twice `size` unless `keepMetadata`, since a video or audio strip writes a second copy before replacing the first.
    - It inserts a pending item (`kind = 'file'`, `uploaded_at` null), which reserves the key, and returns `{ key, chunkSize }`.
 2. The bytes, in chunks (#72): our own small protocol, modeled on the core of tus, with no dependency. `chunkSize` is `runtimeConfig.uploadChunkBytes` (env `NUXT_UPLOAD_CHUNK_BYTES`, 10 MiB), sent by `POST /api/files` so the client never hardcodes it. Every size takes the same path: a small file is one chunk. Anything but the creator's own pending file (not disabled, not expired) answers 404, so keys can't be probed.
    - `PATCH /api/files/:key/content`, headers `Upload-Offset: <n>` and `Content-Length`, raw body = the next bytes. The body is streamed and appended to `.partial/<key>`, counted, and never buffered in memory.
@@ -88,8 +91,8 @@ Two steps, so the metadata (expiry, custom key, quota, disk space) is checked be
      - **The offset is the partial file's size on disk**, so there's no column. A chunk cut off mid-request leaves only the bytes that arrived, in order, and the item stays pending. The client asks `HEAD` and continues from there.
      - One request per key at a time: a second `PATCH` while one is in flight answers 409 without an `Upload-Offset` (an in-memory set of keys, released once the partial file is closed) and changes nothing.
      - An intermediate chunk answers 204 with the new `Upload-Offset`.
-     - The chunk that completes the file (an empty one too, if the bytes all arrived before a failure) finishes it: the type is detected and checked against the class cap. Images lose their metadata (Metadata), and `file_size` becomes the stripped size. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers 200 with `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt, protected, transcoding }` (`transcoding`: a video whose job was queued, #77). The form shows no direct URL for a protected file, since it answers 403 without a signature.
-     - A failure while finishing (wrong type, an image the stripper can't read or a video ffprobe can't read 415, too large for its type 413, tombstoned meanwhile 410) deletes the partial file and tombstones the item. The key stays used, as every key does.
+     - The chunk that completes the file (an empty one too, if the bytes all arrived before a failure) finishes it: the type is detected and checked against the class cap. A video is probed. Unless the uploader kept it, the metadata of an image, a video or an audio file is stripped (Metadata), and `file_size` becomes the stripped size. A video or audio strip is an ffmpeg remux, so the last chunk's response waits for it: seconds for a large video. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers 200 with `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt, protected, transcoding }` (`transcoding`: a video whose job was queued, #77). The form shows no direct URL for a protected file, since it answers 403 without a signature.
+     - A failure while finishing (wrong type, an image the stripper can't read, a video ffprobe can't read or a video or audio file ffmpeg can't remux 415, too large for its type 413, tombstoned meanwhile 410) deletes the partial file and tombstones the item. The key stays used, as every key does.
    - `HEAD /api/files/:key/content` answers 204 with `Upload-Offset` (the current offset) and `Upload-Length` (the declared size).
    - The single `PUT` of #67 is gone.
 3. In the page (`uploadInChunks()`, `app/utils/upload.ts`): chunks go one after another. After a network error, a 5xx or a 409 without an offset, the client waits 1, 2, 4, 8 and 16 s (5 tries, counted again from zero after each acknowledged chunk), asks `HEAD` for the offset and continues; it shows "Retrying…" meanwhile. After a 409 with an offset, it continues from that offset. Progress is the bytes acknowledged plus the current chunk's progress. Resuming after reloading the page is out of scope.
@@ -116,7 +119,7 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
   | AVI      | `RIFF`, 4 bytes, `AVI `                | `video/x-msvideo`, `.avi`  |
 
 - **Probed at finish** (#77): the magic bytes don't say which codec a video holds, so every video is read with ffprobe when its last chunk arrives. A file ffprobe can't read, or with neither a picture nor a sound, gets a 415, "This video couldn't be read.", and is tombstoned. The probe also decides whether every browser plays the original as it is (Transcoding).
-- Audio (#74), class `audio`, cap 100 MB. Every format plays in the browser's own `<audio>`, so nothing is transcoded. Tags (ID3 artist, album, cover art) stay as uploaded: they're not location data, and the uploader chose them.
+- Audio (#74), class `audio`, cap 100 MB. Every format plays in the browser's own `<audio>`, so nothing is transcoded. Tags (ID3 artist, album, cover art) are shown in the Privacy check and stripped unless the uploader keeps them (#96, Metadata).
 
   | Format | Detection                                                                                                                                                                                                                                                   | Served as, downloaded as |
   | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
@@ -146,7 +149,44 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 
 ## Metadata
 
-#69. `server/utils/image-metadata.ts`, pure (unit-tested, no Nitro imports). Once an image's bytes are in, `stripImageMetadata()` drops its metadata blocks and copies every other byte as is: no re-encoding, so no quality loss and no dependency. It runs in memory (images are at most 20 MB) and the result replaces the partial file before the rename.
+#69 stripped every image's metadata. #96 shows it first and lets the uploader choose, for images, videos and audio (decisions.md, 2026-12-07).
+
+### The Privacy check
+
+Once an image, a video or an audio file is picked, the File tab shows a **Privacy check** box (`app/components/MetadataPrivacyCheck.vue`):
+
+- **Metadata found**: the box lists it (location, place, date, camera, lens, serial number, owner, title, artist, album, description, comment, copyright, software, cover art, and "Also: XMP, IPTC, Other tags…" for blocks with nothing else to show). The checkbox "Remove this data before sharing" is **unchecked**: the file is kept as uploaded unless the uploader ticks it.
+- **None found** (nothing detected, a format the page doesn't read, or a read error): "No metadata found, but some may be present that this page can't read." The checkbox "Remove any metadata before sharing" is **checked**: metadata the uploader never saw is stripped unless they untick it.
+- **AVIF**: "AVIF images are uploaded as they are: their metadata can't be removed." No checkbox.
+- PDF, text and archives get no box.
+
+Whether a file gets a box comes from its bytes (`sniffMediaFormat()`), never from the browser's type, which is often empty for MKV, FLAC or Opus: a file that slipped past the box would otherwise be kept unseen. The form sends `keepMetadata: !remove` (true for files with no box). The Upload button waits while the file is read. Values are shown as escaped text only. GPS is plain coordinates, never a map link.
+
+**The reader** (`shared/media-metadata/`, pure, no dependency, unit-tested) runs in the browser on the picked `File` through `Blob.slice`, reading only what each format needs, at most 32 MB in all (`MAX_READ_BYTES`). It sniffs the format from magic bytes, never from the browser's type. Detection proper stays on the server.
+
+| Format               | What it reads                                                                                                                                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JPEG, PNG, WebP, GIF | the whole file (at most 20 MB): the blocks the stripper drops. Exif (IFD0, Exif and GPS IFDs: position, camera, dates, lens, serial numbers, owner, software…), XMP, IPTC, comments, PNG text        |
+| MP4, MOV, 3GP, M4A   | the top-level box headers, then `moov` whole (at most 16 MB): `udta` (`©xyz`, `©mak`, `©mod`…, 3GPP `loci` and strings), `meta` (iTunes `ilst`, Apple `mdta` keys), cover art, timed-metadata tracks |
+| MP3                  | the ID3v2 tag at the start (at most 16 MB), ID3v1 in the last 128 bytes, an APEv2 footer                                                                                                             |
+| FLAC, Ogg            | the leading metadata blocks or pages: Vorbis comments (`VORBIS_COMMENT`, Vorbis `\x03vorbis`, Opus `OpusTags`) and pictures. The vendor string isn't shown: every file must name its encoder         |
+| WAV                  | the chunk headers, then `LIST`/`INFO`, `bext` and `id3 `; `iXML` and XMP are listed                                                                                                                  |
+| WebM, MKV, AVI, AVIF | nothing: "none found" (AVIF: its own note)                                                                                                                                                           |
+
+An Exif holding only the Orientation counts as nothing: the stripper keeps it anyway.
+
+### Stripping
+
+At finish, unless `keep_metadata`, before the file goes live:
+
+- **JPEG, PNG, WebP, GIF**: `stripImageMetadata()` (below).
+- **Video and audio**: one ffmpeg remux into the same container (`stripArgs()`, `server/utils/video.ts`): `-c copy`, so nothing is re-encoded, with `-map_metadata -1 -map_chapters -1 -fflags +bitexact`. A video keeps its pictures (`0:V`, never cover art), sound and subtitles, and drops data tracks (an iPhone's location samples) and attachments; audio keeps only its sound (`0:a`), so cover art goes. An MP4 gets `-movflags +faststart`, an MP3 neither ID3 tag. It writes `.partial/<key>.stripped`, checks its magic bytes still detect as the same type, and renames it over the partial file. It runs through `runProcess()` like the transcoding jobs (no shell, `nice`, `-protocol_whitelist file`, the input format forced, the 5-minute stall watchdog, 30 minutes at most). A file ffmpeg can't read gets 415 ("This video couldn't be read." or "This audio file couldn't be read.") and is tombstoned. The orphan sweep keeps a `.stripped` file while its item is pending; a restart deletes it.
+- A video is probed before it's stripped, so an unreadable one gets the video 415 either way; `needs_transcode` is decided on the stripped file.
+- A kept file is stored byte for byte as uploaded. A kept image isn't walked, so one the stripper couldn't read is accepted (its magic bytes still decide its type).
+
+### Images
+
+#69. `server/utils/image-metadata.ts`, pure (unit-tested, no Nitro imports). `stripImageMetadata()` drops an image's metadata blocks and copies every other byte as is: no re-encoding, so no quality loss and no dependency. It runs in memory (images are at most 20 MB) and the result replaces the partial file before the rename.
 
 | Format | Dropped                                                                                                    | Kept                                                                                         |
 | ------ | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -155,11 +195,10 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 | WebP   | `EXIF`, `XMP ` (their `VP8X` flags are cleared, the RIFF size rewritten)                                   | every other chunk (`ICCP`, `ANIM`, `ANMF`…)                                                  |
 | GIF    | comment extensions, the `XMP DataXMP` application extension                                                | every other block (the `NETSCAPE2.0`/`ANIMEXTS1.0` loop extension…)                          |
 
-- **Orientation:** if a JPEG's Exif has an Orientation other than 1, a minimal APP1 Exif segment holding only that tag is written back after APP0, so phone photos don't show rotated.
+- **Orientation:** if a JPEG's Exif has an Orientation other than 1, a minimal APP1 Exif segment holding only that tag is written back after APP0, so phone photos don't show rotated. It's read with the Privacy check's Exif reader (`exifOrientation()`, `shared/media-metadata/exif.ts`).
 - **A malformed file is refused:** if the structure can't be walked (a truncated JPEG, a bad PNG chunk length), the upload fails with 415 "This image couldn't be read." and the item is tombstoned. A broken Exif inside an APP1 doesn't refuse the image: the segment is dropped anyway, without its Orientation. A GIF that ends between blocks without its trailer is accepted (encoders often leave it out).
 - **AVIF passes through unchanged.** Removing its Exif item would mean rewriting the `iloc` offsets, which isn't worth it for a format cameras rarely produce.
 - Bytes after a JPEG's or PNG's end (after the first scan, after `IEND`) and a GIF's trailer are copied as they are. Bytes past a WebP's RIFF size are left out.
-- The File tab says so: "Location and camera details are removed from JPEG, PNG, WebP and GIF photos."
 
 ## User-content host
 
@@ -255,7 +294,7 @@ OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): ne
 
 ## Transcoding
 
-#77, replanned 2026-12-07 (decisions.md). **Sharing comes first**: a video is live as soon as its upload finishes, like any file. Then ffmpeg makes a **poster** in the background and, unless the original already plays everywhere as it is, a **transcoded MP4**, both kept next to the original until the item is purged. The original stays exactly as uploaded.
+#77, replanned 2026-12-07 (decisions.md). **Sharing comes first**: a video is live as soon as its upload finishes, like any file. Then ffmpeg makes a **poster** in the background and, unless the original already plays everywhere as it is, a **transcoded MP4**, both kept next to the original until the item is purged. The original stays as uploaded, unless the uploader had its metadata stripped (#96, Metadata): then it's the remuxed file, the same packets without the metadata.
 
 **ffmpeg** comes from Debian's packages, in the image's runtime stage, the devcontainer and CI. It's the only system dependency in this plan. `server/utils/video.ts` is pure (unit-tested, no Nitro imports): probing, the plan, the arguments, and `runProcess()`.
 
@@ -326,6 +365,7 @@ To add to [deployment.md](../deployment.md) by the step that needs them:
 - Backups now include the uploads folder, much larger than the database.
 - Content host (#73): the proxy passes `Range` and `If-Range` to the app and returns its 206 and 416 answers unchanged. Video is served from the server's own bandwidth (no CDN in production).
 - #77: the image grows by ffmpeg (a few hundred MB), transcoding uses CPU for minutes per video, and a video takes up to about twice its size on disk.
+- #96: stripping a large video's metadata is a remux in the last chunk's request, which can take tens of seconds on a slow disk. The reverse proxy's read timeout on the app host must allow it; if it cuts the request off, the page retries and the empty last chunk finishes the upload again.
 
 ## Out of scope
 
