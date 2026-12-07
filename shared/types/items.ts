@@ -1,3 +1,20 @@
+/** A video's transcoding job (#77): null for a video without a picture, which gets none. */
+export type TranscodeStatus = 'queued' | 'running' | 'done' | 'failed';
+
+/**
+ * A video's versions (#77, docs/specs/files.md, Transcoding). The original is the file's own
+ * `contentUrl`; every video with a picture also gets a transcoded H.264 MP4 and a poster.
+ */
+export interface VideoInfo {
+  status: TranscodeStatus | null;
+  /** Whether every browser plays the original, so the page plays it while the transcoded version is made. */
+  originalPlayable: boolean;
+  /** Once the job is done: the MP4's size and URL (`<content-url>?transcoded`). */
+  transcoded: { size: number; contentUrl: string } | null;
+  /** Once written: `<content-url>?poster`. */
+  posterUrl: string | null;
+}
+
 /** An item as `GET /api/items` lists it on the dashboard. */
 export interface DashboardItem {
   key: string;
@@ -13,6 +30,8 @@ export interface DashboardItem {
   fileName: string | null;
   fileSize: number | null;
   mimeType: string | null;
+  /** Videos only: their transcoding job. */
+  transcodeStatus: TranscodeStatus | null;
   createdAt: string;
   expiresAt: string | null;
 }
@@ -33,6 +52,8 @@ export type ViewItem =
       mimeType: string;
       /** `<content-host>/<key>`: the bytes are served only there. */
       contentUrl: string;
+      /** Videos only. */
+      video?: VideoInfo;
       createdAt: string;
       expiresAt: string | null;
     };
@@ -49,4 +70,6 @@ export type UnlockedItem =
       /** `<content-host>/<key>?exp=…&sig=…`: a bearer token until `contentUrlExpiresAt` (at most 4 hours). */
       contentUrl: string;
       contentUrlExpiresAt: string;
+      /** Videos only, with signed URLs too. */
+      video?: VideoInfo;
     };

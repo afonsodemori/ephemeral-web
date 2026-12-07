@@ -9,13 +9,11 @@ import { testAuthNuxtConfig, testLogin } from '../helpers/auth';
 import { testEnv } from '../helpers/env';
 import {
   GPS_LATITUDE,
-  ebml,
   gzip,
   flac,
   jpeg,
   jpegWithMetadata,
   m4a,
-  mov,
   mp3,
   mp4,
   ogg,
@@ -27,6 +25,7 @@ import {
   zip,
 } from '../helpers/files';
 import { hosts } from '../helpers/hosts';
+import { VIDEO_LOCATION, probeBytes, topLevelBoxes, videoPacketsHash, videos } from '../helpers/videos';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
 import { EXECUTABLE_ZIP_MESSAGE } from '../../shared/utils/files';
@@ -225,6 +224,7 @@ describe('file uploads', async () => {
         mimeType: 'image/png',
         expiresAt: expect.any(String),
         protected: false,
+        transcoding: false,
       });
       expect(row(key)).toMatchObject({ mime_type: 'image/png', file_size: bytes.length, password_hash: null });
       expect(row(key)!.uploaded_at).toEqual(expect.any(Number));
@@ -739,15 +739,20 @@ describe('file uploads', async () => {
   });
 
   describe('videos', () => {
-    it('stores an MP4 sent in chunks and serves it inline as video/mp4', async () => {
+    it('stores an MP4 sent in chunks, live at once, and serves it inline as video/mp4', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      // An ftyp box plus padding: 4 chunks. It doesn't need to play.
-      const bytes = mp4('isom', 3 * CHUNK + 100);
+      const bytes = videos.largeH264Mp4();
+      expect(bytes.length).toBeGreaterThan(3 * CHUNK);
 
       const { key, res } = await upload(cookie, bytes, 'clip.MP4');
 
       expect(res.status).toBe(200);
-      expect(JSON.parse(res.body)).toMatchObject({ mimeType: 'video/mp4', size: bytes.length, name: 'clip.MP4' });
+      expect(JSON.parse(res.body)).toMatchObject({
+        mimeType: 'video/mp4',
+        size: bytes.length,
+        name: 'clip.MP4',
+        transcoding: true,
+      });
       const served = await content(key);
       expect(served.status).toBe(200);
       expect(served.raw.equals(bytes)).toBe(true);
@@ -764,7 +769,7 @@ describe('file uploads', async () => {
     it('stores a WebM as video/webm', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
 
-      const { key, res } = await upload(cookie, ebml('webm'), 'clip.webm');
+      const { key, res } = await upload(cookie, videos.vp9Webm(), 'clip.webm');
 
       expect(JSON.parse(res.body).mimeType).toBe('video/webm');
       const served = await content(key);
@@ -775,37 +780,286 @@ describe('file uploads', async () => {
     });
 
     it.each([
-      ['a MOV', 'IMG_0001.MOV', () => mov()],
-      ['a Matroska file', 'clip.mkv', () => ebml('matroska')],
-    ])('refuses %s with 415 and its own message, and tombstones the item', async (_, name, bytes) => {
+      ['a MOV', 'IMG_0001.MOV', () => videos.hevcMov(), 'video/quicktime', 'IMG_0001.mov'],
+      ['a Matroska file', 'clip.mkv', () => videos.h264Mkv(), 'video/x-matroska', 'clip.mkv'],
+      ['an AVI', 'old.avi', () => videos.mpeg4Avi(), 'video/x-msvideo', 'old.avi'],
+    ])('accepts %s and serves the original at once, under its own type', async (_, name, bytes, mime, served) => {
       const { cookie } = await testLogin(ADMIN_SUB);
 
       const { key, res } = await upload(cookie, bytes(), name);
 
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toMatchObject({ mimeType: mime, transcoding: true });
+      const original = await content(key);
+      expect(original.status).toBe(200);
+      expect(original.raw.equals(bytes())).toBe(true);
+      expect(original.headers['content-type']).toBe(mime);
+      expect(original.headers['content-security-policy']).toBe(MEDIA_CSP);
+      expect(original.headers['content-disposition']).toBe(`inline; filename="${served}"; filename*=UTF-8''${served}`);
+    });
+
+    it('refuses a video ffprobe can’t read with 415, and tombstones the item', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      // An `ftyp` box alone passes the magic bytes, but holds no video.
+      const { key, res } = await upload(cookie, mp4(), 'broken.mp4');
+
       expect(res.status).toBe(415);
-      expect(JSON.parse(res.body).message).toBe("This video format isn't supported yet. Upload an MP4 or WebM.");
+      expect(JSON.parse(res.body).message).toBe("This video couldn't be read.");
       expect(row(key)!.purged_at).toEqual(expect.any(Number));
       expect(existsSync(filePath(key))).toBe(false);
       expect(existsSync(partialPath(key))).toBe(false);
     });
 
-    it('plays a video on its view page with the browser’s player, never framed', async () => {
+    it('plays a video every browser plays at once on its view page, with the browser’s player, never framed', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const { key } = await upload(cookie, mp4(), 'view.mp4');
-
+      const { key } = await upload(cookie, videos.h264Mp4(), 'view.mp4');
+      // Seen before the job is done, or after: either way the page has a player.
       const page = await request(`/view/${key}`, { host: hosts.app });
 
       expect(page.status).toBe(200);
       expect(page.body).not.toContain('<iframe');
       const video = page.body.match(/<video[^>]*>/)?.[0];
       expect(video).toBeDefined();
-      expect(video).toContain(`src="http://${hosts.content}/${key}"`);
+      expect(video).toMatch(new RegExp(`src="http://${hosts.content}/${key}(\\?transcoded)?"`));
       expect(video).toMatch(/\scontrols[\s>=]/);
       expect(video).toContain('preload="metadata"');
       expect(video).toMatch(/\splaysinline[\s>=]/);
       expect(video).not.toContain('autoplay');
-      expect(page.body).toContain('If the video doesn&#39;t play, download it.');
+      expect(page.body).not.toContain('If the video doesn&#39;t play');
       expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+      expect(page.body).toContain('aria-label="More copy options"');
+    });
+  });
+
+  describe('transcoding (#77)', () => {
+    /** Waits for a video's job to end: `done` or `failed`. */
+    async function waitForJob(key: string, timeoutMs = 60_000) {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const status = row(key)!.transcode_status;
+        if (status === 'done' || status === 'failed') return status;
+        if (Date.now() > deadline) throw new Error(`job still ${String(status)}`);
+        await wait(100);
+      }
+    }
+
+    const viewItem = async (key: string) =>
+      JSON.parse((await request(`/api/items/${key}`, { host: hosts.app })).body) as Record<string, unknown> & {
+        video?: Record<string, unknown>;
+      };
+
+    it('makes an H.264 MP4 of an HEVC MOV, without its location, with a poster; the item is live meanwhile', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const original = videos.hevcMov();
+      expect(probeBytes(original).format.tags?.location).toBe(VIDEO_LOCATION);
+
+      const { key, res } = await upload(cookie, original, 'IMG_0001.MOV');
+
+      expect(res.status).toBe(200);
+      // Shared at once: the short URL leads to the page, the original downloads.
+      const short = await request(`/${key}`, { host: hosts.short });
+      expect(short.status).toBe(302);
+      expect(short.headers.location).toBe(`http://${hosts.app}/view/${key}`);
+      expect((await content(key, 'GET', '?download')).headers['content-disposition']).toMatch(/^attachment;/);
+      expect((await viewItem(key)).video).toMatchObject({ originalPlayable: false });
+
+      expect(await waitForJob(key)).toBe('done');
+
+      const transcoded = await content(key, 'GET', '?transcoded');
+      expect(transcoded.status).toBe(200);
+      expect(transcoded.headers).toMatchObject({
+        'content-type': 'video/mp4',
+        'content-length': String(row(key)!.transcoded_size),
+        'content-security-policy': MEDIA_CSP,
+        'content-disposition': `inline; filename="IMG_0001.mp4"; filename*=UTF-8''IMG_0001.mp4`,
+        'accept-ranges': 'bytes',
+        'last-modified': new Date(row(key)!.transcoded_at as number).toUTCString(),
+        'cache-control': 'private, max-age=300',
+        'x-content-type-options': 'nosniff',
+      });
+      const probe = probeBytes(transcoded.raw);
+      expect(probe.streams.map((stream) => stream.codec_name)).toEqual(['h264', 'aac']);
+      expect(probe.format.tags?.location).toBeUndefined();
+      const boxes = topLevelBoxes(transcoded.raw);
+      expect(boxes.indexOf('moov')).toBeGreaterThan(-1);
+      expect(boxes.indexOf('moov')).toBeLessThan(boxes.indexOf('mdat'));
+      // The original stays exactly as uploaded.
+      expect((await content(key)).raw.equals(original)).toBe(true);
+
+      const range = await content(key, 'GET', '?transcoded', { range: 'bytes=0-9' });
+      expect(range.status).toBe(206);
+      expect(range.raw.equals(transcoded.raw.subarray(0, 10))).toBe(true);
+
+      const download = await content(key, 'GET', '?transcoded&download');
+      expect(download.headers['content-disposition']).toBe(
+        `attachment; filename="IMG_0001.mp4"; filename*=UTF-8''IMG_0001.mp4`,
+      );
+
+      const poster = await content(key, 'GET', '?poster');
+      expect(poster.status).toBe(200);
+      expect(poster.headers['content-type']).toBe('image/jpeg');
+      expect(poster.headers['content-security-policy']).toBe(CSP);
+      expect(poster.raw.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))).toBe(true);
+
+      expect(await viewItem(key)).toMatchObject({
+        mimeType: 'video/quicktime',
+        video: {
+          status: 'done',
+          originalPlayable: false,
+          transcoded: { size: transcoded.raw.length, contentUrl: `http://${hosts.content}/${key}?transcoded` },
+          posterUrl: `http://${hosts.content}/${key}?poster`,
+        },
+      });
+      const page = await request(`/view/${key}`, { host: hosts.app });
+      const player = page.body.match(/<video[^>]*>/)?.[0];
+      expect(player).toContain(`src="http://${hosts.content}/${key}?transcoded"`);
+      expect(player).toContain(`poster="http://${hosts.content}/${key}?poster"`);
+
+      const list = await request('/api/items', { host: hosts.app, headers: { cookie } });
+      const listed = (JSON.parse(list.body) as { key: string }[]).find((item) => item.key === key);
+      expect(listed).toMatchObject({ transcodeStatus: 'done' });
+    });
+
+    it.each([
+      ['an H.264 MP4', 'clip.mp4', () => videos.h264Mp4(), true],
+      ['an H.264 MOV', 'clip.mov', () => videos.h264Mov(), false],
+    ])('only remuxes %s: the same video packets, in a new MP4', async (_, name, bytes, playable) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key } = await upload(cookie, bytes(), name);
+
+      expect((await viewItem(key)).video).toMatchObject({ originalPlayable: playable });
+      expect(await waitForJob(key)).toBe('done');
+      const transcoded = await content(key, 'GET', '?transcoded');
+      expect(videoPacketsHash(transcoded.raw)).toBe(videoPacketsHash(bytes()));
+      expect(probeBytes(transcoded.raw).format.format_name).toContain('mp4');
+    });
+
+    it.each([
+      ['an AVI (MPEG-4 Part 2)', 'old.avi', () => videos.mpeg4Avi()],
+      ['a VP9 WebM', 'clip.webm', () => videos.vp9Webm()],
+    ])('transcodes %s to H.264 and AAC', async (_, name, bytes) => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key } = await upload(cookie, bytes(), name);
+
+      expect(await waitForJob(key)).toBe('done');
+      const probe = probeBytes((await content(key, 'GET', '?transcoded')).raw);
+      expect(probe.streams.map((stream) => stream.codec_name)).toEqual(['h264', 'aac']);
+    });
+
+    it('answers 404 for ?transcoded and ?poster until the job wrote them, and serves the original', async () => {
+      // `running`: no worker takes it (only a restart puts it back in the queue).
+      seed(env.NUXT_DATABASE_PATH, {
+        key: 'VidRun01',
+        kind: 'file',
+        fileName: 'IMG_0002.MOV',
+        fileSize: 3,
+        mimeType: 'video/quicktime',
+        transcodeStatus: 'running',
+        originalPlayable: false,
+      });
+      writeFileSync(filePath('VidRun01'), 'abc');
+
+      for (const query of ['?transcoded', '?poster', '?transcoded&download']) {
+        const res = await content('VidRun01', 'GET', query);
+        expect(res.status, query).toBe(404);
+        expect(res.body, query).toBe('Not Found\n');
+      }
+      expect((await content('VidRun01')).status).toBe(200);
+      // Not a video: the flags mean nothing, the file itself is served.
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key: imageKey } = await upload(cookie, png());
+      expect((await content(imageKey, 'GET', '?transcoded')).headers['content-type']).toBe('image/png');
+
+      expect((await viewItem('VidRun01')).video).toEqual({
+        status: 'running',
+        originalPlayable: false,
+        transcoded: null,
+        posterUrl: null,
+      });
+    });
+
+    it('shows a placeholder while a video browsers don’t all play is transcoded, or after it failed', async () => {
+      const base = { kind: 'file' as const, fileName: 'IMG.MOV', fileSize: 3, mimeType: 'video/quicktime' };
+      seed(env.NUXT_DATABASE_PATH, { ...base, key: 'VidRun02', transcodeStatus: 'running', originalPlayable: false });
+      seed(env.NUXT_DATABASE_PATH, { ...base, key: 'VidFail1', transcodeStatus: 'failed', originalPlayable: false });
+      seed(env.NUXT_DATABASE_PATH, {
+        ...base,
+        key: 'VidFail2',
+        mimeType: 'video/mp4',
+        transcodeStatus: 'failed',
+        originalPlayable: true,
+      });
+
+      const running = await request('/view/VidRun02', { host: hosts.app });
+      expect(running.body).not.toContain('<video');
+      expect(running.body).toContain('This video is being transcoded for your browser.');
+      expect(running.body).toContain('You can already');
+      // The Download menu renders only once opened: the placeholder links the original itself.
+      expect(running.body).toContain(`href="http://${hosts.content}/VidRun02?download"`);
+
+      const failed = await request('/view/VidFail1', { host: hosts.app });
+      expect(failed.body).not.toContain('<video');
+      expect(failed.body).toContain('This video couldn&#39;t be transcoded.');
+      expect(failed.body).toContain(`href="http://${hosts.content}/VidFail1?download"`);
+
+      // A failure keeps a playable original playing.
+      const playable = await request('/view/VidFail2', { host: hosts.app });
+      expect(playable.body.match(/<video[^>]*>/)?.[0]).toContain(`src="http://${hosts.content}/VidFail2"`);
+    });
+
+    it('deletes the transcoded version and the poster with the original', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, videos.h264Mov(), 'gone.mov');
+      expect(await waitForJob(key)).toBe('done');
+      expect(existsSync(`${filePath(key)}.transcoded.mp4`)).toBe(true);
+      expect(existsSync(`${filePath(key)}.poster.jpg`)).toBe(true);
+
+      const res = await request(`/api/items/${key}`, { host: hosts.app, method: 'DELETE', headers: { cookie } });
+
+      expect(res.status).toBe(204);
+      expect(existsSync(filePath(key))).toBe(false);
+      expect(existsSync(`${filePath(key)}.transcoded.mp4`)).toBe(false);
+      expect(existsSync(`${filePath(key)}.poster.jpg`)).toBe(false);
+      expect(row(key)).toMatchObject({ transcode_status: null, poster_at: null });
+      expect((await content(key, 'GET', '?transcoded')).status).toBe(410);
+    });
+
+    it('serves a protected video’s versions only with the unlock’s signature', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, videos.h264Mov(), 'secret.mov', { password: 'abcdef-ghijkl-mnopqr' });
+      expect(await waitForJob(key)).toBe('done');
+
+      // Before unlocking, nothing says it's a video.
+      expect((await viewItem(key)).video).toBeUndefined();
+      for (const query of ['?transcoded', '?poster', '?transcoded&download']) {
+        expect((await content(key, 'GET', query)).status, query).toBe(403);
+      }
+
+      const unlocked = await request(`/api/items/${key}/unlock`, {
+        host: hosts.app,
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-ip': '203.0.113.200' },
+        body: JSON.stringify({ password: 'abcdef-ghijkl-mnopqr' }),
+      });
+      const { contentUrl, video } = JSON.parse(unlocked.body) as {
+        contentUrl: string;
+        video: { transcoded: { contentUrl: string }; posterUrl: string };
+      };
+      expect(video.transcoded.contentUrl).toBe(`${contentUrl}&transcoded`);
+      expect(video.posterUrl).toBe(`${contentUrl}&poster`);
+
+      const fetchUrl = (href: string) => {
+        const { pathname, search } = new URL(href);
+        return request(`${pathname}${search}`, { host: hosts.content });
+      };
+      const transcoded = await fetchUrl(video.transcoded.contentUrl);
+      expect(transcoded.status).toBe(200);
+      expect(transcoded.headers['content-type']).toBe('video/mp4');
+      expect(transcoded.headers['cache-control']).toBe('private, no-store');
+      expect((await fetchUrl(video.posterUrl)).headers['content-type']).toBe('image/jpeg');
     });
   });
 
@@ -1012,7 +1266,7 @@ describe('file uploads', async () => {
 
     it('serves a range of a video, and of a download', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
-      const bytes = mp4('isom', 2 * CHUNK);
+      const bytes = videos.largeH264Mp4();
       const { key } = await upload(cookie, bytes, 'seek.mp4');
 
       const res = await content(key, 'GET', '', { range: `bytes=${CHUNK}-${CHUNK + 99}` });
@@ -1399,6 +1653,22 @@ describe('file uploads', async () => {
       // Orphans: no item behind them.
       writeFileSync(filePath('Orphan01'), 'abc');
       writeFileSync(partialPath('Orphan02'), 'abc');
+      // A video's derived files (#77): kept while their item is live, partial ones only while its job runs.
+      seed(env.NUXT_DATABASE_PATH, {
+        key: 'PurgeRun',
+        kind: 'file',
+        fileName: 'clip.mov',
+        fileSize: 3,
+        mimeType: 'video/quicktime',
+        transcodeStatus: 'running',
+      });
+      writeFileSync(filePath('PurgeRun'), 'abc');
+      writeFileSync(`${partialPath('PurgeRun')}.transcoded.mp4`, 'abc');
+      writeFileSync(`${filePath('PurgeExp')}.poster.jpg`, 'abc');
+      writeFileSync(`${filePath('PurgeLiv')}.transcoded.mp4`, 'abc');
+      writeFileSync(`${partialPath('PurgeLiv')}.poster.jpg`, 'abc');
+      writeFileSync(`${filePath('Orphan03')}.transcoded.mp4`, 'abc');
+      writeFileSync(`${partialPath('Orphan04')}.poster.jpg`, 'abc');
 
       const res = await request('/__test/run-purge', { host: hosts.app, method: 'POST' });
 
@@ -1417,6 +1687,12 @@ describe('file uploads', async () => {
       expect(existsSync(filePath('PurgeLiv'))).toBe(true);
       expect(existsSync(filePath('Orphan01'))).toBe(false);
       expect(existsSync(partialPath('Orphan02'))).toBe(false);
+      expect(existsSync(`${partialPath('PurgeRun')}.transcoded.mp4`)).toBe(true);
+      expect(existsSync(`${filePath('PurgeExp')}.poster.jpg`)).toBe(false);
+      expect(existsSync(`${filePath('PurgeLiv')}.transcoded.mp4`)).toBe(true);
+      expect(existsSync(`${partialPath('PurgeLiv')}.poster.jpg`)).toBe(false);
+      expect(existsSync(`${filePath('Orphan03')}.transcoded.mp4`)).toBe(false);
+      expect(existsSync(`${partialPath('Orphan04')}.poster.jpg`)).toBe(false);
     });
   });
 });

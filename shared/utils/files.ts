@@ -43,6 +43,11 @@ export const ACCEPTED_FILE_TYPES: readonly AcceptedFileType[] = [
   { class: 'text', mime: 'text/plain', extension: 'txt' },
   { class: 'video', mime: 'video/mp4', extension: 'mp4' },
   { class: 'video', mime: 'video/webm', extension: 'webm' },
+  // Kept as uploaded; browsers don't all play them, so the transcoded MP4 is what the page plays (#77).
+  { class: 'video', mime: 'video/quicktime', extension: 'mov' },
+  { class: 'video', mime: 'video/x-matroska', extension: 'mkv' },
+  { class: 'video', mime: 'video/x-msvideo', extension: 'avi' },
+  { class: 'video', mime: 'video/3gpp', extension: '3gp' },
   { class: 'audio', mime: 'audio/mpeg', extension: 'mp3' },
   { class: 'audio', mime: 'audio/mp4', extension: 'm4a' },
   { class: 'audio', mime: 'audio/ogg', extension: 'ogg' },
@@ -190,6 +195,12 @@ const ZIP_DOCUMENT_EXTENSIONS = ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'e
 /** Other names browsers and systems give the audio formats (`File.type`). Only a client hint. */
 const BROWSER_AUDIO_TYPES = ['audio/mp3', 'audio/x-m4a', 'audio/x-wav', 'audio/wave', 'audio/x-flac', 'audio/opus'];
 
+/** Other names browsers and systems give the video formats (`File.type`). Only a client hint. */
+const BROWSER_VIDEO_TYPES = ['video/avi', 'video/msvideo', 'video/3gpp2', 'video/x-m4v'];
+
+/** Video extensions, for the file input's `accept` list: some systems give MKV and AVI no type. */
+const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'webm', 'mov', 'mkv', 'avi', '3gp', '3g2'];
+
 /** Audio extensions, for the file input's `accept` list: some systems give audio files no type. */
 const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'ogg', 'oga', 'opus', 'wav', 'flac'];
 
@@ -203,6 +214,7 @@ export function classForMime(mime: string): FileClass | undefined {
   const type = mime.toLowerCase();
   if (BROWSER_TEXT_TYPES.includes(type)) return 'text';
   if (BROWSER_AUDIO_TYPES.includes(type)) return 'audio';
+  if (BROWSER_VIDEO_TYPES.includes(type)) return 'video';
   if (BROWSER_ARCHIVE_TYPES.includes(type)) return 'archive';
   return acceptedFileType(type)?.class;
 }
@@ -226,13 +238,31 @@ export function capFor(mime: string, name = ''): number {
 
 /** The 415 for a file whose type isn't accepted. The File tab shows it too. */
 export const UNSUPPORTED_FILE_MESSAGE =
-  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archives: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.";
+  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM, MOV, MKV, AVI, 3GP. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archives: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.";
 
 /** The 415 for a zip whose name ends in an extension on `EXECUTABLE_ZIP_EXTENSIONS`. The File tab shows it too. */
 export const EXECUTABLE_ZIP_MESSAGE = `Zip files with these extensions aren't accepted, because they would download as apps, scripts or web pages: ${EXECUTABLE_ZIP_EXTENSIONS.map((extension) => `.${extension}`).join(', ')}.`;
 
-/** The 415 for a video format browsers don't all play (MOV, Matroska, AVI, 3GP): converting them is #77. */
-export const UNSUPPORTED_VIDEO_MESSAGE = "This video format isn't supported yet. Upload an MP4 or WebM.";
+/** The 415 for a video that ffprobe can't read (server/utils/video.ts). The File tab shows it too. */
+export const UNREADABLE_VIDEO_MESSAGE = "This video couldn't be read.";
+
+/** Format names of the stored video types, shown with each version on the view page. */
+const VIDEO_FORMAT_LABELS: Record<string, string> = {
+  'video/mp4': 'MP4',
+  'video/webm': 'WebM',
+  'video/quicktime': 'MOV',
+  'video/x-matroska': 'MKV',
+  'video/x-msvideo': 'AVI',
+  'video/3gpp': '3GP',
+};
+
+/** The format name of a stored video type (`MOV`), or `Video` for anything else. */
+export function videoFormatLabel(mime: string): string {
+  return VIDEO_FORMAT_LABELS[mime] ?? 'Video';
+}
+
+/** Every transcoded version is H.264 and AAC in MP4 (#77). */
+export const TRANSCODED_VIDEO_LABEL = 'MP4 (H.264)';
 
 /** The 415 for an image whose structure the metadata stripper can't walk (server/utils/image-metadata.ts). */
 export const UNREADABLE_IMAGE_MESSAGE = "This image couldn't be read.";
@@ -246,6 +276,7 @@ export const FILE_ACCEPT = [
   'audio/x-m4a',
   ...TEXT_EXTENSIONS.map((extension) => `.${extension}`),
   ...AUDIO_EXTENSIONS.map((extension) => `.${extension}`),
+  ...VIDEO_EXTENSIONS.map((extension) => `.${extension}`),
   ...ARCHIVE_EXTENSIONS.map((extension) => `.${extension}`),
   ...ZIP_DOCUMENT_EXTENSIONS.map((extension) => `.${extension}`),
 ].join(',');

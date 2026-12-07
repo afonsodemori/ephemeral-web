@@ -12,8 +12,8 @@
     fileClassFor,
     formatBytes,
     UNREADABLE_IMAGE_MESSAGE,
+    UNREADABLE_VIDEO_MESSAGE,
     UNSUPPORTED_FILE_MESSAGE,
-    UNSUPPORTED_VIDEO_MESSAGE,
   } from '#shared/utils/files';
   import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
@@ -32,6 +32,8 @@
     mimeType: string;
     expiresAt: string | null;
     protected: boolean;
+    /** A video whose transcoded version is being made (#77). It's live and shareable already. */
+    transcoding: boolean;
   }
 
   type CopyField = 'shortUrl' | 'viewUrl' | 'contentUrl';
@@ -120,15 +122,11 @@
   }
 
   /** 415 messages from the server, shown as they are. Any other 415 gets the list of accepted formats. */
-  const SERVER_415_MESSAGES: string[] = [UNREADABLE_IMAGE_MESSAGE, UNSUPPORTED_VIDEO_MESSAGE, EXECUTABLE_ZIP_MESSAGE];
+  const SERVER_415_MESSAGES: string[] = [UNREADABLE_IMAGE_MESSAGE, UNREADABLE_VIDEO_MESSAGE, EXECUTABLE_ZIP_MESSAGE];
 
-  /**
-   * Dropped files the `accept` list leaves out (a MOV is `video/quicktime`). Picked files reach
-   * the server, which answers 415.
-   */
-  function onReject(files: File[]) {
-    const video = files.some((file) => file.type.startsWith('video/'));
-    error.value = video ? UNSUPPORTED_VIDEO_MESSAGE : UNSUPPORTED_FILE_MESSAGE;
+  /** Dropped files the `accept` list leaves out. Picked files reach the server, which answers 415. */
+  function onReject() {
+    error.value = UNSUPPORTED_FILE_MESSAGE;
   }
 
   async function onSubmit() {
@@ -247,7 +245,7 @@
           v-model="form.file"
           :accept="FILE_ACCEPT"
           label="Drop a file here"
-          description="Images, PDF, UTF-8 text, video (MP4, WebM), audio or archives"
+          description="Images, PDF, UTF-8 text, video (MP4, WebM, MOV, MKV, AVI, 3GP), audio or archives"
           layout="list"
           :disabled="loading"
           class="min-h-40 w-full"
@@ -325,6 +323,10 @@
         </div>
         <p class="text-xs text-muted">It won't be shown again.</p>
       </div>
+      <p v-if="created.transcoding" class="mt-2 text-sm text-muted">
+        The video can be shared now. A version every browser plays is being made, and its page switches to it when it's
+        ready.
+      </p>
       <p class="mt-2 text-sm text-muted">
         {{ created.expiresAt ? `Expires ${new Date(created.expiresAt).toLocaleString()}` : 'Never expires' }}
       </p>

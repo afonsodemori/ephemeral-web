@@ -20,10 +20,14 @@ export function contentUrlFor(hosts: Pick<ItemHosts, 'contentUrl'>, key: string)
   return `${hosts.contentUrl.replace(/\/+$/, '')}/${key}`;
 }
 
+/** Query flags the content host reads: `download`, `raw` (Markdown source), and a video's `transcoded` and `poster`. */
+export type ContentFlag = 'download' | 'raw' | 'transcoded' | 'poster';
+
 /**
- * A content URL with a flag such as `download` or `raw` appended: `?download`, or `&download` after
- * a signed URL's `?exp=…&sig=…` (the signature doesn't cover it).
+ * A content URL with flags appended: `?download`, `?transcoded&download`, or `&download` after
+ * a signed URL's `?exp=…&sig=…` (the signature doesn't cover them).
  */
-export function contentUrlWith(contentUrl: string, flag: 'download' | 'raw'): string {
-  return `${contentUrl}${contentUrl.includes('?') ? '&' : '?'}${flag}`;
+export function contentUrlWith(contentUrl: string, ...flags: ContentFlag[]): string {
+  if (flags.length === 0) return contentUrl;
+  return `${contentUrl}${contentUrl.includes('?') ? '&' : '?'}${flags.join('&')}`;
 }

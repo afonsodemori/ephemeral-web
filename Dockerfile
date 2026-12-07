@@ -11,6 +11,10 @@ RUN npm run build
 
 FROM node:24-slim
 WORKDIR /app
+# ffmpeg transcodes uploaded videos (#77): Debian's package, signed and updated, built with libx264.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \

@@ -5,7 +5,6 @@ import {
   detectTextFile,
   downloadName,
   ebmlDocType,
-  isUnsupportedVideo,
   sanitizeFileName,
   servedType,
 } from '../../server/utils/file-types';
@@ -98,9 +97,20 @@ describe('detectFileType: video', () => {
     expect(detectFileType(ftyp('isom', ['isom', 'avif']))).toMatchObject({ mime: 'image/avif' });
   });
 
+  const video = (mime: string, extension: string) => ({ class: 'video' as const, mime, extension });
+
   it.each([
-    ['a MOV (qt)', mov()],
-    ['a 3GP', ftyp('3gp4', ['3gp4', 'isom'])],
+    ['a MOV (qt)', mov(), video('video/quicktime', 'mov')],
+    ['a 3GP', ftyp('3gp4', ['3gp4', 'isom']), video('video/3gpp', '3gp')],
+    ['a 3G2', ftyp('3g2a', ['3g2a']), video('video/3gpp', '3gp')],
+    ['a Matroska', ebml('matroska'), video('video/x-matroska', 'mkv')],
+    ['a Matroska with an 8-byte header size', ebml('matroska', { sizeLength: 8 }), video('video/x-matroska', 'mkv')],
+    ['an AVI', bytes('RIFF\x24\x00\x00\x00AVI LIST'), video('video/x-msvideo', 'avi')],
+  ])('detects %s, which the server transcodes (#77)', (_, head, type) => {
+    expect(detectFileType(head)).toEqual(type);
+  });
+
+  it.each([
     ['a HEIC photo', ftyp('heic', ['mif1', 'heic'])],
     ['an MP4 brand only among the compatible ones', ftyp('XAVC', ['XAVC', 'mp42', 'iso2'])],
     ['an ftyp box shorter than 16 bytes', Buffer.concat([Buffer.from([0, 0, 0, 12]), Buffer.from('ftypisom\0\0\0\0')])],
@@ -117,8 +127,6 @@ describe('detectFileType: video', () => {
   });
 
   it.each([
-    ['Matroska', ebml('matroska')],
-    ['Matroska, 8-byte header size', ebml('matroska', { sizeLength: 8 })],
     ['an EBML header cut before its DocType', ebml('webm').subarray(0, 12)],
     ['an EBML magic alone', Buffer.from([0x1a, 0x45, 0xdf, 0xa3])],
   ])('refuses %s', (_, head) => {
@@ -190,10 +198,10 @@ describe('detectFileType: audio', () => {
     expect(detectFileType(head)).toBeNull();
   });
 
-  it('detects RIFF…WAVE as audio/wav, keeps RIFF…WEBP an image and refuses RIFF…AVI', () => {
+  it('detects RIFF…WAVE as audio/wav, keeps RIFF…WEBP an image and RIFF…AVI a video', () => {
     expect(detectFileType(wav())).toEqual(audio('audio/wav', 'wav'));
     expect(detectFileType(webp())).toMatchObject({ class: 'image', mime: 'image/webp' });
-    expect(detectFileType(bytes('RIFF\x24\x00\x00\x00AVI LIST'))).toBeNull();
+    expect(detectFileType(bytes('RIFF\x24\x00\x00\x00AVI LIST'))).toMatchObject({ mime: 'video/x-msvideo' });
   });
 
   it('detects fLaC as audio/flac', () => {
@@ -328,30 +336,6 @@ describe('ebmlDocType', () => {
     ['no DocType in the header', Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x84, 0x42, 0x86, 0x81, 0x01])],
   ])('is null with %s', (_, head) => {
     expect(ebmlDocType(head)).toBeNull();
-  });
-});
-
-describe('isUnsupportedVideo', () => {
-  it.each([
-    ['a MOV (qt)', mov()],
-    ['a 3GP', ftyp('3gp5', ['3gp5', 'isom'])],
-    ['a 3G2', ftyp('3g2a', ['3g2a'])],
-    ['a Matroska', ebml('matroska')],
-    ['an AVI', Buffer.from('RIFF\x24\x00\x00\x00AVI LIST', 'latin1')],
-  ])('is true for %s', (_, head) => {
-    expect(isUnsupportedVideo(head)).toBe(true);
-  });
-
-  it.each([
-    ['an MP4', mp4()],
-    ['a WebM', ebml('webm')],
-    ['an M4A', ftyp('M4A ', ['M4A '])],
-    ['an AVIF', avif()],
-    ['a WebP', webp()],
-    ['a PNG', png()],
-    ['empty input', new Uint8Array()],
-  ])('is false for %s', (_, head) => {
-    expect(isUnsupportedVideo(head)).toBe(false);
   });
 });
 

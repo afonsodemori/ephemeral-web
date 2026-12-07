@@ -1,8 +1,8 @@
 <script setup lang="ts">
-  import type { FormSubmitEvent } from '@nuxt/ui';
+  import type { DropdownMenuItem, FormSubmitEvent } from '@nuxt/ui';
   import { unlockSchema, type UnlockInput } from '#shared/schemas/password';
-  import type { UnlockedItem, ViewItem } from '#shared/types/items';
-  import { classForMime, rendersAsMarkdown } from '#shared/utils/files';
+  import type { UnlockedItem, VideoInfo, ViewItem } from '#shared/types/items';
+  import { classForMime, rendersAsMarkdown, TRANSCODED_VIDEO_LABEL, videoFormatLabel } from '#shared/utils/files';
 
   // Paste view, file view, and the password prompt for protected links, pastes and files.
   // Nothing about an unlock is kept: every visit asks again. A protected file shows nothing (no name,
@@ -10,14 +10,16 @@
   // File bytes come only from the content host: this page shows images with <img>, videos and audio
   // with the browser's own <video> and <audio> players, and links to everything else. User content is
   // never framed (frame-ancestors 'none'), rendered Markdown included: Open shows it as a page on the content host.
+  // A video (#77) plays its transcoded MP4 once the worker made it, the original meanwhile if every browser
+  // plays it, else a placeholder; Copy and Download offer both versions.
 
-  type CopyTarget = 'text' | 'link' | 'direct';
+  type CopyTarget = 'text' | 'link' | 'direct' | 'transcoded';
 
   const route = useRoute();
   const key = String(route.params.key);
   const config = useRuntimeConfig().public;
 
-  const { data, error } = await useFetch<ViewItem>(`/api/items/${encodeURIComponent(key)}`);
+  const { data, error, refresh } = await useFetch<ViewItem>(`/api/items/${encodeURIComponent(key)}`);
 
   const KIND_LABELS = { link: 'Link', paste: 'Paste', file: 'File' } as const;
   const OG_DESCRIPTIONS = {
@@ -125,11 +127,113 @@
     () => !!file.value && rendersAsMarkdown(file.value.mimeType, file.value.name, file.value.size),
   );
 
+  /** A video's versions (#77), once the file is readable. */
+  const video = computed<VideoInfo | null>(() => (fileClass.value === 'video' ? (file.value?.video ?? null) : null));
+  const transcodePending = computed(() => video.value?.status === 'queued' || video.value?.status === 'running');
+
+  /**
+   * What the player plays: the transcoded MP4 once it's ready, else the original if every browser plays it
+   * (or there's no job: a video without a picture), else nothing, and the placeholder shows.
+   */
+  const preferredSrc = computed(() => {
+    if (!file.value) return null;
+    const v = video.value;
+    if (!v) return file.value.contentUrl;
+    if (v.transcoded) return v.transcoded.contentUrl;
+    return v.originalPlayable || v.status === null ? file.value.contentUrl : null;
+  });
+  const player = useTemplateRef<HTMLVideoElement>('player');
+  const playerSrc = ref(preferredSrc.value);
+  watch(preferredSrc, (next) => {
+    // Never switch a video someone started watching: only the menus change.
+    if (player.value && playerSrc.value && (!player.value.paused || player.value.currentTime > 0)) return;
+    playerSrc.value = next;
+  });
+
+  // While an unprotected video is being transcoded, look again every 10 s, only while the tab is visible.
+  // A protected one would need the password again: its placeholder says to unlock later.
+  let pollTimer: ReturnType<typeof setInterval> | undefined;
+  onMounted(() => {
+    pollTimer = setInterval(() => {
+      const unprotected = data.value?.kind === 'file' && !data.value.protected;
+      if (unprotected && transcodePending.value && document.visibilityState === 'visible') refresh();
+    }, 10_000);
+  });
+  onBeforeUnmount(() => clearInterval(pollTimer));
+
+  /** Each version's format and size, shown in the Copy and Download menus. */
+  const originalDescription = computed(() =>
+    file.value ? `${videoFormatLabel(file.value.mimeType)} · ${formatBytes(file.value.size)}` : '',
+  );
+  const transcodedDescription = computed(() => {
+    const v = video.value;
+    if (v?.transcoded) return `${TRANSCODED_VIDEO_LABEL} · ${formatBytes(v.transcoded.size)}`;
+    return v?.status === 'failed' ? 'Transcoding failed' : 'Transcoding…';
+  });
+  /** A video without a picture gets no job: only its original is offered. */
+  const offersTranscoded = computed(() => video.value?.status != null);
+
+  const copyItems = computed<DropdownMenuItem[]>(() => [
+    {
+      label: 'Direct link: original',
+      description: originalDescription.value,
+      icon: 'i-lucide-copy',
+      onSelect: () => copy('direct'),
+    },
+    ...(offersTranscoded.value
+      ? [
+          {
+            label: 'Direct link: transcoded',
+            description: transcodedDescription.value,
+            icon: 'i-lucide-copy',
+            disabled: !video.value?.transcoded,
+            onSelect: () => copy('transcoded'),
+          },
+        ]
+      : []),
+  ]);
+
+  // External links: the download attribute is ignored cross-origin, ?download sets attachment.
+  const downloadItems = computed<DropdownMenuItem[]>(() => {
+    if (!file.value) return [];
+    const transcoded = video.value?.transcoded;
+    return [
+      {
+        label: 'Original',
+        description: originalDescription.value,
+        icon: 'i-lucide-download',
+        to: contentUrlWith(file.value.contentUrl, 'download'),
+        external: true,
+        rel: 'noopener noreferrer',
+      },
+      ...(offersTranscoded.value
+        ? [
+            {
+              label: 'Transcoded',
+              description: transcodedDescription.value,
+              icon: 'i-lucide-download',
+              to: transcoded ? contentUrlWith(transcoded.contentUrl, 'download') : undefined,
+              external: true,
+              rel: 'noopener noreferrer',
+              disabled: !transcoded,
+            },
+          ]
+        : []),
+    ];
+  });
+
   const shortUrl = shortUrlFor(config, key);
   const copied = ref<CopyTarget | null>(null);
 
+  function copyValue(target: CopyTarget): string | null {
+    if (target === 'text') return content.value;
+    if (target === 'direct') return file.value?.contentUrl ?? null;
+    if (target === 'transcoded') return video.value?.transcoded?.contentUrl ?? null;
+    return shortUrl;
+  }
+
   async function copy(target: CopyTarget) {
-    const value = target === 'text' ? content.value : target === 'direct' ? (file.value?.contentUrl ?? null) : shortUrl;
+    const value = copyValue(target);
     if (value === null) return;
     await navigator.clipboard.writeText(value);
     copied.value = target;
@@ -191,34 +295,76 @@
               variant="outline"
               size="sm"
             />
-            <UButton
-              :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-              :label="copied === 'link' ? 'Copied' : 'Copy link'"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              @click="copy('link')"
-            />
-            <UButton
-              v-if="canCopyDirect"
-              :icon="copied === 'direct' ? 'i-lucide-check' : 'i-lucide-copy'"
-              :label="copied === 'direct' ? 'Copied' : 'Copy direct link'"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              @click="copy('direct')"
-            />
-            <!-- An external link: the download attribute is ignored cross-origin, ?download sets attachment. -->
-            <UButton
-              :to="contentUrlWith(file.contentUrl, 'download')"
-              external
-              rel="noopener noreferrer"
-              icon="i-lucide-download"
-              label="Download"
-              :color="archiveLabel ? 'primary' : 'neutral'"
-              :variant="archiveLabel ? 'solid' : 'outline'"
-              size="sm"
-            />
+            <!-- A video (#77): Copy and Download offer the original and the transcoded version. -->
+            <template v-if="fileClass === 'video'">
+              <!-- A signed URL is a bearer token: a protected video offers no direct link to copy. -->
+              <UFieldGroup v-if="canCopyDirect" size="sm">
+                <UButton
+                  :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
+                  :label="copied === 'link' ? 'Copied' : 'Copy link'"
+                  color="neutral"
+                  variant="outline"
+                  @click="copy('link')"
+                />
+                <UDropdownMenu :items="copyItems" :content="{ align: 'end' }">
+                  <UButton
+                    :icon="copied === 'direct' || copied === 'transcoded' ? 'i-lucide-check' : 'i-lucide-chevron-down'"
+                    aria-label="More copy options"
+                    color="neutral"
+                    variant="outline"
+                  />
+                </UDropdownMenu>
+              </UFieldGroup>
+              <UButton
+                v-else
+                :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
+                :label="copied === 'link' ? 'Copied' : 'Copy link'"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="copy('link')"
+              />
+              <UDropdownMenu :items="downloadItems" :content="{ align: 'end' }">
+                <UButton
+                  icon="i-lucide-download"
+                  trailing-icon="i-lucide-chevron-down"
+                  label="Download"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                />
+              </UDropdownMenu>
+            </template>
+            <template v-else>
+              <UButton
+                :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
+                :label="copied === 'link' ? 'Copied' : 'Copy link'"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="copy('link')"
+              />
+              <UButton
+                v-if="canCopyDirect"
+                :icon="copied === 'direct' ? 'i-lucide-check' : 'i-lucide-copy'"
+                :label="copied === 'direct' ? 'Copied' : 'Copy direct link'"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="copy('direct')"
+              />
+              <!-- An external link: the download attribute is ignored cross-origin, ?download sets attachment. -->
+              <UButton
+                :to="contentUrlWith(file.contentUrl, 'download')"
+                external
+                rel="noopener noreferrer"
+                icon="i-lucide-download"
+                label="Download"
+                :color="archiveLabel ? 'primary' : 'neutral'"
+                :variant="archiveLabel ? 'solid' : 'outline'"
+                size="sm"
+              />
+            </template>
           </div>
         </div>
 
@@ -227,9 +373,12 @@
         </div>
 
         <!-- The browser's own player, from the content host: it seeks with Range requests. No autoplay. -->
-        <div v-else-if="fileClass === 'video'" class="space-y-2">
+        <div v-else-if="fileClass === 'video'">
           <video
-            :src="file.contentUrl"
+            v-if="playerSrc"
+            ref="player"
+            :src="playerSrc"
+            :poster="video?.posterUrl ?? undefined"
             controls
             preload="metadata"
             playsinline
@@ -237,8 +386,49 @@
           >
             <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">Download the video</a>
           </video>
-          <!-- No codec check before #77: an HEVC MP4 plays only where the browser and OS support it. -->
-          <p class="text-sm text-muted">If the video doesn't play, download it.</p>
+          <!-- The original doesn't play in every browser: wait for the transcoded version. -->
+          <div
+            v-else
+            role="status"
+            class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-md bg-elevated"
+          >
+            <img
+              v-if="video?.posterUrl"
+              :src="video.posterUrl"
+              alt=""
+              class="absolute inset-0 size-full object-contain opacity-30"
+            />
+            <div class="relative max-w-md space-y-2 p-6 text-center">
+              <template v-if="video?.status === 'failed'">
+                <UIcon name="i-lucide-circle-alert" class="size-8 text-muted" />
+                <p class="font-medium">This video couldn't be transcoded.</p>
+                <p class="text-sm text-muted">
+                  <a
+                    :href="contentUrlWith(file.contentUrl, 'download')"
+                    rel="noopener noreferrer"
+                    class="text-primary underline"
+                  >
+                    Download the original.
+                  </a>
+                </p>
+              </template>
+              <template v-else>
+                <UIcon name="i-lucide-loader-circle" class="size-8 animate-spin text-muted" />
+                <p class="font-medium">This video is being transcoded for your browser.</p>
+                <p class="text-sm text-muted">
+                  It will play here when it's ready. You can already
+                  <a
+                    :href="contentUrlWith(file.contentUrl, 'download')"
+                    rel="noopener noreferrer"
+                    class="text-primary underline"
+                  >
+                    download the original.
+                  </a>
+                </p>
+                <p v-if="unlocked" class="text-sm text-muted">Unlock again in a few minutes to watch it.</p>
+              </template>
+            </div>
+          </div>
         </div>
 
         <!-- The browser's own player, like video: Range from the content host, no autoplay. Tags stay as uploaded. -->

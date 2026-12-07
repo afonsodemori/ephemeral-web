@@ -75,6 +75,14 @@
               variant="outline"
               size="sm"
             />
+            <UBadge
+              v-if="item.transcodeStatus === 'queued' || item.transcodeStatus === 'running'"
+              label="Transcoding…"
+              icon="i-lucide-loader-circle"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
             <span class="truncate font-mono text-sm">{{ item.shortUrl }}</span>
             <UButton
               :icon="copied === item.key ? 'i-lucide-check' : 'i-lucide-copy'"

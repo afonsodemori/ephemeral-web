@@ -1,0 +1,301 @@
+import { describe, expect, it } from 'vitest';
+import {
+  durationSeconds,
+  inputFormatFor,
+  isBrowserPlayable,
+  isReadableVideo,
+  isRemux,
+  planTranscode,
+  posterArgs,
+  posterTime,
+  probeArgs,
+  ProcessError,
+  progressPosition,
+  runProcess,
+  transcodeArgs,
+  transcodeTimeoutMs,
+  type ProbeStream,
+  type VideoProbe,
+} from '../../server/utils/video';
+import { videoInfoFor } from '../../server/utils/video-info';
+
+const video = (codec: string, extra: Partial<ProbeStream> = {}): ProbeStream => ({
+  index: 0,
+  codec_type: 'video',
+  codec_name: codec,
+  pix_fmt: 'yuv420p',
+  width: 1920,
+  height: 1080,
+  ...extra,
+});
+const audio = (codec: string, index = 1): ProbeStream => ({ index, codec_type: 'audio', codec_name: codec });
+const probe = (streams: ProbeStream[], duration = '12.5'): VideoProbe => ({ streams, format: { duration } });
+
+const PATHS = {
+  input: '/data/uploads/AbC123x',
+  output: '/data/uploads/.partial/AbC123x.transcoded.mp4',
+  inputFormat: 'mov',
+};
+
+describe('isBrowserPlayable', () => {
+  it.each([
+    ['H.264 + AAC MP4', 'video/mp4', [video('h264'), audio('aac')]],
+    ['H.264 + MP3 MP4', 'video/mp4', [video('h264'), audio('mp3')]],
+    ['silent H.264 MP4', 'video/mp4', [video('h264')]],
+    ['audio-only MP4 (a video brand)', 'video/mp4', [audio('aac', 0)]],
+    ['VP9 + Opus WebM', 'video/webm', [video('vp9'), audio('opus')]],
+    ['VP8 + Vorbis WebM', 'video/webm', [video('vp8'), audio('vorbis')]],
+    ['AV1 WebM', 'video/webm', [video('av1')]],
+  ])('is true for %s', (_, mime, streams) => {
+    expect(isBrowserPlayable(mime, probe(streams))).toBe(true);
+  });
+
+  it.each([
+    ['HEVC MP4', 'video/mp4', [video('hevc'), audio('aac')]],
+    ['10-bit H.264 MP4', 'video/mp4', [video('h264', { pix_fmt: 'yuv420p10le' }), audio('aac')]],
+    ['H.264 + Opus MP4', 'video/mp4', [video('h264'), audio('opus')]],
+    ['H.264 MOV', 'video/quicktime', [video('h264'), audio('aac')]],
+    ['H.264 MKV', 'video/x-matroska', [video('h264'), audio('aac')]],
+    ['MPEG-4 Part 2 AVI', 'video/x-msvideo', [video('mpeg4')]],
+    ['H.264 in a WebM', 'video/webm', [video('h264')]],
+    ['no streams', 'video/mp4', []],
+  ])('is false for %s', (_, mime, streams) => {
+    expect(isBrowserPlayable(mime, probe(streams))).toBe(false);
+  });
+
+  it('skips cover art for the picture', () => {
+    const cover = video('mjpeg', { index: 0, disposition: { attached_pic: 1 } });
+    expect(isBrowserPlayable('video/mp4', probe([cover, { ...video('h264'), index: 1 }]))).toBe(true);
+  });
+});
+
+describe('isReadableVideo', () => {
+  it('needs a picture or a sound', () => {
+    expect(isReadableVideo(probe([video('h264')]))).toBe(true);
+    expect(isReadableVideo(probe([audio('aac', 0)]))).toBe(true);
+    expect(isReadableVideo(probe([{ index: 0, codec_type: 'data' }]))).toBe(false);
+    expect(isReadableVideo(probe([]))).toBe(false);
+  });
+});
+
+describe('planTranscode', () => {
+  it('remuxes H.264 within 1080p with AAC', () => {
+    const plan = planTranscode('video/mp4', probe([video('h264'), audio('aac')]))!;
+    expect(plan).toEqual({ videoIndex: 0, audioIndex: 1, video: 'copy', audio: 'copy' });
+    expect(isRemux(plan)).toBe(true);
+  });
+
+  it('remuxes portrait 1080p H.264 (fits in either orientation)', () => {
+    const plan = planTranscode('video/quicktime', probe([video('h264', { width: 1080, height: 1920 })]))!;
+    expect(plan).toMatchObject({ video: 'copy', audio: 'none' });
+  });
+
+  it.each([
+    ['H.264 4K', 'video/mp4', [video('h264', { width: 3840, height: 2160 }), audio('aac')]],
+    ['HEVC MOV', 'video/quicktime', [video('hevc'), audio('aac')]],
+    ['VP9 WebM', 'video/webm', [video('vp9'), audio('opus')]],
+    ['MPEG-4 Part 2 AVI', 'video/x-msvideo', [video('mpeg4'), audio('mp3')]],
+    ['H.264 in an AVI', 'video/x-msvideo', [video('h264'), audio('aac')]],
+    ['10-bit H.264', 'video/mp4', [video('h264', { pix_fmt: 'yuv420p10le' })]],
+  ])('encodes %s', (_, mime, streams) => {
+    expect(planTranscode(mime, probe(streams))!.video).toBe('encode');
+  });
+
+  it('copies H.264 and encodes MP3 to AAC', () => {
+    const plan = planTranscode('video/x-matroska', probe([video('h264'), audio('mp3')]))!;
+    expect(plan).toMatchObject({ video: 'copy', audio: 'encode' });
+    expect(isRemux(plan)).toBe(false);
+  });
+
+  it('keeps the picture, not the cover art, and the first audio stream', () => {
+    const cover = video('mjpeg', { index: 0, disposition: { attached_pic: 1 } });
+    const plan = planTranscode(
+      'video/mp4',
+      probe([cover, audio('aac', 1), { ...video('hevc'), index: 2 }, audio('aac', 3)]),
+    );
+    expect(plan).toMatchObject({ videoIndex: 2, audioIndex: 1 });
+  });
+
+  it('is null without a picture', () => {
+    expect(planTranscode('video/mp4', probe([audio('aac', 0)]))).toBeNull();
+  });
+});
+
+describe('ffmpeg arguments', () => {
+  const encode = planTranscode('video/quicktime', probe([video('hevc'), audio('pcm_s16le')]))!;
+  const remux = planTranscode('video/mp4', probe([video('h264')]))!;
+  const SHELL = /[;&|`$<>(){}*?!~"]|^\s|\s$/;
+
+  it('holds no shell syntax: every argument is passed as is, never through a shell', () => {
+    for (const args of [transcodeArgs(encode, PATHS), transcodeArgs(remux, PATHS), posterArgs(encode, 1, PATHS)]) {
+      // The scale filter's own quotes and parentheses are ffmpeg filter syntax, inside one argument.
+      expect(args.filter((arg) => !arg.startsWith('scale=')).filter((arg) => SHELL.test(arg))).toEqual([]);
+    }
+  });
+
+  it('reads local files only, with the input format forced, and no stdin', () => {
+    const args = transcodeArgs(encode, PATHS);
+    expect(args).toContain('-nostdin');
+    expect(args.join(' ')).toContain('-protocol_whitelist file -f mov -i /data/uploads/AbC123x');
+    expect(args.join(' ')).toContain(`-f mp4 -y ${PATHS.output}`);
+    expect(args.at(-1)).toBe(PATHS.output);
+  });
+
+  it('drops metadata, starts fast and reports progress on every output', () => {
+    for (const args of [transcodeArgs(encode, PATHS), transcodeArgs(remux, PATHS)]) {
+      const line = args.join(' ');
+      expect(line).toContain('-map_metadata -1');
+      expect(line).toContain('-movflags +faststart');
+      expect(line).toContain('-threads 2');
+      expect(line).toContain('-progress pipe:1');
+    }
+  });
+
+  it('encodes to H.264 and AAC, scaled down to fit 1080p, never up', () => {
+    const line = transcodeArgs(encode, PATHS).join(' ');
+    expect(line).toContain('-c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p');
+    expect(line).toContain('-c:a aac -b:a 128k');
+    const filter = transcodeArgs(encode, PATHS).find((arg) => arg.startsWith('scale='))!;
+    expect(filter).toContain("w='min(iw,if(gte(iw,ih),1920,1080))'");
+    expect(filter).toContain("h='min(ih,if(gte(iw,ih),1080,1920))'");
+    expect(filter).toContain('force_original_aspect_ratio=decrease');
+  });
+
+  it('only copies streams in a remux, without a filter', () => {
+    const args = transcodeArgs(remux, PATHS);
+    expect(args.join(' ')).toContain('-map 0:0 -map_metadata -1 -map_chapters -1 -c:v copy');
+    expect(args.some((arg) => arg.startsWith('scale='))).toBe(false);
+    expect(args).not.toContain('-c:a');
+  });
+
+  it('writes one JPEG frame for the poster, fitted to 1280 px, without metadata', () => {
+    const line = posterArgs(encode, 1, { ...PATHS, output: '/x/AbC123x.poster.jpg' }).join(' ');
+    expect(line).toContain('-protocol_whitelist file -ss 1 -f mov -i /data/uploads/AbC123x -map 0:0 -frames:v 1');
+    expect(line).toContain('min(iw,if(gte(iw,ih),1280,1280))');
+    expect(line).toContain('-map_metadata -1 -c:v mjpeg');
+    expect(line).toContain('-f image2 -y /x/AbC123x.poster.jpg');
+  });
+
+  it('probes with the input format forced and local files only', () => {
+    expect(probeArgs('/f', 'matroska').join(' ')).toBe(
+      '-v error -protocol_whitelist file -f matroska -show_streams -show_format -of json /f',
+    );
+  });
+
+  it('forces a demuxer for every stored video type', () => {
+    expect(inputFormatFor('video/mp4')).toBe('mov');
+    expect(inputFormatFor('video/quicktime')).toBe('mov');
+    expect(inputFormatFor('video/3gpp')).toBe('mov');
+    expect(inputFormatFor('video/webm')).toBe('matroska');
+    expect(inputFormatFor('video/x-matroska')).toBe('matroska');
+    expect(inputFormatFor('video/x-msvideo')).toBe('avi');
+    expect(() => inputFormatFor('image/png')).toThrow();
+  });
+});
+
+describe('timing', () => {
+  it('takes the poster at 1 s, or at 0 for a shorter clip', () => {
+    expect(posterTime(probe([], '12'))).toBe(1);
+    expect(posterTime(probe([], '0.8'))).toBe(0);
+    expect(posterTime(probe([], 'N/A'))).toBe(0);
+  });
+
+  it('caps a transcode at 4× the duration, at least 30 minutes: length itself has no limit', () => {
+    expect(transcodeTimeoutMs(probe([], '60'))).toBe(30 * 60_000);
+    expect(transcodeTimeoutMs(probe([], '7200'))).toBe(8 * 3600_000);
+    expect(transcodeTimeoutMs({ streams: [], format: {} })).toBe(30 * 60_000);
+    expect(durationSeconds(probe([], '-1'))).toBe(0);
+  });
+
+  it('reads the last output position of ffmpeg’s progress', () => {
+    expect(progressPosition('frame=10\nout_time_us=400000\nout_time_us=900000\nprogress=continue\n')).toBe(900_000);
+    expect(progressPosition('out_time_us=N/A\nprogress=continue\n')).toBeNull();
+    expect(progressPosition('frame=1\n')).toBeNull();
+  });
+});
+
+describe('runProcess', () => {
+  it('resolves with stdout', async () => {
+    await expect(runProcess('node', ['-e', 'process.stdout.write("ok")'], { maxMs: 10_000 })).resolves.toBe('ok');
+  });
+
+  it('rejects on a non-zero exit with the first stderr line', async () => {
+    await expect(
+      runProcess('node', ['-e', 'console.error("bad input\\nmore"); process.exit(3)'], { maxMs: 10_000 }),
+    ).rejects.toMatchObject({ message: 'node exited with 3', stderrLine: 'bad input' });
+  });
+
+  it('rejects with the spawn error, not a ProcessError, when the command is missing', async () => {
+    const run = runProcess('ephemeral-no-such-command', [], { maxMs: 10_000 });
+    await expect(run).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(run).rejects.not.toBeInstanceOf(ProcessError);
+  });
+
+  it('kills a process that runs past its cap', async () => {
+    await expect(runProcess('node', ['-e', 'setTimeout(() => {}, 10000)'], { maxMs: 100 })).rejects.toThrow(
+      'node timed out',
+    );
+  });
+
+  it('kills a process whose progress stalls, and keeps one that advances', async () => {
+    const stalls = 'console.log("out_time_us=1"); setTimeout(() => {}, 10000)';
+    await expect(runProcess('node', ['-e', stalls], { maxMs: 10_000, stallMs: 200 })).rejects.toThrow('node stalled');
+
+    const advances =
+      'let t = 0; const i = setInterval(() => { console.log("out_time_us=" + ++t); if (t === 6) { clearInterval(i); } }, 50)';
+    await expect(runProcess('node', ['-e', advances], { maxMs: 10_000, stallMs: 200 })).resolves.toContain(
+      'out_time_us=6',
+    );
+  });
+
+  it('kills a process when aborted', async () => {
+    const controller = new AbortController();
+    const run = runProcess('node', ['-e', 'setTimeout(() => {}, 10000)'], { maxMs: 10_000, signal: controller.signal });
+    controller.abort();
+    await expect(run).rejects.toThrow('node cancelled');
+  });
+
+  it('never goes through a shell', async () => {
+    await expect(
+      runProcess('node', ['-e', 'process.stdout.write(process.argv[1])', '$(echo hi); ls'], { maxMs: 10_000 }),
+    ).resolves.toBe('$(echo hi); ls');
+  });
+});
+
+describe('videoInfoFor', () => {
+  const base = {
+    mimeType: 'video/quicktime',
+    transcodeStatus: 'queued' as const,
+    originalPlayable: false,
+    transcodedSize: null,
+    transcodedAt: null,
+    posterAt: null,
+  };
+
+  it('is undefined for anything but a video', () => {
+    expect(videoInfoFor({ ...base, mimeType: 'image/png' }, 'https://c/AbC123x')).toBeUndefined();
+  });
+
+  it('offers no transcoded version or poster before the worker writes them', () => {
+    expect(videoInfoFor(base, 'https://c/AbC123x')).toEqual({
+      status: 'queued',
+      originalPlayable: false,
+      transcoded: null,
+      posterUrl: null,
+    });
+  });
+
+  it('builds the URLs on a signed content URL', () => {
+    const at = new Date();
+    const info = videoInfoFor(
+      { ...base, transcodeStatus: 'done', transcodedSize: 42, transcodedAt: at, posterAt: at },
+      'https://c/AbC123x?exp=1&sig=s',
+    );
+    expect(info).toEqual({
+      status: 'done',
+      originalPlayable: false,
+      transcoded: { size: 42, contentUrl: 'https://c/AbC123x?exp=1&sig=s&transcoded' },
+      posterUrl: 'https://c/AbC123x?exp=1&sig=s&poster',
+    });
+  });
+});

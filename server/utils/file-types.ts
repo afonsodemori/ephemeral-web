@@ -48,13 +48,19 @@ function ftypMajorBrand(head: Uint8Array): string | null {
 }
 
 /**
- * MP4 major brands browsers play as `video/mp4`. Not here: `qt  ` (MOV) and `3g*` (3GP),
- * refused as videos browsers don't all play (#77 converts them), `M4A ` (audio, matched
- * as `audio/mp4`), and image brands (AVIF is matched before, HEIC never).
+ * MP4 major brands, stored as `video/mp4`. Not here: `qt  ` (MOV) and `3g*` (3GP), stored as
+ * their own types, `M4A ` (audio, matched as `audio/mp4`), and image brands (AVIF is matched
+ * before, HEIC never).
  */
 const MP4_BRANDS = new Set(['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V ']);
 
 const isMp4 = (head: Uint8Array) => MP4_BRANDS.has(ftypMajorBrand(head) ?? '');
+
+/** MOV, as iPhones and cameras write it: major brand `qt  `. */
+const isMov = (head: Uint8Array) => ftypMajorBrand(head) === 'qt  ';
+
+/** 3GP and 3G2: major brands `3gp4`, `3gp5`, `3g2a`… */
+const is3gp = (head: Uint8Array) => ftypMajorBrand(head)?.startsWith('3g') === true;
 
 const EBML_MAGIC = [0x1a, 0x45, 0xdf, 0xa3];
 const EBML_DOCTYPE_ID = 0x4282;
@@ -183,6 +189,10 @@ const SIGNATURES: [mime: string, matches: (head: Uint8Array) => boolean][] = [
   ['application/pdf', (h) => startsWith(h, ascii('%PDF-'))],
   ['video/mp4', isMp4],
   ['video/webm', (h) => ebmlDocType(h) === 'webm'],
+  ['video/quicktime', isMov],
+  ['video/3gpp', is3gp],
+  ['video/x-matroska', (h) => ebmlDocType(h) === 'matroska'],
+  ['video/x-msvideo', (h) => startsWith(h, ascii('RIFF')) && startsWith(h, ascii('AVI '), 8)],
   ['audio/mpeg', (h) => isId3v2(h) || isMp3Frame(h)],
   ['audio/mp4', (h) => ftypMajorBrand(h) === 'M4A '],
   ['audio/ogg', isOggAudio],
@@ -207,21 +217,6 @@ export function detectFileType(head: Uint8Array): AcceptedFileType | null {
     if (matches(head)) return acceptedFileType(mime) ?? null;
   }
   return null;
-}
-
-/**
- * Whether a file `detectFileType()` refused is a video browsers don't all play: MOV
- * (`ftyp qt  `), 3GP (`ftyp 3g…`), Matroska (EBML DocType `matroska`) or AVI
- * (`RIFF…AVI `). It gets its own 415 message; #77 converts them.
- */
-export function isUnsupportedVideo(head: Uint8Array): boolean {
-  const brand = ftypMajorBrand(head);
-  return (
-    brand === 'qt  ' ||
-    brand?.startsWith('3g') === true ||
-    ebmlDocType(head) === 'matroska' ||
-    (startsWith(head, ascii('RIFF')) && startsWith(head, ascii('AVI '), 8))
-  );
 }
 
 /**

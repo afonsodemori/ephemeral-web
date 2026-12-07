@@ -14,6 +14,8 @@ export default defineTask({
     // The DB is updated first: a crash before the unlink leaves orphans, which the sweep removes.
     await Promise.all([...fileKeys, ...abandonedKeys].map(removeUpload));
     const orphans = await sweepOrphans(db, now);
+    // Picks up video jobs left queued, for example for lack of disk space (#77).
+    wakeVideoWorker();
 
     // Counts only: never log keys, names or content.
     const abandoned = abandonedKeys.length;

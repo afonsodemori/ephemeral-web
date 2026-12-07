@@ -6,6 +6,10 @@ import { REPORT_REASONS } from '../../shared/schemas/report';
 
 export const ITEM_KINDS = ['link', 'paste', 'file'] as const;
 
+// A video's background transcoding job (#77, docs/specs/files.md, Transcoding).
+export const TRANSCODE_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
+export type TranscodeStatus = (typeof TRANSCODE_STATUSES)[number];
+
 const timestamp = (name: string) => integer(name, { mode: 'timestamp_ms' });
 
 // Sign-in providers. Checked in code only, so adding one needs no table rebuild.
@@ -60,6 +64,16 @@ export const items = sqliteTable(
     mimeType: text('mime_type'),
     // Null while the bytes are still arriving: a file without it isn't live.
     uploadedAt: timestamp('uploaded_at'),
+    // Videos (#77). The original stays live and untouched; a job writes `<key>.transcoded.mp4`
+    // and `<key>.poster.jpg` next to it. Null for anything but a video with a video stream.
+    transcodeStatus: text('transcode_status', { enum: TRANSCODE_STATUSES }),
+    // Whether every browser plays the original (H.264 MP4, VP8/VP9/AV1 WebM), from ffprobe at finish.
+    originalPlayable: integer('original_playable', { mode: 'boolean' }),
+    // Bytes of the transcoded MP4, once done. Not payload: kept on purge, like `fileSize`.
+    transcodedSize: integer('transcoded_size'),
+    // When the transcoded MP4 and the poster were written: their `Last-Modified`.
+    transcodedAt: timestamp('transcoded_at'),
+    posterAt: timestamp('poster_at'),
     createdBy: integer('created_by').references(() => users.id),
     createdAt: timestamp('created_at')
       .notNull()
@@ -73,6 +87,7 @@ export const items = sqliteTable(
   (t) => [
     index('items_expires_at_idx').on(t.expiresAt),
     index('items_created_by_idx').on(t.createdBy),
+    index('items_transcode_status_idx').on(t.transcodeStatus),
     check('items_kind_check', sql`${t.kind} IN ('link', 'paste', 'file')`),
   ],
 );

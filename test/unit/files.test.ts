@@ -8,6 +8,7 @@ import {
   fileClassFor,
   formatBytes,
   textExtension,
+  videoFormatLabel,
 } from '../../shared/utils/files';
 
 describe('formatBytes', () => {
@@ -64,6 +65,19 @@ describe('classForMime', () => {
     expect(classForMime(mime)).toBe('audio');
   });
 
+  it.each([
+    'video/mp4',
+    'video/webm',
+    'video/quicktime',
+    'video/x-matroska',
+    'video/x-msvideo',
+    'video/avi',
+    'video/3gpp',
+    'video/3gpp2',
+  ])('%s is video (#77)', (mime) => {
+    expect(classForMime(mime)).toBe('video');
+  });
+
   it.each(['text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values', 'application/json'])(
     '%s is text',
     (mime) => {
@@ -78,8 +92,6 @@ describe('classForMime', () => {
     'text/javascript',
     'application/octet-stream',
     'image/heic',
-    'video/quicktime',
-    'video/x-matroska',
     'audio/aac',
     'audio/midi',
     'audio/aiff',
@@ -137,18 +149,34 @@ describe('capFor', () => {
 });
 
 describe('accepted types', () => {
-  it('caps files at 500 MB (video, archives) and never accepts SVG, HTML or MOV', () => {
+  it('caps files at 500 MB (video, archives) and never accepts SVG or HTML', () => {
     expect(MAX_FILE_BYTES).toBe(500 * 1024 * 1024);
     expect(FILE_ACCEPT).toBe(
       'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,text/plain,video/mp4,video/webm,' +
+        'video/quicktime,video/x-matroska,video/x-msvideo,video/3gpp,' +
         'audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/flac,' +
         'application/zip,application/gzip,application/x-bzip2,application/x-xz,application/x-7z-compressed,' +
         'application/x-tar,' +
         'text/markdown,text/csv,application/json,audio/x-m4a,.txt,.md,.markdown,.csv,.tsv,.json,.log,' +
         '.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac,' +
+        '.mp4,.m4v,.webm,.mov,.mkv,.avi,.3gp,.3g2,' +
         '.zip,.gz,.tgz,.bz2,.tbz2,.xz,.txz,.7z,.tar,' +
         '.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.kmz,.3mf,.sketch',
     );
+  });
+});
+
+describe('videoFormatLabel', () => {
+  it.each([
+    ['video/mp4', 'MP4'],
+    ['video/webm', 'WebM'],
+    ['video/quicktime', 'MOV'],
+    ['video/x-matroska', 'MKV'],
+    ['video/x-msvideo', 'AVI'],
+    ['video/3gpp', '3GP'],
+    ['image/png', 'Video'],
+  ])('names %s %s', (mime, label) => {
+    expect(videoFormatLabel(mime)).toBe(label);
   });
 });
 

@@ -1,8 +1,8 @@
 import { open } from 'node:fs/promises';
 import type { H3Event } from 'h3';
 import { eq } from 'drizzle-orm';
-import { acceptedFileType, rendersAsMarkdown } from '../../shared/utils/files';
-import { items } from '../db/schema';
+import { acceptedFileType, rendersAsMarkdown, type AcceptedFileType } from '../../shared/utils/files';
+import { items, type Item } from '../db/schema';
 import { deriveContentKey, verifyContentSignature } from './content-signing';
 import { contentDisposition, downloadName, servedType } from './file-types';
 import { ifRangeMatches, parseRange } from './http-range';
@@ -82,11 +82,71 @@ export function sendPlainStatus(event: H3Event, status: keyof typeof PLAIN_STATU
   return PLAIN_STATUS_TEXT[status];
 }
 
+/** What a request to `/<key>` serves: the original, or one of a video's derived files (#77). */
+interface Served {
+  path: string;
+  contentType: string;
+  csp: string;
+  /** The download name, in `Content-Disposition`. */
+  name: string;
+  disposition: 'inline' | 'attachment';
+  lastModified: Date;
+}
+
+/**
+ * A video's transcoded MP4 (`?transcoded`) or poster (`?poster`), or null when it isn't
+ * written yet (404). `?download` makes either an attachment.
+ */
+function derivedFile(item: Item, fileName: string, query: Record<string, unknown>): Served | null {
+  const disposition = query.download !== undefined ? 'attachment' : 'inline';
+  if (query.poster !== undefined) {
+    if (!item.posterAt) return null;
+    return {
+      path: derivedPath(item.key, 'poster'),
+      contentType: 'image/jpeg',
+      csp: CONTENT_SECURITY_POLICY,
+      name: downloadName(fileName, 'jpg'),
+      disposition,
+      lastModified: item.posterAt,
+    };
+  }
+  if (item.transcodeStatus !== 'done' || !item.transcodedAt) return null;
+  return {
+    path: derivedPath(item.key, 'transcoded'),
+    contentType: 'video/mp4',
+    csp: MEDIA_CONTENT_SECURITY_POLICY,
+    name: downloadName(fileName, 'mp4'),
+    disposition,
+    lastModified: item.transcodedAt,
+  };
+}
+
+/** The original's headers: its detected type, an archive always an attachment. */
+function originalFile(
+  item: Item,
+  type: AcceptedFileType,
+  fileName: string,
+  uploadedAt: Date,
+  download: boolean,
+): Served {
+  const { contentType, extension } = servedType(type, fileName);
+  return {
+    path: uploadPath(item.key),
+    contentType,
+    csp: type.class === 'video' || type.class === 'audio' ? MEDIA_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY,
+    name: downloadName(fileName, extension),
+    // Archives have nothing to show: always saved, never opened by the browser.
+    disposition: download || type.class === 'archive' ? 'attachment' : 'inline',
+    lastModified: uploadedAt,
+  };
+}
+
 /**
  * Serves a file's bytes: plain-text 404 for an unknown key or one that isn't a file,
  * 410 when it isn't live. `?download` sends it as an attachment, and an archive always is. The type is the
  * one detected at upload, and the content is sandboxed on its own domain, never framed.
  * Markdown up to MARKDOWN_RENDER_MAX_BYTES is sent as a rendered page; `?raw` sends its source.
+ * A video's `?transcoded` MP4 and `?poster` JPEG (#77) answer 404 until the worker has written them.
  * The bytes answer a single `Range` (206, or 416 when unsatisfiable), so browsers can seek in a video.
  * A password-protected file needs a valid signature (`exp`, `sig`, from the unlock), else 403, and is never cached.
  */
@@ -107,13 +167,20 @@ export async function handleContentKey(event: H3Event, key: string) {
     return sendPlainStatus(event, 403);
   }
   const headers = isProtected ? PROTECTED_HEADERS : SHARED_HEADERS;
+  const download = query.download !== undefined;
+
+  const derived = type.class === 'video' && (query.transcoded !== undefined || query.poster !== undefined);
+  const served = derived
+    ? derivedFile(item, item.fileName, query)
+    : originalFile(item, type, item.fileName, item.uploadedAt, download);
+  if (!served) return sendPlainStatus(event, 404);
 
   let file;
   try {
-    file = await open(uploadPath(key), 'r');
+    file = await open(served.path, 'r');
   } catch (error) {
     // The bytes are gone (deleted by the operator, or a crash before the DB caught up).
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return sendPlainStatus(event, 410);
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return sendPlainStatus(event, derived ? 404 : 410);
     throw error;
   }
 
@@ -125,10 +192,8 @@ export async function handleContentKey(event: H3Event, key: string) {
     throw error;
   }
 
-  const download = query.download !== undefined;
-
   // Markdown is rendered as a page, unless the source is asked for (`?raw`, `?download`).
-  if (!download && query.raw === undefined && rendersAsMarkdown(type.mime, item.fileName, size)) {
+  if (!derived && !download && query.raw === undefined && rendersAsMarkdown(type.mime, item.fileName, size)) {
     let source: string;
     try {
       source = await file.readFile('utf8');
@@ -148,7 +213,7 @@ export async function handleContentKey(event: H3Event, key: string) {
   }
 
   // The rendered page above isn't the file's bytes, so only the bytes answer Range requests.
-  const lastModified = item.uploadedAt.toUTCString();
+  const lastModified = served.lastModified.toUTCString();
   const fileHeaders = { 'Accept-Ranges': 'bytes', 'Last-Modified': lastModified };
   const range = ifRangeMatches(getRequestHeader(event, 'if-range'), lastModified)
     ? parseRange(getRequestHeader(event, 'range'), size)
@@ -160,17 +225,11 @@ export async function handleContentKey(event: H3Event, key: string) {
     return sendPlainStatus(event, 416);
   }
 
-  const { contentType, extension } = servedType(type, item.fileName);
   setResponseHeaders(event, {
-    'Content-Type': contentType,
+    'Content-Type': served.contentType,
     'Content-Length': String(range ? range.end - range.start + 1 : size),
-    'Content-Security-Policy':
-      type.class === 'video' || type.class === 'audio' ? MEDIA_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY,
-    'Content-Disposition': contentDisposition(
-      downloadName(item.fileName, extension),
-      // Archives have nothing to show: always saved, never opened by the browser.
-      download || type.class === 'archive' ? 'attachment' : 'inline',
-    ),
+    'Content-Security-Policy': served.csp,
+    'Content-Disposition': contentDisposition(served.name, served.disposition),
     ...headers,
     ...fileHeaders,
   });
