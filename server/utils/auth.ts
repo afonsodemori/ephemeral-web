@@ -19,9 +19,7 @@ export function isAdmin(user: Pick<User, 'provider' | 'providerUserId'>): boolea
 export async function signIn(event: AuthEvent, profile: OAuthProfile, avatarUrl: string | null): Promise<User> {
   const user = upsertUser(useDb(), profile);
 
-  if (user.bannedAt) {
-    throw createError({ status: 403, message: 'This account is banned.' });
-  }
+  if (user.bannedAt) throw apiError(403, 'account_banned');
 
   await setUserSession(event, { user: { publicId: user.publicId, avatarUrl } });
 
@@ -57,7 +55,7 @@ export async function requireUser(event: AuthEvent): Promise<User> {
   const user = useDb().select().from(users).where(eq(users.publicId, publicId)).get();
 
   if (!user) throw createError({ status: 401, message: 'Unauthorized' });
-  if (user.bannedAt) throw createError({ status: 403, message: 'This account is banned.' });
+  if (user.bannedAt) throw apiError(403, 'account_banned');
 
   return user;
 }

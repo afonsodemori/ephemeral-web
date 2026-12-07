@@ -36,7 +36,7 @@ import {
 } from '../helpers/videos';
 import { request } from '../helpers/request';
 import { DAY_MS, seed } from '../helpers/seed';
-import { EXECUTABLE_ZIP_MESSAGE } from '../../shared/utils/files';
+import { EXECUTABLE_ZIP_EXTENSIONS } from '../../shared/utils/files';
 import { deriveContentKey, signContentUrl } from '../../server/utils/content-signing';
 
 const ADMIN_SUB = 'files-admin';
@@ -177,7 +177,10 @@ describe('file uploads', async () => {
       const res = await create({ name: 'a.png', size: 10 }, cookie);
 
       expect(res.status).toBe(403);
-      expect(JSON.parse(res.body).message).toBe('File uploads are limited to admins for now.');
+      expect(JSON.parse(res.body)).toMatchObject({
+        message: 'File uploads are limited to admins for now.',
+        data: { code: 'uploads_admin_only' },
+      });
       const sqlite = new Database(env.NUXT_DATABASE_PATH);
       try {
         expect(sqlite.prepare('SELECT COUNT(*) FROM items WHERE created_by = ?').pluck().get(user.id)).toBe(0);
@@ -318,7 +321,10 @@ describe('file uploads', async () => {
       const { key, res } = await upload(cookie, bytes, 'broken.jpg');
 
       expect(res.status).toBe(415);
-      expect(JSON.parse(res.body).message).toBe("This image couldn't be read.");
+      expect(JSON.parse(res.body)).toMatchObject({
+        message: "This image couldn't be read.",
+        data: { code: 'file_unreadable_image' },
+      });
       expect(row(key)!.purged_at).toEqual(expect.any(Number));
       expect(existsSync(filePath(key))).toBe(false);
       expect(existsSync(partialPath(key))).toBe(false);
@@ -343,6 +349,7 @@ describe('file uploads', async () => {
 
       expect(res.status).toBe(415);
       expect(JSON.parse(res.body).message).toMatch(/^This file type isn't supported\./);
+      expect(JSON.parse(res.body).data).toEqual({ code: 'file_unsupported' });
       expect(key).toBe(customKey);
       expect(row(key)!.purged_at).toEqual(expect.any(Number));
       expect(existsSync(filePath(key))).toBe(false);
@@ -857,7 +864,10 @@ describe('file uploads', async () => {
       const { key, res } = await upload(cookie, mp4(), 'broken.mp4');
 
       expect(res.status).toBe(415);
-      expect(JSON.parse(res.body).message).toBe("This video couldn't be read.");
+      expect(JSON.parse(res.body)).toMatchObject({
+        message: "This video couldn't be read.",
+        data: { code: 'file_unreadable_video' },
+      });
       expect(row(key)!.purged_at).toEqual(expect.any(Number));
       expect(existsSync(filePath(key))).toBe(false);
       expect(existsSync(partialPath(key))).toBe(false);
@@ -1330,7 +1340,10 @@ describe('file uploads', async () => {
       const { key, res } = await upload(cookie, mp3({ padding: 100 }), 'broken.mp3');
 
       expect(res.status).toBe(415);
-      expect(JSON.parse(res.body).message).toBe("This audio file couldn't be read.");
+      expect(JSON.parse(res.body)).toMatchObject({
+        message: "This audio file couldn't be read.",
+        data: { code: 'file_unreadable_audio' },
+      });
       expect(row(key)!.purged_at).toEqual(expect.any(Number));
       expect(existsSync(partialPath(key))).toBe(false);
       expect(existsSync(`${partialPath(key)}.stripped`)).toBe(false);
@@ -1375,8 +1388,15 @@ describe('file uploads', async () => {
         const { key, res } = await upload(cookie, zip(), name);
 
         expect(res.status).toBe(415);
-        expect(JSON.parse(res.body).message).toBe(EXECUTABLE_ZIP_MESSAGE);
-        expect(EXECUTABLE_ZIP_MESSAGE).toContain('.apk, ');
+        const extensions = EXECUTABLE_ZIP_EXTENSIONS.map((extension) => `.${extension}`);
+        // The English message as before #106, and the code with the extensions as a plain list.
+        expect(JSON.parse(res.body)).toEqual(
+          expect.objectContaining({
+            message: `Zip files with these extensions aren't accepted, because they would download as apps, scripts or web pages: ${extensions.join(', ')}.`,
+            data: { code: 'file_executable_zip', params: { extensions } },
+          }),
+        );
+        expect(extensions).toContain('.apk');
         expect(row(key)!.purged_at).toEqual(expect.any(Number));
         expect(existsSync(filePath(key))).toBe(false);
         expect(existsSync(partialPath(key))).toBe(false);

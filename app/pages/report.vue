@@ -9,6 +9,8 @@
   } from '#shared/schemas/report';
 
   const { t } = useI18n();
+  const { errorMessage, translateError } = useErrorMessage();
+  const schema = translatedSchema(reportSchema, translateError);
 
   useSeoMeta({
     title: () => t('report.seo.title'),
@@ -47,10 +49,8 @@
       await $fetch('/api/reports', { method: 'POST', body: { ...form.value, ...event.data } });
       sent.value = true;
     } catch (e) {
-      const err = e as { statusCode?: number };
-      if (err.statusCode === 429) error.value = t('report.errors.tooMany');
-      else if (err.statusCode === 400) error.value = t('common.errors.checkFields');
-      else error.value = t('report.errors.generic');
+      // Too many reports (429) and an invalid report (400) come with their codes, translated.
+      error.value = errorMessage(e, { default: t('report.errors.generic') });
     } finally {
       loading.value = false;
     }
@@ -80,7 +80,7 @@
         </div>
       </UCard>
 
-      <UForm v-else :schema="reportSchema" :state="form" class="flex flex-col gap-4" @submit="onSubmit">
+      <UForm v-else :schema="schema" :state="form" class="flex flex-col gap-4" @submit="onSubmit">
         <UFormField name="itemKey" :label="t('report.itemKey')" required>
           <UInput v-model="form.itemKey" placeholder="https://fns.fyi/abc1234" class="w-full" />
         </UFormField>

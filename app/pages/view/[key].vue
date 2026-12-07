@@ -71,6 +71,8 @@
   });
 
   // Unlock: the server checks the password and returns the content, the target or the file's signed URL.
+  const { errorMessage, translateError } = useErrorMessage();
+  const unlockFormSchema = translatedSchema(unlockSchema, translateError);
   const unlockForm = ref<{ password: string }>({ password: '' });
   const unlocking = ref(false);
   const unlockError = ref<string | null>(null);
@@ -94,12 +96,10 @@
       // Replace, so Back doesn't land on the prompt again.
       if (result.kind === 'link') window.location.replace(result.targetUrl);
     } catch (e) {
-      const err = e as { statusCode?: number; data?: { message?: string } };
-      // A 429's message comes from the server, shown as it is until #106.
-      if (err.statusCode === 404 || err.statusCode === 410) goneLocally.value = true;
-      else if (err.statusCode === 403) unlockError.value = t('view.errors.wrongPassword');
-      else if (err.statusCode === 429) unlockError.value = err.data?.message ?? t('view.errors.tooManyAttempts');
-      else unlockError.value = t('common.errors.generic');
+      const status = (e as { statusCode?: number }).statusCode;
+      // A wrong password (403) and too many attempts (429) come with their codes, translated.
+      if (status === 404 || status === 410) goneLocally.value = true;
+      else unlockError.value = errorMessage(e, { 403: translateError({ code: 'wrong_password' }) });
     } finally {
       unlocking.value = false;
     }
@@ -617,7 +617,7 @@
               <h1 class="font-semibold">{{ t(`view.protected.${kind}`) }}</h1>
             </div>
           </template>
-          <UForm :schema="unlockSchema" :state="unlockForm" class="space-y-3" @submit="onUnlock">
+          <UForm :schema="unlockFormSchema" :state="unlockForm" class="space-y-3" @submit="onUnlock">
             <UFormField name="password" :label="t('common.password')">
               <UInput v-model="unlockForm.password" type="password" autocomplete="off" autofocus class="w-full" />
             </UFormField>

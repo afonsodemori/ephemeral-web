@@ -3,6 +3,7 @@
 // (server/utils/file-types.ts), never taken from the client.
 
 import { DEFAULT_LOCALE } from '../i18n/locales';
+import type { ErrorDetail } from './error-codes';
 
 export type FileClass = 'image' | 'pdf' | 'text' | 'video' | 'audio' | 'archive';
 
@@ -244,15 +245,16 @@ export function capFor(mime: string, name = ''): number {
   return fileClass ? FILE_CLASSES[fileClass].maxBytes : MAX_FILE_BYTES;
 }
 
-/** The 415 for a file whose type isn't accepted. The File tab shows it too. */
-export const UNSUPPORTED_FILE_MESSAGE =
-  "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM, MOV, MKV, AVI, 3GP. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archives: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.";
-
-/** The 415 for a zip whose name ends in an extension on `EXECUTABLE_ZIP_EXTENSIONS`. The File tab shows it too. */
-export const EXECUTABLE_ZIP_MESSAGE = `Zip files with these extensions aren't accepted, because they would download as apps, scripts or web pages: ${EXECUTABLE_ZIP_EXTENSIONS.map((extension) => `.${extension}`).join(', ')}.`;
-
-/** The 415 for a video that ffprobe can't read (server/utils/video.ts). The File tab shows it too. */
-export const UNREADABLE_VIDEO_MESSAGE = "This video couldn't be read.";
+/**
+ * The 415 for a zip whose name ends in an extension on `EXECUTABLE_ZIP_EXTENSIONS`: the extensions,
+ * with their dot, go in its params. The other 415s are bare codes: `file_unsupported` (the File tab
+ * says it too, for a dropped file the `accept` list leaves out), `file_unreadable_image`,
+ * `file_unreadable_video` and `file_unreadable_audio` (shared/utils/error-codes.ts).
+ */
+export const EXECUTABLE_ZIP_ERROR = {
+  code: 'file_executable_zip',
+  params: { extensions: EXECUTABLE_ZIP_EXTENSIONS.map((extension) => `.${extension}`) },
+} as const satisfies ErrorDetail;
 
 /** Format names of the stored video types, shown with each version on the view page. */
 const VIDEO_FORMAT_LABELS: Record<string, string> = {
@@ -271,12 +273,6 @@ export function videoFormatLabel(mime: string): string | null {
 
 /** Every transcoded version is H.264 and AAC in MP4 (#77). */
 export const TRANSCODED_VIDEO_LABEL = 'MP4 (H.264)';
-
-/** The 415 for an audio file ffmpeg can't remux to strip its metadata (#96). */
-export const UNREADABLE_AUDIO_MESSAGE = "This audio file couldn't be read.";
-
-/** The 415 for an image whose structure the metadata stripper can't walk (server/utils/image-metadata.ts). */
-export const UNREADABLE_IMAGE_MESSAGE = "This image couldn't be read.";
 
 /** For a file input's `accept` attribute. Only a hint: the server checks the bytes. */
 export const FILE_ACCEPT = [
@@ -314,8 +310,8 @@ function unitFormat(locale: string, unit: 'byte' | (typeof UNITS)[number]): Intl
 
 /**
  * Bytes in binary units (1 kB = 1024 bytes), in `locale`'s words and number format (docs/specs/i18n.md):
- * `512 bytes`, `1.5 kB`, `20 MB`; `1,5 ko` in French. The server's own texts (logs, emails, #106's
- * messages until then) keep the English default.
+ * `512 bytes`, `1.5 kB`, `20 MB`; `1,5 ko` in French. The server's own texts (logs, emails, the
+ * English `message` of an API error) keep the English default.
  */
 export function formatBytes(bytes: number, locale: string = DEFAULT_LOCALE): string {
   if (bytes < 1024) return unitFormat(locale, 'byte').format(bytes);

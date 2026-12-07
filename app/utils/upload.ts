@@ -1,19 +1,22 @@
 // Chunked file uploads, with resume after a network error. Protocol: docs/specs/files.md (Upload protocol).
 
+import type { ApiErrorBody } from '../../shared/utils/error-codes';
+
 /**
- * A failed upload, shaped like `$fetch`'s errors so the forms read both the same way. Its `message`
- * ("Upload failed (500)") is for the console only: FileForm shows its own translated text for the
- * status, never `message`, so this module stays free of i18n and runs in unit tests as it is.
+ * A failed upload, shaped like `$fetch`'s errors so the forms read both the same way: `data` is the
+ * error's JSON body, whose `data.code` FileForm translates (useErrorMessage()). Its `message`
+ * ("Upload failed (500)", or the server's English) is for the console only, so this module stays
+ * free of i18n and runs in unit tests as it is.
  */
 export class UploadError extends Error {
   /** The HTTP status, or undefined when no response came (network error). */
   statusCode?: number;
-  /** The parsed JSON error body, when there is one. */
-  data?: { message?: string };
+  /** The parsed JSON error body, when there is one: `message`, and `data: { code, params }` (#106). */
+  data?: ApiErrorBody;
   /** The server's `Upload-Offset`, when it sent one (409: where to continue from). */
   offset?: number;
 
-  constructor(statusCode?: number, data?: { message?: string }, offset?: number) {
+  constructor(statusCode?: number, data?: ApiErrorBody, offset?: number) {
     super(data?.message ?? (statusCode ? `Upload failed (${statusCode})` : 'Upload failed'));
     this.name = 'UploadError';
     this.statusCode = statusCode;
@@ -98,7 +101,7 @@ function sendChunk(
       if (xhr.status === 200) resolve({ done: true, body: parseJson(xhr.responseText) });
       else if (xhr.status === 204 && nextOffset !== undefined) resolve({ done: false, offset: nextOffset });
       else {
-        const body = parseJson(xhr.responseText) as { message?: string } | undefined;
+        const body = parseJson(xhr.responseText) as ApiErrorBody | undefined;
         reject(new UploadError(xhr.status, body, xhr.status === 409 ? nextOffset : undefined));
       }
     };

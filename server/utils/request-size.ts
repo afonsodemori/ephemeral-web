@@ -17,14 +17,14 @@ export function assertBodySize(event: H3Event, maxBytes: number): void {
   const header = getRequestHeader(event, 'content-length');
 
   if (header === undefined) {
-    throw createError({ status: 411, message: 'Content-Length required.' });
+    throw apiError(411, 'content_length_required');
   }
 
   const length = Number(header);
   if (!Number.isSafeInteger(length) || length < 0) {
-    throw createError({ status: 400, message: 'Invalid Content-Length.' });
+    throw apiError(400, 'content_length_invalid');
   }
   if (length > maxBytes) {
-    throw createError({ status: 413, message: 'Request body too large.' });
+    throw apiError(413, 'body_too_large');
   }
 }

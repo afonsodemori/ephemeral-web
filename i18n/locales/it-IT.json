@@ -46,6 +46,56 @@
       "checkFields": "Controlla i campi e riprova."
     }
   },
+  "errors": {
+    "quota_reached": "Limite raggiunto: al massimo {limit} elementi ogni {windowMs}.",
+    "expiry_never_not_allowed": "I contenuti permanenti non sono consentiti.",
+    "expiry_too_long": "I contenuti possono scadere al massimo tra {maxMs}.",
+    "expiry_out_of_range": "Scegli un momento tra {minMs} e {maxMs} da adesso.",
+    "custom_key_chars": "Usa solo lettere, cifre, - e _ (al massimo {max}).",
+    "custom_key_too_short": "Almeno {min} caratteri.",
+    "custom_key_taken": "Questo URL breve è già in uso. Provane un altro.",
+    "account_banned": "Questo account è bloccato.",
+    "uploads_admin_only": "Per ora solo gli amministratori possono caricare file.",
+    "file_unsupported": "Questo tipo di file non è supportato. Immagini: JPEG, PNG, GIF, WebP, AVIF. Documenti: PDF. Testo UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM, MOV, MKV, AVI, 3GP. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archivi: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
+    "file_executable_zip": "I file zip con queste estensioni non sono accettati, perché verrebbero scaricati come app, script o pagine web: {extensions}.",
+    "file_unreadable_image": "Impossibile leggere questa immagine.",
+    "file_unreadable_video": "Impossibile leggere questo video.",
+    "file_unreadable_audio": "Impossibile leggere questo file audio.",
+    "file_too_large": "Il file è troppo grande per il suo tipo.",
+    "storage_full": "Lo spazio di archiviazione è pieno. Riprova più tardi.",
+    "upload_expired": "Questo caricamento è scaduto o è stato rimosso.",
+    "upload_in_progress": "Questo file è già in fase di caricamento.",
+    "upload_offset_required": "Serve un Upload-Offset valido.",
+    "chunk_too_large": "Il blocco è troppo grande.",
+    "chunk_offset_mismatch": "La posizione non corrisponde ai byte ricevuti.",
+    "chunk_past_declared_size": "Il blocco supera la dimensione dichiarata.",
+    "chunk_over_length": "Il blocco è più lungo del suo Content-Length.",
+    "chunk_length_mismatch": "Il blocco non corrisponde al suo Content-Length.",
+    "content_length_required": "Il Content-Length è obbligatorio.",
+    "content_length_invalid": "Content-Length non valido.",
+    "body_too_large": "Il corpo della richiesta è troppo grande.",
+    "too_many_attempts": "Troppi tentativi. Riprova più tardi.",
+    "wrong_password": "Password errata.",
+    "too_many_reports": "Troppe segnalazioni. Riprova più tardi.",
+    "report_invalid": "Segnalazione non valida.",
+    "too_long": "Al massimo {max} caratteri.",
+    "url_required": "Inserisci un URL.",
+    "url_invalid": "Inserisci un URL valido.",
+    "url_scheme": "Sono consentiti solo URL http e https.",
+    "url_credentials": "Gli URL con nome utente o password non sono consentiti.",
+    "url_own_host": "I link a questo sito non sono consentiti.",
+    "password_required": "Inserisci una password.",
+    "paste_required": "Inserisci del testo.",
+    "paste_too_large": "Al massimo {maxBytes}.",
+    "expiry_date_required": "Scegli una data e un’ora.",
+    "report_key_invalid": "Inserisci un URL breve o la sua chiave.",
+    "report_reason_required": "Scegli un motivo.",
+    "report_details_required": "Descrivi il problema.",
+    "email_invalid": "Inserisci un indirizzo email valido.",
+    "file_required": "Scegli un file.",
+    "file_empty": "Il file è vuoto.",
+    "file_over_limit": "Questo file è troppo grande (massimo {maxBytes})."
+  },
   "index": {
     "seo": {
       "title": "Ephemeral: link brevi e testi che scadono",
@@ -113,7 +163,6 @@
     "send": "Invia segnalazione",
     "writeTo": "Puoi anche scrivere a {email} indicando l’URL breve e il motivo.",
     "errors": {
-      "tooMany": "Troppe segnalazioni dalla tua rete. Riprova tra un’ora.",
       "generic": "Qualcosa è andato storto. Riprova, oppure scrivi all’indirizzo qui sotto."
     }
   },
@@ -191,11 +240,7 @@
       "paste": "Questo testo è protetto da password",
       "file": "Questo file è protetto da password"
     },
-    "unlock": "Sblocca",
-    "errors": {
-      "wrongPassword": "Password errata.",
-      "tooManyAttempts": "Troppi tentativi. Riprova più tardi."
-    }
+    "unlock": "Sblocca"
   },
   "terms": {
     "seo": {
@@ -282,14 +327,7 @@
     "protectedNote": "Chiunque abbia l’indirizzo sbloccato del file può aprirlo per un massimo di 4 ore.",
     "uploading": "Caricamento… {percent}",
     "retrying": "Nuovo tentativo… {percent}",
-    "submit": "Carica file",
-    "errors": {
-      "choose": "Scegli un file.",
-      "empty": "Il file è vuoto.",
-      "tooLarge": "Questo file è troppo grande (massimo {size}).",
-      "unsupported": "Questo tipo di file non è supportato. Immagini: JPEG, PNG, GIF, WebP, AVIF. Documenti: PDF. Testo UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM, MOV, MKV, AVI, 3GP. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archivi: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
-      "storageFull": "Lo spazio di archiviazione è pieno. Riprova più tardi."
-    }
+    "submit": "Carica file"
   },
   "passwordField": {
     "enable": "Proteggi con password",

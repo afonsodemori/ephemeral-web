@@ -115,6 +115,14 @@ describe('Report Abuse', async () => {
     const res = await report({ ...valid, ...input });
 
     expect(res.status).toBe(400);
+    // #106: a code next to the zod issues it always sent, whose messages are `errors.*` keys.
+    expect(JSON.parse(res.body)).toMatchObject({
+      message: 'Invalid report.',
+      data: {
+        code: 'report_invalid',
+        issues: [expect.objectContaining({ message: expect.stringMatching(/^errors\./) })],
+      },
+    });
     expect(countReports()).toBe(before);
   });
 
@@ -131,10 +139,11 @@ describe('Report Abuse', async () => {
 
   it('answers 429 after 5 reports from one address in an hour', async () => {
     const ip = nextIp();
-    const statuses: number[] = [];
-    for (let i = 0; i < 6; i++) statuses.push((await report({ ...valid, itemKey: 'Burst01' }, ip)).status);
+    const responses = [];
+    for (let i = 0; i < 6; i++) responses.push(await report({ ...valid, itemKey: 'Burst01' }, ip));
 
-    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    expect(responses.map((res) => res.status)).toEqual([200, 200, 200, 200, 200, 429]);
+    expect(JSON.parse(responses[5]!.body).data).toEqual({ code: 'too_many_reports' });
     expect(reportsFor('Burst01')).toHaveLength(5);
     // Another address is not affected.
     expect((await report({ ...valid, itemKey: 'Burst01' })).status).toBe(200);

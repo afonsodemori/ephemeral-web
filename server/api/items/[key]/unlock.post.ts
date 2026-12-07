@@ -24,7 +24,7 @@ export default defineEventHandler(async (event): Promise<UnlockedItem> => {
   const underKeyLimit = perKeyLimiter.hit(`${ip} ${key}`);
   const underIpLimit = perIpLimiter.hit(ip);
   if (!underKeyLimit || !underIpLimit) {
-    throw createError({ status: 429, message: 'Too many attempts. Try again later.' });
+    throw apiError(429, 'too_many_attempts');
   }
 
   assertBodySize(event, MAX_BODY_BYTES);
@@ -39,7 +39,7 @@ export default defineEventHandler(async (event): Promise<UnlockedItem> => {
   }
 
   if (!(await verifyPassword(item.passwordHash, password))) {
-    throw createError({ status: 403, message: 'Wrong password.' });
+    throw apiError(403, 'wrong_password');
   }
 
   // A live item always has its payload; treat a missing one as gone rather than crash.

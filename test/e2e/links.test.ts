@@ -100,20 +100,27 @@ describe('POST /api/links', async () => {
   });
 
   it.each([
-    ['never', { expiry: 'never' }, 'Permanent content is not allowed.'],
-    ['an admin-only preset', { expiry: '1mo' }, 'Content can expire in at most 7 days.'],
+    ['never', { expiry: 'never' }, 'Permanent content is not allowed.', { code: 'expiry_never_not_allowed' }],
+    [
+      'an admin-only preset',
+      { expiry: '1mo' },
+      'Content can expire in at most 7 days.',
+      { code: 'expiry_too_long', params: { maxMs: 7 * DAY_MS } },
+    ],
     [
       'a custom time past 7 days',
       { expiry: 'custom', expiresAt: new Date(Date.now() + 8 * DAY_MS).toISOString() },
       'Choose a time between 30 minutes and 7 days from now.',
+      { code: 'expiry_out_of_range', params: { minMs: 30 * 60 * 1000, maxMs: 7 * DAY_MS } },
     ],
-  ])('refuses a user %s with 400', async (_, expiry, message) => {
+  ])('refuses a user %s with 400, an English message and a code', async (_, expiry, message, data) => {
     const { cookie, user } = await testLogin(11);
 
     const res = await createWithExpiry(cookie, expiry);
 
     expect(res.status).toBe(400);
-    expect(JSON.parse(res.body).message).toBe(message);
+    expect(JSON.parse(res.body)).toMatchObject({ message, data });
+    expect(JSON.parse(res.body).data).toEqual(data);
     expect(countItems(user.id)).toBe(0);
   });
 
@@ -160,10 +167,12 @@ describe('POST /api/links', async () => {
       expect(redirect.headers.location).toBe('https://example.com/custom');
     });
 
+    // A key of the wrong shape fails the schema: h3's own 400 lists the zod issues, whose messages
+    // are keys (#106). One too short for the role fails the server's check, with its English message.
     it.each([
       ['5 chars', 'abcde', 'At least 6 characters.'],
-      ['a dot', 'abc.def', 'Use only letters, digits, - and _ (at most 32).'],
-      ['33 chars', 'a'.repeat(33), 'Use only letters, digits, - and _ (at most 32).'],
+      ['a dot', 'abc.def', 'errors.custom_key_chars'],
+      ['33 chars', 'a'.repeat(33), 'errors.custom_key_chars'],
     ])('refuses a user %s with 400', async (_, customKey, message) => {
       const { cookie, user } = await testLogin(31);
 
@@ -172,6 +181,18 @@ describe('POST /api/links', async () => {
       expect(res.status).toBe(400);
       expect(res.body).toContain(message);
       expect(countItems(user.id)).toBe(0);
+    });
+
+    // #106: the server's own check (a valid shape, too short for a user) answers with its code.
+    it('gives a too-short key its code and the minimum', async () => {
+      const { cookie } = await testLogin(31);
+
+      const res = await createWithKey(cookie, 'abcde');
+
+      expect(JSON.parse(res.body)).toMatchObject({
+        message: 'At least 6 characters.',
+        data: { code: 'custom_key_too_short', params: { min: 6 } },
+      });
     });
 
     it('lets an admin choose a 1-char key', async () => {
@@ -199,7 +220,10 @@ describe('POST /api/links', async () => {
       const res = await createWithKey(cookie, key);
 
       expect(res.status).toBe(409);
-      expect(JSON.parse(res.body).message).toBe('This short URL is already taken. Try another one.');
+      expect(JSON.parse(res.body)).toMatchObject({
+        message: 'This short URL is already taken. Try another one.',
+        data: { code: 'custom_key_taken' },
+      });
       expect(countItems(user.id)).toBe(0);
     });
   });
@@ -224,6 +248,10 @@ describe('POST /api/links', async () => {
     const res = await createLink('https://example.com', cookie);
 
     expect(res.status).toBe(429);
+    expect(JSON.parse(res.body)).toMatchObject({
+      message: 'Quota reached: at most 100 items per 24 hours.',
+      data: { code: 'quota_reached', params: { limit: 100, windowMs: DAY_MS } },
+    });
     expect(countItems(user.id)).toBe(100);
   });
 
@@ -244,6 +272,7 @@ describe('POST /api/links', async () => {
     const res = await createLink('https://example.com', cookie);
 
     expect(res.status).toBe(403);
+    expect(JSON.parse(res.body).data).toEqual({ code: 'account_banned' });
   });
 
   it('does not exist on the short host', async () => {

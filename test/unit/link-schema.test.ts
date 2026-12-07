@@ -64,6 +64,32 @@ describe('link schema', () => {
     expect(schema.safeParse({ url }).success).toBe(false);
   });
 
+  // #106: messages are keys the form translates (app/utils/form-validation.ts), never English.
+  it.each([
+    ['', 'errors.url_required'],
+    ['example.com', 'errors.url_invalid'],
+    ['javascript:alert(1)', 'errors.url_scheme'],
+    ['https://user:pass@example.com', 'errors.url_credentials'],
+    ['https://fns.example/abc1234', 'errors.url_own_host'],
+    [urlOfLength(LINK_URL_MAX + 1), 'errors.too_long'],
+  ])('says why %j is refused with a message key', (url, key) => {
+    expect(schema.safeParse({ url }).error?.issues[0]).toMatchObject({ path: ['url'], message: key });
+  });
+
+  it('carries the URL limit in the issue, for the message', () => {
+    expect(schema.safeParse({ url: urlOfLength(LINK_URL_MAX + 1) }).error?.issues[0]).toMatchObject({
+      code: 'too_big',
+      maximum: LINK_URL_MAX,
+    });
+  });
+
+  it('asks for the custom time with a message key', () => {
+    expect(schema.safeParse({ url: 'https://example.com', expiry: 'custom' }).error?.issues[0]).toMatchObject({
+      path: ['expiresAt'],
+      message: 'errors.expiry_date_required',
+    });
+  });
+
   describe('password', () => {
     it('is optional', () => {
       expect(schema.parse({ url: 'https://example.com' })).not.toHaveProperty('password');
@@ -75,6 +101,13 @@ describe('link schema', () => {
 
     it.each(['', '   ', 'a'.repeat(129)])('rejects %j', (password) => {
       expect(schema.safeParse({ url: 'https://example.com', password }).success).toBe(false);
+    });
+
+    it.each([
+      ['  ', 'errors.password_required'],
+      ['a'.repeat(129), 'errors.too_long'],
+    ])('says why %j is refused with a message key', (password, key) => {
+      expect(schema.safeParse({ url: 'https://example.com', password }).error?.issues[0]?.message).toBe(key);
     });
   });
 
@@ -91,6 +124,14 @@ describe('link schema', () => {
 
     it.each(['', 'a.b', 'a b', 'a'.repeat(33)])('rejects %j', (customKey) => {
       expect(schema.safeParse({ url: 'https://example.com', customKey }).success).toBe(false);
+    });
+
+    it('says why with a message key and the maximum length as a param', () => {
+      expect(schema.safeParse({ url: 'https://example.com', customKey: 'a.b' }).error?.issues[0]).toMatchObject({
+        path: ['customKey'],
+        message: 'errors.custom_key_chars',
+        params: { max: 32 },
+      });
     });
   });
 });

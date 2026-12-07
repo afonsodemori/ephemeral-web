@@ -46,6 +46,56 @@
       "checkFields": "Revisa els camps i torna-ho a provar."
     }
   },
+  "errors": {
+    "quota_reached": "Has arribat al límit: com a màxim {limit} elements cada {windowMs}.",
+    "expiry_never_not_allowed": "No es permet el contingut permanent.",
+    "expiry_too_long": "El contingut pot caducar com a màxim d’aquí a {maxMs}.",
+    "expiry_out_of_range": "Tria un moment entre {minMs} i {maxMs} a partir d’ara.",
+    "custom_key_chars": "Fes servir només lletres, xifres, - i _ (com a màxim {max}).",
+    "custom_key_too_short": "Com a mínim {min} caràcters.",
+    "custom_key_taken": "Aquesta URL curta ja està agafada. Prova’n una altra.",
+    "account_banned": "Aquest compte està bloquejat.",
+    "uploads_admin_only": "De moment, només els administradors poden pujar fitxers.",
+    "file_unsupported": "Aquest tipus de fitxer no és compatible. Imatges: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. Text UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Vídeo: MP4, WebM, MOV, MKV, AVI, 3GP. Àudio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Arxius comprimits: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
+    "file_executable_zip": "No s’accepten fitxers zip amb aquestes extensions, perquè es baixarien com a aplicacions, scripts o pàgines web: {extensions}.",
+    "file_unreadable_image": "No s’ha pogut llegir aquesta imatge.",
+    "file_unreadable_video": "No s’ha pogut llegir aquest vídeo.",
+    "file_unreadable_audio": "No s’ha pogut llegir aquest fitxer d’àudio.",
+    "file_too_large": "El fitxer és massa gran per al seu tipus.",
+    "storage_full": "L’emmagatzematge és ple. Torna-ho a provar més tard.",
+    "upload_expired": "Aquesta pujada ha caducat o s’ha eliminat.",
+    "upload_in_progress": "Aquest fitxer ja s’està pujant.",
+    "upload_offset_required": "Cal un Upload-Offset vàlid.",
+    "chunk_too_large": "El fragment és massa gran.",
+    "chunk_offset_mismatch": "La posició no coincideix amb els bytes rebuts.",
+    "chunk_past_declared_size": "El fragment supera la mida declarada.",
+    "chunk_over_length": "El fragment és més llarg que el seu Content-Length.",
+    "chunk_length_mismatch": "El fragment no coincideix amb el seu Content-Length.",
+    "content_length_required": "Cal el Content-Length.",
+    "content_length_invalid": "Content-Length no vàlid.",
+    "body_too_large": "El cos de la petició és massa gran.",
+    "too_many_attempts": "Massa intents. Torna-ho a provar més tard.",
+    "wrong_password": "Contrasenya incorrecta.",
+    "too_many_reports": "Massa denúncies. Torna-ho a provar més tard.",
+    "report_invalid": "Denúncia no vàlida.",
+    "too_long": "Com a màxim {max} caràcters.",
+    "url_required": "Escriu una URL.",
+    "url_invalid": "Escriu una URL vàlida.",
+    "url_scheme": "Només es permeten URL http i https.",
+    "url_credentials": "No es permeten URL amb usuari o contrasenya.",
+    "url_own_host": "No es permeten enllaços a aquest lloc.",
+    "password_required": "Escriu una contrasenya.",
+    "paste_required": "Escriu algun text.",
+    "paste_too_large": "Com a màxim {maxBytes}.",
+    "expiry_date_required": "Tria una data i una hora.",
+    "report_key_invalid": "Escriu una URL curta o la seva clau.",
+    "report_reason_required": "Tria un motiu.",
+    "report_details_required": "Descriu el problema.",
+    "email_invalid": "Escriu una adreça de correu electrònic vàlida.",
+    "file_required": "Tria un fitxer.",
+    "file_empty": "El fitxer és buit.",
+    "file_over_limit": "Aquest fitxer és massa gran (màxim {maxBytes})."
+  },
   "index": {
     "seo": {
       "title": "Ephemeral: enllaços curts i textos que caduquen",
@@ -113,7 +163,6 @@
     "send": "Envia la denúncia",
     "writeTo": "També pots escriure a {email} amb la URL curta i el motiu.",
     "errors": {
-      "tooMany": "Massa denúncies des de la teva xarxa. Torna-ho a provar d’aquí a una hora.",
       "generic": "Alguna cosa ha anat malament. Torna-ho a provar, o escriu a l’adreça de sota."
     }
   },
@@ -191,11 +240,7 @@
       "paste": "Aquest text està protegit amb contrasenya",
       "file": "Aquest fitxer està protegit amb contrasenya"
     },
-    "unlock": "Desbloqueja",
-    "errors": {
-      "wrongPassword": "Contrasenya incorrecta.",
-      "tooManyAttempts": "Massa intents. Torna-ho a provar més tard."
-    }
+    "unlock": "Desbloqueja"
   },
   "terms": {
     "seo": {
@@ -282,14 +327,7 @@
     "protectedNote": "Qualsevol persona amb l’adreça desbloquejada del fitxer el pot obrir durant un màxim de 4 hores.",
     "uploading": "S’està pujant… {percent}",
     "retrying": "S’està tornant a provar… {percent}",
-    "submit": "Puja el fitxer",
-    "errors": {
-      "choose": "Tria un fitxer.",
-      "empty": "El fitxer és buit.",
-      "tooLarge": "Aquest fitxer és massa gran (màxim {size}).",
-      "unsupported": "Aquest tipus de fitxer no és compatible. Imatges: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. Text UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Vídeo: MP4, WebM, MOV, MKV, AVI, 3GP. Àudio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Arxius comprimits: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
-      "storageFull": "L’emmagatzematge és ple. Torna-ho a provar més tard."
-    }
+    "submit": "Puja el fitxer"
   },
   "passwordField": {
     "enable": "Protegeix amb contrasenya",

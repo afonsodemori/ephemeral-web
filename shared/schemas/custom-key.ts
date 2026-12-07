@@ -1,8 +1,17 @@
 import { z } from 'zod';
-import { CUSTOM_KEY_CHARS_MESSAGE, KEY_PATTERN } from '../utils/keys';
+import { errorKey } from '../utils/error-codes';
+import { CUSTOM_KEY_CHARS_ERROR, KEY_PATTERN } from '../utils/keys';
 
 // The chosen-key field of every create form. Checks the shape only: the role's
 // minimum length is checked on the server by customKeyError().
+// Messages are `errors.*` keys the forms translate (app/utils/form-validation.ts).
 // Pure module: no Nuxt auto-imports.
 
-export const customKeyField = z.string().trim().regex(KEY_PATTERN, CUSTOM_KEY_CHARS_MESSAGE);
+/** A refinement, not `.regex()`: only a refinement's issue carries `params` (the maximum length). */
+export const customKeyField = z
+  .string()
+  .trim()
+  .refine((value) => KEY_PATTERN.test(value), {
+    message: errorKey(CUSTOM_KEY_CHARS_ERROR.code),
+    params: CUSTOM_KEY_CHARS_ERROR.params,
+  });

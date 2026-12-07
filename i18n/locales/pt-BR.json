@@ -46,6 +46,56 @@
       "checkFields": "Verifique os campos e tente novamente."
     }
   },
+  "errors": {
+    "quota_reached": "Limite atingido: no máximo {limit} itens a cada {windowMs}.",
+    "expiry_never_not_allowed": "Conteúdo permanente não é permitido.",
+    "expiry_too_long": "O conteúdo pode expirar em no máximo {maxMs}.",
+    "expiry_out_of_range": "Escolha um horário entre {minMs} e {maxMs} a partir de agora.",
+    "custom_key_chars": "Use apenas letras, números, - e _ (no máximo {max}).",
+    "custom_key_too_short": "Pelo menos {min} caracteres.",
+    "custom_key_taken": "Esta URL curta já está em uso. Tente outra.",
+    "account_banned": "Esta conta está bloqueada.",
+    "uploads_admin_only": "Por enquanto, só administradores podem enviar arquivos.",
+    "file_unsupported": "Este tipo de arquivo não é aceito. Imagens: JPEG, PNG, GIF, WebP, AVIF. Documentos: PDF. Texto UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Vídeo: MP4, WebM, MOV, MKV, AVI, 3GP. Áudio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Arquivos compactados: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
+    "file_executable_zip": "Arquivos zip com estas extensões não são aceitos, porque seriam baixados como apps, scripts ou páginas web: {extensions}.",
+    "file_unreadable_image": "Não foi possível ler esta imagem.",
+    "file_unreadable_video": "Não foi possível ler este vídeo.",
+    "file_unreadable_audio": "Não foi possível ler este arquivo de áudio.",
+    "file_too_large": "O arquivo é grande demais para o seu tipo.",
+    "storage_full": "O armazenamento está cheio. Tente novamente mais tarde.",
+    "upload_expired": "Este envio expirou ou foi removido.",
+    "upload_in_progress": "Este arquivo já está sendo enviado.",
+    "upload_offset_required": "É necessário um Upload-Offset válido.",
+    "chunk_too_large": "O bloco é grande demais.",
+    "chunk_offset_mismatch": "A posição não corresponde aos bytes recebidos.",
+    "chunk_past_declared_size": "O bloco ultrapassa o tamanho declarado.",
+    "chunk_over_length": "O bloco é maior que o seu Content-Length.",
+    "chunk_length_mismatch": "O bloco não corresponde ao seu Content-Length.",
+    "content_length_required": "O Content-Length é obrigatório.",
+    "content_length_invalid": "Content-Length inválido.",
+    "body_too_large": "O corpo da requisição é grande demais.",
+    "too_many_attempts": "Tentativas demais. Tente novamente mais tarde.",
+    "wrong_password": "Senha incorreta.",
+    "too_many_reports": "Denúncias demais. Tente novamente mais tarde.",
+    "report_invalid": "Denúncia inválida.",
+    "too_long": "No máximo {max} caracteres.",
+    "url_required": "Digite uma URL.",
+    "url_invalid": "Digite uma URL válida.",
+    "url_scheme": "Só são permitidas URLs http e https.",
+    "url_credentials": "URLs com usuário ou senha não são permitidas.",
+    "url_own_host": "Links para este site não são permitidos.",
+    "password_required": "Digite uma senha.",
+    "paste_required": "Digite algum texto.",
+    "paste_too_large": "No máximo {maxBytes}.",
+    "expiry_date_required": "Escolha uma data e um horário.",
+    "report_key_invalid": "Digite uma URL curta ou a chave dela.",
+    "report_reason_required": "Escolha um motivo.",
+    "report_details_required": "Descreva o problema.",
+    "email_invalid": "Digite um endereço de e-mail válido.",
+    "file_required": "Escolha um arquivo.",
+    "file_empty": "O arquivo está vazio.",
+    "file_over_limit": "Este arquivo é grande demais (máximo de {maxBytes})."
+  },
   "index": {
     "seo": {
       "title": "Ephemeral: links curtos e textos que expiram",
@@ -113,7 +163,6 @@
     "send": "Enviar denúncia",
     "writeTo": "Você também pode escrever para {email} com a URL curta e o motivo.",
     "errors": {
-      "tooMany": "Denúncias demais vindas da sua rede. Tente novamente em uma hora.",
       "generic": "Algo deu errado. Tente novamente ou escreva para o endereço abaixo."
     }
   },
@@ -191,11 +240,7 @@
       "paste": "Este texto está protegido por senha",
       "file": "Este arquivo está protegido por senha"
     },
-    "unlock": "Desbloquear",
-    "errors": {
-      "wrongPassword": "Senha incorreta.",
-      "tooManyAttempts": "Tentativas demais. Tente novamente mais tarde."
-    }
+    "unlock": "Desbloquear"
   },
   "terms": {
     "seo": {
@@ -282,14 +327,7 @@
     "protectedNote": "Qualquer pessoa com o endereço desbloqueado do arquivo pode abri-lo por até 4 horas.",
     "uploading": "Enviando… {percent}",
     "retrying": "Tentando de novo… {percent}",
-    "submit": "Enviar arquivo",
-    "errors": {
-      "choose": "Escolha um arquivo.",
-      "empty": "O arquivo está vazio.",
-      "tooLarge": "Este arquivo é grande demais (máximo de {size}).",
-      "unsupported": "Este tipo de arquivo não é aceito. Imagens: JPEG, PNG, GIF, WebP, AVIF. Documentos: PDF. Texto UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Vídeo: MP4, WebM, MOV, MKV, AVI, 3GP. Áudio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Arquivos compactados: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
-      "storageFull": "O armazenamento está cheio. Tente novamente mais tarde."
-    }
+    "submit": "Enviar arquivo"
   },
   "passwordField": {
     "enable": "Proteger com senha",

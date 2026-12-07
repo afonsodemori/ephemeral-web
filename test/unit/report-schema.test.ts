@@ -72,4 +72,17 @@ describe('report schema', () => {
   ])('rejects %s', (_, input) => {
     expect(parse(input).success).toBe(false);
   });
+
+  // #106: messages are keys the form translates.
+  it.each([
+    ['itemKey', { itemKey: 'not a link' }, 'errors.report_key_invalid'],
+    ['reason', { reason: undefined }, 'errors.report_reason_required'],
+    ['reason', { reason: 'rude' }, 'errors.report_reason_required'],
+    ['details', { details: '  \n ' }, 'errors.report_details_required'],
+    ['details', { details: 'a'.repeat(REPORT_DETAILS_MAX + 1) }, 'errors.too_long'],
+    ['reporterEmail', { reporterEmail: 'nope' }, 'errors.email_invalid'],
+    ['reporterEmail', { reporterEmail: `${'a'.repeat(250)}@x.io` }, 'errors.too_long'],
+  ])('says why %s is refused with a message key', (field, input, key) => {
+    expect(parse(input).error?.issues[0]).toMatchObject({ path: [field], message: key });
+  });
 });

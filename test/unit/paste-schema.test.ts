@@ -63,6 +63,15 @@ describe('paste schema', () => {
     expect(ok(content)).toBe(false);
   });
 
+  // #106: messages are keys the form translates, the size cap a param of the message.
+  it('says why with a message key', () => {
+    expect(pasteSchema.safeParse({ content: ' \n' }).error?.issues[0]?.message).toBe('errors.paste_required');
+    expect(pasteSchema.safeParse({ content: 'a'.repeat(PASTE_MAX_BYTES + 1) }).error?.issues[0]).toMatchObject({
+      message: 'errors.paste_too_large',
+      params: { maxBytes: PASTE_MAX_BYTES },
+    });
+  });
+
   describe('password', () => {
     it('is optional', () => {
       expect(pasteSchema.parse({ content: 'x' })).not.toHaveProperty('password');

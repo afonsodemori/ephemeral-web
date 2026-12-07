@@ -38,16 +38,19 @@ describe('checkChunk', () => {
   });
 
   it('refuses a chunk larger than the chunk size with 413', () => {
-    expect(checkChunk({ ...base, length: 65 })).toMatchObject({ status: 413 });
+    expect(checkChunk({ ...base, length: 65 })).toEqual({ status: 413, code: 'chunk_too_large' });
   });
 
   it('refuses a wrong offset with 409 and the offset to continue from', () => {
-    expect(checkChunk({ ...base, offset: 90 })).toMatchObject({ status: 409, offset: 100 });
+    expect(checkChunk({ ...base, offset: 90 })).toEqual({ status: 409, code: 'chunk_offset_mismatch', offset: 100 });
     expect(checkChunk({ ...base, offset: 150 })).toMatchObject({ status: 409, offset: 100 });
   });
 
   it('refuses a chunk past the declared size with 400', () => {
-    expect(checkChunk({ ...base, offset: 951, current: 951 })).toMatchObject({ status: 400 });
+    expect(checkChunk({ ...base, offset: 951, current: 951 })).toEqual({
+      status: 400,
+      code: 'chunk_past_declared_size',
+    });
     expect(checkChunk({ ...base, offset: 950, current: 950, length: 51 })).toMatchObject({ status: 400 });
   });
 

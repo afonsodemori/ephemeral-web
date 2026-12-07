@@ -2,6 +2,8 @@
 // project) and user-chosen keys (#61). Broader than what `generateKey` produces
 // (random base62, 7–8 chars). Pure module: no Nuxt auto-imports.
 
+import type { ErrorDetail } from './error-codes';
+
 /** Accepted key characters and length, for building path regexes. */
 export const KEY_CHARS = '[0-9A-Za-z_-]{1,32}';
 
@@ -16,8 +18,11 @@ export const CUSTOM_KEY_MIN_USER = 6;
 export const CUSTOM_KEY_MIN_ADMIN = 1;
 export const CUSTOM_KEY_MAX = 32;
 
-export const CUSTOM_KEY_CHARS_MESSAGE = `Use only letters, digits, - and _ (at most ${CUSTOM_KEY_MAX}).`;
-export const CUSTOM_KEY_TAKEN_MESSAGE = 'This short URL is already taken. Try another one.';
+/** A chosen key with other characters, or longer than `CUSTOM_KEY_MAX`. The schema's check too. */
+export const CUSTOM_KEY_CHARS_ERROR = {
+  code: 'custom_key_chars',
+  params: { max: CUSTOM_KEY_MAX },
+} as const satisfies ErrorDetail;
 
 export function customKeyMinLength(isAdmin: boolean): number {
   return isAdmin ? CUSTOM_KEY_MIN_ADMIN : CUSTOM_KEY_MIN_USER;
@@ -25,11 +30,11 @@ export function customKeyMinLength(isAdmin: boolean): number {
 
 /**
  * Why a chosen key isn't allowed for this role, or null if it is. Case-sensitive,
- * like generated keys. Whether it's taken is only known at insert time.
+ * like generated keys. Whether it's taken (`custom_key_taken`) is only known at insert time.
  */
-export function customKeyError(key: string, isAdmin: boolean): string | null {
-  if (!isValidKey(key)) return CUSTOM_KEY_CHARS_MESSAGE;
+export function customKeyError(key: string, isAdmin: boolean): ErrorDetail | null {
+  if (!isValidKey(key)) return CUSTOM_KEY_CHARS_ERROR;
   const min = customKeyMinLength(isAdmin);
-  if (key.length < min) return `At least ${min} characters.`;
+  if (key.length < min) return { code: 'custom_key_too_short', params: { min } };
   return null;
 }

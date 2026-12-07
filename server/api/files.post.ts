@@ -9,7 +9,7 @@ const MAX_BODY_BYTES = 16 * 1024;
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
   if (!isAdmin(user)) {
-    throw createError({ status: 403, message: 'File uploads are limited to admins for now.' });
+    throw apiError(403, 'uploads_admin_only');
   }
 
   assertBodySize(event, MAX_BODY_BYTES);

@@ -28,7 +28,10 @@ describe('POST /api/files when the disk is nearly full', async () => {
     });
 
     expect(res.status).toBe(507);
-    expect(JSON.parse(res.body).message).toBe('Storage is full. Try again later.');
+    expect(JSON.parse(res.body)).toMatchObject({
+      message: 'Storage is full. Try again later.',
+      data: { code: 'storage_full' },
+    });
     // No key was reserved.
     const again = await request('/full-disk', { host: hosts.short });
     expect(again.status).toBe(404);

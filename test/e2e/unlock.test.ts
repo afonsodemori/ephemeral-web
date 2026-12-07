@@ -319,6 +319,7 @@ describe('password-protected items', async () => {
       const res = await unlock(key, 'wrong-password');
 
       expect(res.status).toBe(403);
+      expect(JSON.parse(res.body)).toMatchObject({ message: 'Wrong password.', data: { code: 'wrong_password' } });
       expect(res.body).not.toContain(TEXT);
     });
 
@@ -355,6 +356,10 @@ describe('password-protected items', async () => {
       const limited = await unlock(key, PASSWORD, ip);
 
       expect(limited.status).toBe(429);
+      expect(JSON.parse(limited.body)).toMatchObject({
+        message: 'Too many attempts. Try again later.',
+        data: { code: 'too_many_attempts' },
+      });
       expect(limited.body).not.toContain(TEXT);
       // Another IP still gets through.
       expect((await unlock(key, PASSWORD)).status).toBe(200);

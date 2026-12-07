@@ -1,6 +1,8 @@
 // Chunked uploads: the checks a PATCH must pass before its body is read.
 // Spec: docs/specs/files.md (Upload protocol). Pure, kept free of Nitro auto-imports so unit tests can import it.
 
+import type { ErrorCode } from '../../shared/utils/error-codes';
+
 /**
  * A byte count from a header (`Content-Length`, `Upload-Offset`): digits only,
  * a safe integer. Undefined when the header is missing, null when it's malformed.
@@ -27,7 +29,8 @@ export interface ChunkRequest {
 
 export type ChunkRefusal = {
   status: 400 | 409 | 413;
-  message: string;
+  /** Answered with apiError(). */
+  code: ErrorCode;
   /** Set on 409: the offset to continue from, sent back in `Upload-Offset`. */
   offset?: number;
 };
@@ -39,13 +42,13 @@ export type ChunkRefusal = {
  */
 export function checkChunk({ offset, length, current, declared, chunkSize }: ChunkRequest): ChunkRefusal | null {
   if (length > chunkSize) {
-    return { status: 413, message: 'The chunk is too large.' };
+    return { status: 413, code: 'chunk_too_large' };
   }
   if (offset !== current) {
-    return { status: 409, message: "The offset doesn't match the bytes received.", offset: current };
+    return { status: 409, code: 'chunk_offset_mismatch', offset: current };
   }
   if (offset + length > declared) {
-    return { status: 400, message: 'The chunk goes past the declared size.' };
+    return { status: 400, code: 'chunk_past_declared_size' };
   }
   return null;
 }
