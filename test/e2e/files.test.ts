@@ -38,7 +38,8 @@ const MAX_FILE_BYTES = 500 * 1024 * 1024;
 const CHUNK = 64 * 1024;
 const TEXT_MAX_BYTES = 5 * 1024 * 1024;
 const CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
-const MEDIA_CSP = "sandbox; default-src 'none'; media-src 'self'; frame-ancestors 'none'";
+// No `sandbox`: Safari's media document needs its own script (docs/decisions.md, 2026-12-07).
+const MEDIA_CSP = "default-src 'none'; media-src 'self'; frame-ancestors 'none'";
 const MARKDOWN_CSP =
   "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 const MARKDOWN_RENDER_MAX_BYTES = 1024 * 1024;
@@ -775,6 +776,7 @@ describe('file uploads', async () => {
       const served = await content(key);
       expect(served.headers['content-type']).toBe('video/webm');
       expect(served.headers['content-security-policy']).toBe(MEDIA_CSP);
+      expect(served.headers['content-security-policy']).not.toContain('sandbox');
       // The policy follows the class, whether the file is opened or downloaded.
       expect((await content(key, 'GET', '?download')).headers['content-security-policy']).toBe(MEDIA_CSP);
     });

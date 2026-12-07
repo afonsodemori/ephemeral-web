@@ -17,12 +17,15 @@ import { renderMarkdownPage } from './markdown-page';
 export const CONTENT_SECURITY_POLICY = "sandbox; default-src 'none'; frame-ancestors 'none'";
 
 /**
- * Video and audio: the same, plus `media-src 'self'`. Opened directly, the file becomes a media
- * document whose player fetches its own URL again (Range requests to seek, or to reach an MP4's
- * `moov` box at the end), and that document inherits this header: without it, the browser blocks
- * those fetches and the file doesn't play. Still no scripts and never framed (docs/decisions.md, 2026-12-07).
+ * Video and audio: no subresources but `media-src 'self'`, never framed, and no `sandbox`. Opened
+ * directly, the file becomes a media document that inherits this header. Its player fetches its own
+ * URL again (Range requests to seek, or to reach an MP4's `moov` box at the end), which needs
+ * `media-src 'self'`. Safari builds that document's player with a script of its own, which `sandbox`
+ * blocks, so the file wouldn't play there. The browser makes the document itself (`nosniff`, a
+ * `video/*` or `audio/*` type), and `default-src 'none'` still blocks every page script
+ * (docs/decisions.md, 2026-12-07).
  */
-export const MEDIA_CONTENT_SECURITY_POLICY = "sandbox; default-src 'none'; media-src 'self'; frame-ancestors 'none'";
+export const MEDIA_CONTENT_SECURITY_POLICY = "default-src 'none'; media-src 'self'; frame-ancestors 'none'";
 
 /**
  * A rendered Markdown page: still no scripts and no subresources, but its inline `<style>` applies
