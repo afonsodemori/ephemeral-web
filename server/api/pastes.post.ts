@@ -5,7 +5,7 @@ export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
   assertBodySize(event, MAX_JSON_BODY_BYTES);
   const config = useRuntimeConfig(event).public;
-  const { content, customKey, password, ...expiry } = await readValidatedBody(event, pasteSchema.parse);
+  const { content, markdown, customKey, password, ...expiry } = await readValidatedBody(event, pasteSchema.parse);
   // Hashed before the quota check: nothing may await between the check and the insert.
   const passwordHash = password ? await hashPassword(password) : null;
 
@@ -20,6 +20,7 @@ export default defineEventHandler(async (event) => {
     {
       kind: 'paste',
       content,
+      markdown: markdown ?? false,
       passwordHash,
       createdBy: user.id,
       createdAt: now,

@@ -22,6 +22,15 @@ export interface VideoInfo {
   posterUrl: string | null;
 }
 
+/**
+ * The start of a text file (#102), shown escaped on the view page: at most `TEXT_PREVIEW_MAX_BYTES`,
+ * cut at a character boundary. `truncated` when the file is longer.
+ */
+export interface TextPreview {
+  text: string;
+  truncated: boolean;
+}
+
 /** An item as `GET /api/items` lists it on the dashboard. */
 export interface DashboardItem {
   key: string;
@@ -66,7 +75,15 @@ export type ViewItem =
       unlocked?: UnlockedItem;
     })
   | (ViewMeta & { kind: 'link'; protected: false; targetUrl: string })
-  | (ViewMeta & { kind: 'paste'; protected: false; content: string })
+  | (ViewMeta & {
+      kind: 'paste';
+      protected: false;
+      content: string;
+      /** Rendered as Markdown on the user-content host (#102): the page offers Preview. */
+      markdown: boolean;
+      /** `<content-host>/<key>`: Preview (Markdown), Raw (`?raw`) and Download (`?download`). */
+      contentUrl: string;
+    })
   | (ViewMeta & {
       kind: 'file';
       protected: false;
@@ -77,12 +94,21 @@ export type ViewItem =
       contentUrl: string;
       /** Videos only. */
       video?: VideoInfo;
+      /** Text files only, unless their bytes are missing. */
+      textPreview?: TextPreview;
     });
 
 /** `POST /api/items/:key/unlock`. */
 export type UnlockedItem =
   | { kind: 'link'; targetUrl: string }
-  | { kind: 'paste'; content: string }
+  | {
+      kind: 'paste';
+      content: string;
+      markdown: boolean;
+      /** `<content-host>/<key>?exp=…&sig=…`, like a file's: a bearer token until `contentUrlExpiresAt`. */
+      contentUrl: string;
+      contentUrlExpiresAt: string;
+    }
   | {
       kind: 'file';
       name: string;
@@ -93,4 +119,6 @@ export type UnlockedItem =
       contentUrlExpiresAt: string;
       /** Videos only, with signed URLs too. */
       video?: VideoInfo;
+      /** Text files only, unless their bytes are missing. */
+      textPreview?: TextPreview;
     };

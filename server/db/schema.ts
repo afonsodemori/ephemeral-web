@@ -52,6 +52,9 @@ export const items = sqliteTable(
     // Payload: wiped when the item is purged (tombstoned).
     targetUrl: text('target_url'),
     content: text('content'),
+    // Pastes only (#102): the creator marked the text as Markdown, so the content host renders it.
+    // Not payload: kept on purge, like `keep_metadata`.
+    markdown: integer('markdown', { mode: 'boolean' }),
     // scrypt hash (nuxt-auth-utils `hashPassword`) when password-protected, else null.
     // Never the password itself, never returned or logged.
     passwordHash: text('password_hash'),

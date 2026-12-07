@@ -151,6 +151,12 @@ export function isExecutableZipName(name: string): boolean {
  */
 export const MARKDOWN_RENDER_MAX_BYTES = 1024 * 1024;
 
+/**
+ * How much of a text file the view page shows (#102), escaped like a paste: the paste cap, so the page
+ * stays light. The whole file is a click away (Raw).
+ */
+export const TEXT_PREVIEW_MAX_BYTES = 100 * 1024;
+
 /** Text extensions the content host renders as Markdown. */
 const MARKDOWN_EXTENSIONS: readonly TextExtension[] = ['md', 'markdown'];
 

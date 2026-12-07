@@ -24,6 +24,16 @@ describe('paste schema', () => {
     expect(pasteSchema.parse({ content: '  x\n' })).toMatchObject({ content: '  x\n' });
   });
 
+  // #102: the Markdown checkbox.
+  it('takes an optional Markdown flag, a boolean only', () => {
+    expect(pasteSchema.parse({ content: 'x' })).not.toHaveProperty('markdown');
+    expect(pasteSchema.parse({ content: 'x', markdown: true })).toMatchObject({ markdown: true });
+    expect(pasteSchema.parse({ content: 'x', markdown: false })).toMatchObject({ markdown: false });
+    for (const markdown of ['true', 1, null]) {
+      expect(pasteSchema.safeParse({ content: 'x', markdown }).success).toBe(false);
+    }
+  });
+
   it('expires in 1 week unless told otherwise', () => {
     expect(pasteSchema.parse({ content: 'x' })).toEqual({ content: 'x', expiry: '1w' });
   });

@@ -202,9 +202,9 @@ At finish, unless `keep_metadata`, before the file goes live:
 
 ## User-content host
 
-`GET` and `HEAD /<key>` on the content host (`handleContentKey()`, called from the host middleware's content branch). `/robots.txt` and `/health.json` stay as they are, and every other path stays a plain-text 404.
+`GET` and `HEAD /<key>` on the content host (`handleContentKey()`, called from the host middleware's content branch). `/robots.txt` and `/health.json` stay as they are, and every other path stays a plain-text 404. Pastes are served there too (#102, Pastes, below).
 
-- Unknown key, or a key that isn't a file: plain-text 404. Not live: plain-text 410, also when the bytes are missing on disk. The content host never renders the app or the short host's branded page.
+- Unknown key, or a link: plain-text 404. Not live: plain-text 410, also when the bytes are missing on disk. The content host never renders the app or the short host's branded page.
 - The download name is in `Content-Disposition` as an ASCII fallback (accents dropped, anything else non-ASCII, `"` and `\` become `_`) plus `filename*=UTF-8''…`.
 - Headers on every file:
 
@@ -227,6 +227,7 @@ At finish, unless `keep_metadata`, before the file goes live:
 - PDFs keep `sandbox`: the owner's check (#70, decisions.md 2026-12-06) found that every tested browser renders a PDF top-level with this header, while framed PDFs were blocked or only partly shown. So PDFs are opened, never framed, and need no exception.
 - Markdown (#71): a text file named `.md` or `.markdown`, at most 1 MB (`MARKDOWN_RENDER_MAX_BYTES`, `rendersAsMarkdown()` in `shared/utils/files.ts`), is sent as a page rendered on the server (Rendered Markdown, below). `?raw` sends its source as `text/plain; charset=utf-8`, inline, and `?download` the `.md` as an attachment, both with the headers above. A larger Markdown file is served as plain text, so a request's time stays bounded.
 - Range requests (#73), below: browsers seek in a video with them, and Safari won't play video or audio without them.
+- Pastes (#102, `servePaste()`): from the DB, at most 100 KB. A plain paste is `text/plain; charset=utf-8`, inline, with the default CSP. A paste marked as Markdown (`items.markdown`) is the rendered page (Rendered Markdown, below, titled `<key>.md`); its `?raw` sends the source as `text/plain; charset=utf-8`, inline. `?download` makes either an attachment named `<key>.txt` or `<key>.md`. Same shared headers as a file. A paste isn't a file's bytes: it ignores `Range` (200) and sends neither `Accept-Ranges` nor `Last-Modified`. A protected paste needs a signed URL, like a protected file (Password-protected files).
 - A video's derived files (#77): `?transcoded` serves the transcoded MP4 (`video/mp4`, media CSP, downloaded as `<name>.mp4`), `?poster` the poster (`image/jpeg`, the default CSP, `<name>.jpg`). Both answer Range requests, take `?download`, and send their own write time as `Last-Modified`. Before the job wrote them they answer a plain-text 404; on anything but a video the flags are ignored.
 
 ### Range requests
@@ -257,26 +258,30 @@ At finish, unless `keep_metadata`, before the file goes live:
 
 ## Viewing on the app host
 
-`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link", "Copy direct link" (unprotected only), "Download" (`<content-url>?download`, or `&download` after a signed URL) and "Report", or "Delete" for the file's owner (#100). A video's Copy and Download are menus instead (Transcoding). A protected file shows only the unlock form until it's unlocked (Password-protected files). The content itself comes from the content host only:
+`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link" with a menu of the file's direct links (unprotected only, #102; a protected file gets a plain "Copy link"), "Download" (`<content-url>?download`, or `&download` after a signed URL) and "Report", or "Delete" for the file's owner (#100). A video's Copy and Download are menus instead (Transcoding). A protected file shows only the unlock form until it's unlocked (Password-protected files). The content itself comes from the content host only:
 
-| Class   | On the view page                                                                                     |
-| ------- | ---------------------------------------------------------------------------------------------------- |
-| image   | `<img>` from the content URL                                                                         |
-| pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download      |
-| text    | a file card, plus Open and Download; rendered Markdown also gets Raw (`<content-url>?raw`, new tab)  |
-| video   | `<video controls preload="metadata" playsinline>`, the browser's own player (below, and Transcoding) |
-| audio   | `<audio controls preload="metadata">`, the browser's own player (below)                              |
-| archive | a file card (archive icon, name, size, format such as "ZIP archive"), Download as the main button    |
+| Class   | On the view page                                                                                                                                                  |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| image   | `<img>` from the content URL                                                                                                                                      |
+| pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download                                                                   |
+| text    | its first 100 KB as escaped text in a `<pre>` (#102), plus Raw and Download; rendered Markdown gets Preview (the content URL) and Raw (`?raw`), both in a new tab |
+| video   | `<video controls preload="metadata" playsinline>`, the browser's own player (below, and Transcoding)                                                              |
+| audio   | `<audio controls preload="metadata">`, the browser's own player (below)                                                                                           |
+| archive | a file card (archive icon, name, size, format such as "ZIP archive"), Download as the main button                                                                 |
 
 Video (#73): the browser's own player, no library (Plyr and Vidstack only pay off with adaptive streaming, which is out of scope) and no autoplay. Full width, at most the viewport's height. Inside the element, a Download link is the fallback for a browser without `<video>`. What it plays, and the placeholder when it can't play yet, are in Transcoding.
 
 Audio (#74): the browser's own player, full width, no library and no autoplay, with a Download link inside the element as the fallback. Every accepted format plays in current Chrome, Firefox and Safari: Safari plays Ogg Vorbis and Ogg Opus since 18.4 (macOS Sequoia 15.4, iOS 18.4), so the page has no Safari note (decisions.md, 2026-12-06).
 
-The app never frames user content (`frame-ancestors 'none'`): framed PDFs were blocked or only partly shown in the tested browsers, mobile included, and text follows the same rule, rendered Markdown included (decisions.md, 2026-12-06, #71). Open shows the file on the content host in a new tab.
+The app never frames user content (`frame-ancestors 'none'`): framed PDFs were blocked or only partly shown in the tested browsers, mobile included, and text follows the same rule, rendered Markdown included (decisions.md, 2026-12-06, #71). Open, Preview and Raw show the file on the content host in a new tab.
+
+Text preview (#102): `GET /api/items/:key` (and the unlock, for a protected file) returns `textPreview: { text, truncated }` for a text file, its first `TEXT_PREVIEW_MAX_BYTES` (100 KB, the paste cap) read from disk (`readTextPreview()`, `server/utils/text-preview.ts`), cut between characters, a leading BOM dropped. The page shows it like a paste: escaped in a `<pre>`, never rendered, Markdown included. A cut file adds "Showing the first 100 KB." with a link to Raw. Missing bytes on disk: no `textPreview`, and the file card shows.
+
+The Copy menu (#102, `CopyLinkButton`): "Copy link" copies the short URL; its menu holds "Direct link" (an image, PDF, plain text, audio or archive), "Direct link: preview" and "Direct link: raw" (rendered Markdown), or a video's versions (Transcoding).
 
 OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): never the name, the image or the key.
 
-`GET /api/items/:key` returns file metadata (`name`, `size`, `mimeType`, `contentUrl`, and a video's `video`, Transcoding) for an unprotected file. For a protected one it returns only `{ key, kind: 'file', protected: true, createdAt, expiresAt }`. `GET /api/items` lists files with their name, size and type.
+`GET /api/items/:key` returns file metadata (`name`, `size`, `mimeType`, `contentUrl`, a video's `video`, Transcoding, and a text file's `textPreview`) for an unprotected file. For a protected one it returns only `{ key, kind: 'file', protected: true, createdAt, expiresAt }`. `GET /api/items` lists files with their name, size and type.
 
 ## Password-protected files
 
@@ -288,10 +293,11 @@ OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): ne
 - **The signing key `k`** is HKDF-SHA256 of the app secret (`runtimeConfig.appSecret`, `NUXT_APP_SECRET`, the secret the session is sealed with), info `ephemeral:content-url:v1`, 32 bytes, derived once per process. There's no new secret. Rotating the app secret also invalidates live signed URLs, which is fine for URLs this short-lived. `server/utils/content-signing.ts` is pure (unit-tested, no Nitro imports): `deriveContentKey()`, `signContentUrl()`, `verifyContentSignature()`.
 - **Lifetime: 4 hours** (`CONTENT_URL_TTL_SECONDS`), so a long video plays to the end with Range requests. `exp = min(now + 4 h, expiresAt)`, in whole seconds rounded down: never past the item's expiry. The signature covers the key and `exp` only, so `&download`, `&raw`, and a video's `&transcoded` and `&poster` (#77) can be appended.
 - **On the content host**, a protected file needs a valid signature, `?download` and `?raw` included. A missing, malformed, invalid or expired one answers **403**, plain text: "This link has expired or is invalid. Open the item's page again." `exp` must be digits only and `sig` 43 base64url characters; the signatures are compared with `timingSafeEqual` once their lengths match. The check comes after 404 (unknown) and 410 (not live). Served files get `Cache-Control: private, no-store` instead of `max-age=300`; `Referrer-Policy: no-referrer` (already set) keeps the signed URL out of `Referer` when a PDF links elsewhere. Unprotected files ignore `exp` and `sig`.
-- **After unlocking**, the view page shows the same preview as an unprotected file (image, Open for PDFs and text, video, audio, archive card), from the signed URL, and no "Copy direct link". Nothing about an unlock is remembered: every visit asks again.
+- **After unlocking**, the view page shows the same preview as an unprotected file (image, Open for PDFs, the text with Preview and Raw, video, audio, archive card), from the signed URL, and no direct link in the Copy menu. Nothing about an unlock is remembered: every visit asks again.
 - **The owner** (#100) is never asked: for the signed-in creator, `GET /api/items/:key` adds `owned: true` and `unlocked`, the unlock's payload with a fresh signed URL. The page shows the file at once, server-rendered.
 - **The trade-off**: a signed URL is a bearer token until it expires. The File tab says so under the password field: "Anyone with the file's unlocked address can open it for up to 4 hours." Revoking one early, per-visitor tokens and encryption at rest are out of scope.
 - Purge and delete wipe `password_hash` with the rest of the payload, as for links and pastes.
+- **Protected pastes** (#102) use the same signed URLs: the unlock, and the owner's `GET /api/items/:key`, return `{ kind: 'paste', content, markdown, contentUrl, contentUrlExpiresAt }`, so Preview, Raw and Download work. The page offers no direct link to copy.
 
 ## Transcoding
 

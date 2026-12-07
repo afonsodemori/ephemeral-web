@@ -7,6 +7,8 @@ export interface Seed {
   kind?: 'link' | 'paste' | 'file';
   targetUrl?: string | null;
   content?: string | null;
+  /** Pastes (#102): rendered as Markdown on the content host. */
+  markdown?: boolean;
   fileName?: string | null;
   fileSize?: number | null;
   mimeType?: string | null;
@@ -36,16 +38,17 @@ export function seed(dbPath: string, item: Seed) {
   try {
     sqlite
       .prepare(
-        `INSERT INTO items (key, kind, target_url, content, file_name, file_size, mime_type, uploaded_at,
+        `INSERT INTO items (key, kind, target_url, content, markdown, file_name, file_size, mime_type, uploaded_at,
                             transcode_status, original_playable,
                             created_by, created_at, expires_at, disabled_at, deleted_at, purged_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         item.key,
         kind,
         item.targetUrl === undefined ? (kind === 'file' ? null : 'https://example.com/target?q=1') : item.targetUrl,
         item.content ?? null,
+        item.markdown === undefined ? null : Number(item.markdown),
         item.fileName ?? null,
         item.fileSize ?? null,
         item.mimeType ?? null,

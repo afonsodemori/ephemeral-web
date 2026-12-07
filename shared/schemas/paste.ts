@@ -23,6 +23,8 @@ export const pasteSchema = z
       .string()
       .refine((value) => value.trim().length > 0, { message: 'Enter some text.', abort: true })
       .refine((value) => byteLength(value) <= PASTE_MAX_BYTES, { message: 'At most 100 KB.' }),
+    /** Rendered as Markdown on the user-content host (#102). Omitted = plain text. */
+    markdown: z.boolean().optional(),
     customKey: customKeyField.optional(),
     password: passwordField.optional(),
     ...expiryFields,

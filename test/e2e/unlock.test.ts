@@ -11,6 +11,8 @@ import { request } from '../helpers/request';
 const PASSWORD = 'abcdef-ghijkl-mnopqr';
 const TARGET = 'https://example.com/secret-target';
 const TEXT = 'secret paste text';
+/** A paste's signed content URL (#102): `<content-host>/<key>?exp=…&sig=…`. */
+const SIGNED_URL = new RegExp(`^http://${hosts.content}/[0-9A-Za-z]+\\?exp=\\d+&sig=[A-Za-z0-9_-]{43}$`);
 
 describe('password-protected items', async () => {
   const env = testEnv();
@@ -197,7 +199,13 @@ describe('password-protected items', async () => {
         kind: 'paste',
         protected: true,
         owned: true,
-        unlocked: { kind: 'paste', content: TEXT },
+        unlocked: {
+          kind: 'paste',
+          content: TEXT,
+          markdown: false,
+          contentUrl: expect.stringMatching(SIGNED_URL),
+          contentUrlExpiresAt: expect.any(String),
+        },
         createdAt: expect.any(String),
         expiresAt: expect.any(String),
       });
@@ -287,7 +295,13 @@ describe('password-protected items', async () => {
 
       expect(res.status).toBe(200);
       expect(res.headers['cache-control']).toBe('no-store');
-      expect(JSON.parse(res.body)).toEqual({ kind: 'paste', content: TEXT });
+      expect(JSON.parse(res.body)).toEqual({
+        kind: 'paste',
+        content: TEXT,
+        markdown: false,
+        contentUrl: expect.stringMatching(SIGNED_URL),
+        contentUrlExpiresAt: expect.any(String),
+      });
     });
 
     it('returns the target for the right password', async () => {
@@ -346,6 +360,33 @@ describe('password-protected items', async () => {
       expect((await unlock(key, PASSWORD)).status).toBe(200);
     });
 
+    // #102: a protected paste is on the content host too, but only through its signed URL.
+    it('serves a protected paste on the content host only with its signed URL, uncached', async () => {
+      const { key } = await create('paste', PASSWORD);
+      const content = (path: string) => request(path, { host: hosts.content });
+
+      for (const query of ['', '?raw', '?download', '?exp=9999999999&sig=' + 'A'.repeat(43)]) {
+        const denied = await content(`/${key}${query}`);
+        expect(denied.status, query).toBe(403);
+        expect(denied.body).not.toContain(TEXT);
+      }
+
+      const { contentUrl } = JSON.parse((await unlock(key, PASSWORD)).body) as { contentUrl: string };
+      const path = new URL(contentUrl).pathname + new URL(contentUrl).search;
+
+      const res = await content(path);
+      expect(res.status).toBe(200);
+      expect(res.body).toBe(TEXT);
+      expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect(res.headers['cache-control']).toBe('private, no-store');
+
+      const download = await content(`${path}&download`);
+      expect(download.status).toBe(200);
+      expect(download.headers['content-disposition']).toBe(
+        `attachment; filename="${key}.txt"; filename*=UTF-8''${key}.txt`,
+      );
+    });
+
     it('is not served on the short host', async () => {
       const { key } = await create('paste', PASSWORD);
 
@@ -398,6 +439,14 @@ describe('password-protected items', async () => {
       expect(res.body).not.toContain('<b>owned</b>');
       expect(res.body).toContain('Delete</span>');
       expect(res.body).not.toContain('/report?key=');
+      // #102: Raw and Download use the signed URL; a bearer token is never offered to copy.
+      const signed = new RegExp(
+        `href="http://${hosts.content}/${key}\\?exp=\\d+&amp;sig=[A-Za-z0-9_-]{43}(&amp;download)?"`,
+        'g',
+      );
+      expect(res.body.match(signed)?.length).toBe(2);
+      expect(res.body).not.toContain(`href="http://${hosts.content}/${key}"`);
+      expect(res.body).not.toContain('aria-label="More copy options"');
     });
 
     it.each([false, true])(

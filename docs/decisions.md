@@ -4,6 +4,15 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-07
 
+- **The user-content host serves pastes** (#102, owner). A paste is plain text at `<content-host>/<key>`, or a rendered page when its creator checked "Markdown" (`items.markdown`), with `?raw` for the source and `?download` saving `<key>.txt` or `<key>.md`. The view page links to them as Preview (rendered Markdown) and Raw, both in a new tab, plus Download.
+  - **Why**: Markdown is rendered only on the content host, never on the app host, as for `.md` files (#71). Raw and Download give a paste a stable direct URL, like a file's.
+  - **No Range for pastes**: a paste is at most 100 KB, read from the DB. It isn't a file's bytes, like a rendered Markdown page.
+  - **Protected pastes use the same signed URLs as protected files** (#76): the unlock and the owner's view return a `contentUrl` that works for 4 hours. A signed URL is a bearer token, so a protected item's Copy menu offers no direct link.
+  - **The flag isn't payload**: it says nothing about the text, so a purge keeps it, like `keep_metadata`.
+- **A text file's first 100 KB is shown on its view page** (#102, owner). It's escaped text in a `<pre>`, like a paste, Markdown included, and never rendered on the app host. This refines the 2026-12-06 rule that text is only opened from the content host: showing escaped text isn't framing or rendering, so it doesn't expose the app host. The cap is the paste cap (a text file can be 5 MB), so the page stays light. The rest is a click away (Raw).
+- **Preview and Raw** (#102, owner): "Preview" opens rendered Markdown (a paste or a `.md` file), "Raw" the plain text. A text file's "Open" became one or both of them; "Open" stays for PDFs.
+- **One Copy button for every item** (#102, owner): "Copy link" (the short URL) with a menu of direct links on the content host, as videos had (#77). It replaces the separate "Copy direct link" button.
+
 - **An item's owner is never asked for its password** (#100, owner). `GET /api/items/:key` reads the session without requiring one (`currentUser()`). For the signed-in creator, it returns `owned: true` and, for a protected item, `unlocked`: the payload `POST /api/items/:key/unlock` would return (`unlockedPayload()`, shared by both), with a signed URL for a file. It also returns an unprotected link's target to its owner, which gives a link a view page for them. Everyone else gets what they got before, plus `owned: false`.
   - **Why**: creating something now opens its page (#100), and the creator shouldn't type the password they just set. The dashboard already shows the owner the target, the start of the text and the file name of protected items, so this shows nothing new.
   - **Not a one-time token or browser storage**: a token in the URL ends up in history and logs, and `localStorage` would keep a password on disk. The session already proves who the owner is, so no new secret is needed, and it holds on reload.
