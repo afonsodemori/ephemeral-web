@@ -58,6 +58,7 @@
       </template>
     </UPageHero>
 
-    <UPageSection :features="features" />
+    <!-- No top padding: the hero's bottom padding already separates the two. -->
+    <UPageSection :features="features" :ui="{ container: 'pt-0 sm:pt-0 lg:pt-0' }" />
   </div>
 </template>

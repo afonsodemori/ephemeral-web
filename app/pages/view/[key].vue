@@ -7,13 +7,15 @@
   // Paste view, file view, and the password prompt for protected links, pastes and files.
   // Nothing about an unlock is kept: every visit asks again. A protected file shows nothing (no name,
   // size or type) until it's unlocked, then plays from a signed content URL that works for up to 4 hours.
+  // The item's owner (#100) is never asked: the server sends them the unlocked payload, and shows them
+  // their links (target, Open) instead of redirecting. The owner gets Delete, anyone else Report.
   // File bytes come only from the content host: this page shows images with <img>, videos and audio
   // with the browser's own <video> and <audio> players, and links to everything else. User content is
   // never framed (frame-ancestors 'none'), rendered Markdown included: Open shows it as a page on the content host.
   // A video (#77) plays its transcoded MP4 once the worker made it, the original meanwhile if every browser
   // plays it, else a placeholder; Copy and Download offer both versions.
 
-  type CopyTarget = 'text' | 'link' | 'direct' | 'transcoded';
+  type CopyTarget = 'text' | 'link' | 'direct' | 'transcoded' | 'password';
 
   const route = useRoute();
   const key = String(route.params.key);
@@ -38,25 +40,33 @@
   });
 
   const fetchStatus = computed(() => error.value?.statusCode);
-  /** Set when the item expires or is removed while the prompt is open. */
-  const goneAfterUnlock = ref(false);
-  const status = computed(() => (goneAfterUnlock.value ? 410 : fetchStatus.value));
+  /** Set when the item expires while the page is open, or is found gone by an unlock. */
+  const goneLocally = ref(false);
+  const status = computed(() => (goneLocally.value ? 410 : fetchStatus.value));
+
+  /** Whether the signed-in user created the item: Delete instead of Report, and no password prompt. */
+  const owned = computed(() => data.value?.owned ?? false);
 
   // Send the real status with the SSR response, not a 200 with an error message.
   if (import.meta.server && fetchStatus.value) {
     setResponseStatus(useRequestEvent()!, fetchStatus.value);
   }
+  // The owner's page can hold a protected item's content: never cache it anywhere.
+  // Nuxt's own composable: h3's setResponseHeader() is a server auto-import, undefined in app code.
+  if (import.meta.server && owned.value) {
+    useResponseHeader('Cache-Control').value = 'private, no-store';
+  }
 
   const gone = computed(() => {
     if (status.value === 404) {
       return {
-        title: "This link, paste or file doesn't exist",
+        title: "This content doesn't exist",
         description: 'Links, pastes and files on Ephemeral expire.',
       };
     }
     if (status.value === 410) {
       return {
-        title: 'This link, paste or file has expired or was removed',
+        title: 'This content has expired or was removed',
         description: 'Links, pastes and files on Ephemeral expire.',
       };
     }
@@ -67,7 +77,12 @@
   const unlockForm = ref<{ password: string }>({ password: '' });
   const unlocking = ref(false);
   const unlockError = ref<string | null>(null);
-  const unlocked = ref<UnlockedItem | null>(null);
+  /** What a visitor unlocked with the password. */
+  const unlockedByPassword = ref<UnlockedItem | null>(null);
+  /** The protected item's payload: sent by the server to the owner (fresh on every refresh), or unlocked. */
+  const unlocked = computed<UnlockedItem | null>(() =>
+    data.value?.protected ? (data.value.unlocked ?? unlockedByPassword.value) : null,
+  );
 
   async function onUnlock(event: FormSubmitEvent<UnlockInput>) {
     unlocking.value = true;
@@ -78,12 +93,12 @@
         method: 'POST',
         body: event.data,
       });
-      unlocked.value = result;
+      unlockedByPassword.value = result;
       // Replace, so Back doesn't land on the prompt again.
       if (result.kind === 'link') window.location.replace(result.targetUrl);
     } catch (e) {
       const err = e as { statusCode?: number; data?: { message?: string } };
-      if (err.statusCode === 404 || err.statusCode === 410) goneAfterUnlock.value = true;
+      if (err.statusCode === 404 || err.statusCode === 410) goneLocally.value = true;
       else if (err.statusCode === 403) unlockError.value = 'Wrong password.';
       else if (err.statusCode === 429) unlockError.value = err.data?.message ?? 'Too many attempts. Try again later.';
       else unlockError.value = 'Something went wrong. Try again.';
@@ -91,6 +106,13 @@
       unlocking.value = false;
     }
   }
+
+  /** An owned link's target (#100): its owner sees it here, never redirected. Null for anything else. */
+  const linkTarget = computed(() => {
+    if (!owned.value) return null;
+    if (data.value?.kind === 'link' && !data.value.protected) return data.value.targetUrl;
+    return unlocked.value?.kind === 'link' ? unlocked.value.targetUrl : null;
+  });
 
   /** The paste's text, once it's readable: unprotected, or unlocked. */
   const content = computed(() => {
@@ -173,16 +195,42 @@
     playerSrc.value = preferredSrc.value;
   }
 
-  // While an unprotected video is being transcoded, look again every 10 s, only while the tab is visible.
-  // A protected one would need the password again: its placeholder says to unlock later.
+  // While a video is being transcoded, look again every 10 s, only while the tab is visible: an unprotected
+  // one, or the owner's (the server re-signs its URL). A visitor's protected one would need the password
+  // again: its placeholder says to unlock later.
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   onMounted(() => {
     pollTimer = setInterval(() => {
-      const unprotected = data.value?.kind === 'file' && !data.value.protected;
-      if (unprotected && transcodePending.value && document.visibilityState === 'visible') refresh();
+      const readable = data.value?.kind === 'file' && (!data.value.protected || owned.value);
+      if (readable && !goneLocally.value && transcodePending.value && document.visibilityState === 'visible') {
+        refresh();
+      }
     }, 10_000);
   });
   onBeforeUnmount(() => clearInterval(pollTimer));
+
+  // Live expiry (#100): when the item expires while the page is open, show the 410 copy, as a reload
+  // would, instead of a countdown that keeps going ("Expires 2 minutes ago"). Timers in a background tab
+  // can fire late, so the page checks again when it becomes visible. The server enforces expiry anyway.
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  function checkExpiry() {
+    clearTimeout(expiryTimer);
+    const ms = msUntilExpiry(data.value?.expiresAt ?? null);
+    if (ms === null) return;
+    if (ms === 0) goneLocally.value = true;
+    else expiryTimer = setTimeout(checkExpiry, ms);
+  }
+  function onVisibilityChange() {
+    if (document.visibilityState === 'visible') checkExpiry();
+  }
+  onMounted(() => {
+    checkExpiry();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  });
+  onBeforeUnmount(() => {
+    clearTimeout(expiryTimer);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  });
 
   /** Each version's format and size, shown in the Copy and Download menus. */
   const originalDescription = computed(() =>
@@ -198,7 +246,8 @@
 
   const copyItems = computed<DropdownMenuItem[]>(() => [
     {
-      label: 'Direct link: original',
+      // "Original" only next to a transcoded version: alone, it's simply the video.
+      label: offersTranscoded.value ? 'Direct link: original' : 'Direct link',
       description: originalDescription.value,
       icon: 'i-lucide-copy',
       onSelect: () => copy('direct'),
@@ -217,6 +266,7 @@
   ]);
 
   // External links: the download attribute is ignored cross-origin, ?download sets attachment.
+  // Only for a video with a transcoded version: the button itself downloads the original.
   const downloadItems = computed<DropdownMenuItem[]>(() => {
     if (!file.value) return [];
     const transcoded = video.value?.transcoded;
@@ -229,29 +279,32 @@
         external: true,
         rel: 'noopener noreferrer',
       },
-      ...(offersTranscoded.value
-        ? [
-            {
-              label: 'Transcoded',
-              description: transcodedDescription.value,
-              icon: 'i-lucide-download',
-              to: transcoded ? contentUrlWith(transcoded.contentUrl, 'download') : undefined,
-              external: true,
-              rel: 'noopener noreferrer',
-              disabled: !transcoded,
-            },
-          ]
-        : []),
+      {
+        label: 'Transcoded',
+        description: transcodedDescription.value,
+        icon: 'i-lucide-download',
+        to: transcoded ? contentUrlWith(transcoded.contentUrl, 'download') : undefined,
+        external: true,
+        rel: 'noopener noreferrer',
+        disabled: !transcoded,
+      },
     ];
   });
 
   const shortUrl = shortUrlFor(config, key);
+
+  // Just created from the dashboard (#100): say so, and show the password once. Handed over in memory
+  // (useCreatedItem()) and cleared at once, so a reload, Back or Forward never shows it again.
+  const createdItem = useCreatedItem();
+  const justCreated = ref(createdItem.value?.key === key ? createdItem.value : null);
+  createdItem.value = null;
   const copied = ref<CopyTarget | null>(null);
 
   function copyValue(target: CopyTarget): string | null {
     if (target === 'text') return content.value;
     if (target === 'direct') return file.value?.contentUrl ?? null;
     if (target === 'transcoded') return video.value?.transcoded?.contentUrl ?? null;
+    if (target === 'password') return justCreated.value?.password ?? null;
     return shortUrl;
   }
 
@@ -268,8 +321,67 @@
 
 <template>
   <UContainer class="py-12">
-    <div v-if="data && !goneAfterUnlock" class="space-y-4">
-      <p v-if="unlocked?.kind === 'link'" class="text-sm">
+    <div v-if="data && !goneLocally" class="space-y-4">
+      <UAlert
+        v-if="justCreated"
+        color="success"
+        variant="subtle"
+        icon="i-lucide-circle-check"
+        :title="`${kindLabel} created`"
+        close
+        @update:open="justCreated = null"
+      >
+        <template #description>
+          <template v-if="justCreated.password">
+            <span class="flex flex-wrap items-center gap-2">
+              Password
+              <span class="font-mono">{{ justCreated.password }}</span>
+              <UButton
+                :icon="copied === 'password' ? 'i-lucide-check' : 'i-lucide-copy'"
+                :aria-label="copied === 'password' ? 'Copied' : 'Copy password'"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                @click="copy('password')"
+              />
+            </span>
+            <span class="block">Share it separately from the link. It won't be shown again.</span>
+          </template>
+          <template v-else>Share it with Copy link.</template>
+        </template>
+      </UAlert>
+
+      <!-- The owner's link (#100): its target as text, and Open, instead of a redirect. -->
+      <div v-if="linkTarget !== null" class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0 space-y-1">
+          <h1 class="font-semibold break-all">{{ linkTarget }}</h1>
+          <p class="text-sm text-muted"><ItemExpiry :expires-at="data.expiresAt" /></p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <UButton
+            :to="linkTarget"
+            external
+            target="_blank"
+            rel="noopener noreferrer"
+            icon="i-lucide-external-link"
+            label="Open"
+            color="neutral"
+            variant="outline"
+            size="sm"
+          />
+          <UButton
+            :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
+            :label="copied === 'link' ? 'Copied' : 'Copy link'"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            @click="copy('link')"
+          />
+          <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
+        </div>
+      </div>
+
+      <p v-else-if="unlocked?.kind === 'link'" class="text-sm">
         Redirecting to
         <a :href="unlocked.targetUrl" class="break-all text-primary underline">{{ unlocked.targetUrl }}</a>
         …
@@ -281,16 +393,7 @@
             <h1 class="font-semibold break-all">{{ file.name }}</h1>
             <p class="text-sm text-muted">
               {{ formatBytes(file.size) }} ·
-              <template v-if="!file.expiresAt">Never expires</template>
-              <template v-else>
-                Expires
-                <UTooltip>
-                  <NuxtTime :datetime="file.expiresAt" relative class="underline decoration-dotted" />
-                  <template #content>
-                    <NuxtTime :datetime="file.expiresAt" date-style="medium" time-style="short" />
-                  </template>
-                </UTooltip>
-              </template>
+              <ItemExpiry :expires-at="file.expiresAt" />
             </p>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -318,7 +421,7 @@
               variant="outline"
               size="sm"
             />
-            <!-- A video (#77): Copy and Download offer the original and the transcoded version. -->
+            <!-- A video (#77): Copy and Download offer the original and the transcoded version, if it gets one. -->
             <template v-if="fileClass === 'video'">
               <!-- A signed URL is a bearer token: a protected video offers no direct link to copy. -->
               <UFieldGroup v-if="canCopyDirect" size="sm">
@@ -347,16 +450,37 @@
                 size="sm"
                 @click="copy('link')"
               />
-              <UDropdownMenu :items="downloadItems" :content="{ align: 'end' }">
+              <!-- The button downloads the original; the menu offers the transcoded version too. -->
+              <UFieldGroup v-if="offersTranscoded" size="sm">
                 <UButton
+                  :to="contentUrlWith(file.contentUrl, 'download')"
+                  external
+                  rel="noopener noreferrer"
                   icon="i-lucide-download"
-                  trailing-icon="i-lucide-chevron-down"
                   label="Download"
                   color="neutral"
                   variant="outline"
-                  size="sm"
                 />
-              </UDropdownMenu>
+                <UDropdownMenu :items="downloadItems" :content="{ align: 'end' }">
+                  <UButton
+                    icon="i-lucide-chevron-down"
+                    aria-label="More download options"
+                    color="neutral"
+                    variant="outline"
+                  />
+                </UDropdownMenu>
+              </UFieldGroup>
+              <UButton
+                v-else
+                :to="contentUrlWith(file.contentUrl, 'download')"
+                external
+                rel="noopener noreferrer"
+                icon="i-lucide-download"
+                label="Download"
+                color="neutral"
+                variant="outline"
+                size="sm"
+              />
             </template>
             <template v-else>
               <UButton
@@ -388,6 +512,7 @@
                 size="sm"
               />
             </template>
+            <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
           </div>
         </div>
 
@@ -449,7 +574,7 @@
                     download the original.
                   </a>
                 </p>
-                <p v-if="unlocked" class="text-sm text-muted">Unlock again in a few minutes to watch it.</p>
+                <p v-if="unlockedByPassword" class="text-sm text-muted">Unlock again in a few minutes to watch it.</p>
               </template>
             </div>
           </div>
@@ -475,35 +600,37 @@
         </UCard>
       </template>
 
-      <UCard v-else-if="content === null" class="mx-auto max-w-md">
-        <template #header>
-          <div class="flex items-center gap-2">
-            <UIcon name="i-lucide-lock" class="size-5 text-muted" />
-            <h1 class="font-semibold">This {{ kindLabel.toLowerCase() }} is password protected</h1>
-          </div>
-        </template>
-        <UForm :schema="unlockSchema" :state="unlockForm" class="space-y-3" @submit="onUnlock">
-          <UFormField name="password" label="Password">
-            <UInput v-model="unlockForm.password" type="password" autocomplete="off" autofocus class="w-full" />
-          </UFormField>
-          <UAlert v-if="unlockError" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="unlockError" />
-          <UButton type="submit" :loading="unlocking" label="Unlock" />
-        </UForm>
-      </UCard>
+      <div v-else-if="content === null" class="mx-auto max-w-md space-y-4">
+        <div class="flex justify-end">
+          <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
+        </div>
+        <UCard>
+          <template #header>
+            <div class="flex items-center gap-2">
+              <UIcon name="i-lucide-lock" class="size-5 text-muted" />
+              <h1 class="font-semibold">This {{ kindLabel.toLowerCase() }} is password protected</h1>
+            </div>
+          </template>
+          <UForm :schema="unlockSchema" :state="unlockForm" class="space-y-3" @submit="onUnlock">
+            <UFormField name="password" label="Password">
+              <UInput v-model="unlockForm.password" type="password" autocomplete="off" autofocus class="w-full" />
+            </UFormField>
+            <UAlert
+              v-if="unlockError"
+              color="error"
+              variant="subtle"
+              icon="i-lucide-circle-alert"
+              :title="unlockError"
+            />
+            <UButton type="submit" :loading="unlocking" label="Unlock" />
+          </UForm>
+        </UCard>
+      </div>
 
       <template v-else>
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <p v-if="!data.expiresAt" class="text-sm text-muted">Never expires</p>
-          <p v-else class="text-sm text-muted">
-            Expires
-            <UTooltip>
-              <NuxtTime :datetime="data.expiresAt" relative class="underline decoration-dotted" />
-              <template #content>
-                <NuxtTime :datetime="data.expiresAt" date-style="medium" time-style="short" />
-              </template>
-            </UTooltip>
-          </p>
-          <div class="flex gap-2">
+          <p class="text-sm text-muted"><ItemExpiry :expires-at="data.expiresAt" /></p>
+          <div class="flex flex-wrap gap-2">
             <UButton
               :icon="copied === 'text' ? 'i-lucide-check' : 'i-lucide-copy'"
               :label="copied === 'text' ? 'Copied' : 'Copy text'"
@@ -520,6 +647,7 @@
               size="sm"
               @click="copy('link')"
             />
+            <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
           </div>
         </div>
 
@@ -528,12 +656,6 @@
           <pre class="overflow-x-auto p-4 font-mono text-sm whitespace-pre-wrap">{{ content }}</pre>
         </UCard>
       </template>
-
-      <p class="text-sm">
-        <ULink :to="{ path: '/report', query: { key } }" class="text-muted hover:text-default">
-          Report this {{ kindLabel.toLowerCase() }}
-        </ULink>
-      </p>
     </div>
 
     <UPageHero

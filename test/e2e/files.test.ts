@@ -1572,11 +1572,34 @@ describe('file uploads', async () => {
         protected: true,
         createdAt: expect.any(String),
         expiresAt: expect.any(String),
+        owned: false,
       });
 
       const list = await request('/api/items', { host: hosts.app, headers: { cookie } });
       const listed = (JSON.parse(list.body) as { key: string }[]).find((item) => item.key === key);
       expect(listed).toMatchObject({ kind: 'file', protected: true, fileName: 'salary-2026.png' });
+    });
+
+    it('gives its owner the signed URL without the password (#100)', async () => {
+      const bytes = png();
+      const { key, cookie } = await uploadProtected(bytes, 'secret.png');
+
+      const view = await request(`/api/items/${key}`, { host: hosts.app, headers: { cookie } });
+
+      expect(view.status).toBe(200);
+      const body = JSON.parse(view.body) as { owned: boolean; unlocked: Record<string, string> };
+      expect(body).toMatchObject({ key, kind: 'file', protected: true, owned: true });
+      expect(body.unlocked).toEqual({
+        kind: 'file',
+        name: 'secret.png',
+        size: bytes.length,
+        mimeType: 'image/png',
+        contentUrl: expect.stringMatching(new RegExp(`^http://${hosts.content}/${key}\\?exp=\\d+&sig=[\\w-]{43}$`)),
+        contentUrlExpiresAt: expect.any(String),
+      });
+      const served = await fetchContent(body.unlocked.contentUrl!);
+      expect(served.status).toBe(200);
+      expect(served.raw.equals(bytes)).toBe(true);
     });
 
     it('server-renders the unlock form, with no content URL and no name', async () => {
@@ -1739,6 +1762,7 @@ describe('file uploads', async () => {
         contentUrl: `http://${hosts.content}/${key}`,
         createdAt: expect.any(String),
         expiresAt: expect.any(String),
+        owned: false,
       });
 
       const page = await request(`/view/${key}`, { host: hosts.app });

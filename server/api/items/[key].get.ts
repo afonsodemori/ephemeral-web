@@ -3,19 +3,25 @@ import type { ViewItem } from '#shared/types/items';
 import { items } from '../../db/schema';
 
 // Public read for the view page `/view/:key`. Rules: docs/specs/mvp.md (Pages), docs/specs/files.md (Viewing).
-// Unknown key or an unprotected link (nothing to show here) → 404; not live → 410.
+// Unknown key → 404; not live → 410. An unprotected link has nothing to show here, so it's a 404 too,
+// except for its owner, who sees its target.
 // A protected item returns no content or target: those come from POST /api/items/:key/unlock.
 // Nor, for a file, its name, size or type: a name can say as much as the content.
+// Its owner is never asked for the password (#100): they get the unlocked payload here, as the
+// dashboard already shows them the target, the start of the text or the file name.
 // An unprotected file returns its metadata: its bytes come only from the user-content host.
 // A video adds its versions (#77): the transcoded MP4 and the poster, once the worker wrote them.
-export default defineEventHandler((event): ViewItem => {
+export default defineEventHandler(async (event): Promise<ViewItem> => {
   setResponseHeaders(event, { 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store' });
 
   const key = getRouterParam(event, 'key') ?? '';
   const item = useDb().select().from(items).where(eq(items.key, key)).get();
   const isProtected = item?.passwordHash != null;
+  // The session is only read when the item exists: an unknown key costs no user lookup.
+  const user = item ? await currentUser(event) : null;
+  const owned = user !== null && item?.createdBy === user.id;
 
-  if (!item || (item.kind === 'link' && !isProtected)) {
+  if (!item || (item.kind === 'link' && !isProtected && !owned)) {
     throw createError({ statusCode: 404, statusMessage: 'Not found' });
   }
 
@@ -27,9 +33,22 @@ export default defineEventHandler((event): ViewItem => {
     key: item.key,
     createdAt: item.createdAt.toISOString(),
     expiresAt: item.expiresAt?.toISOString() ?? null,
+    owned,
   };
 
-  if (isProtected) return { ...meta, kind: item.kind, protected: true };
+  if (isProtected) {
+    if (!owned) return { ...meta, kind: item.kind, protected: true };
+    // A live item always has its payload; treat a missing one as gone rather than crash.
+    const unlocked = unlockedPayload(event, item);
+    if (!unlocked) throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
+    return { ...meta, kind: item.kind, protected: true, unlocked };
+  }
+
+  if (item.kind === 'link') {
+    // Only the owner gets here (see above). A live link always has its target.
+    if (item.targetUrl === null) throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
+    return { ...meta, kind: 'link', protected: false, targetUrl: item.targetUrl };
+  }
 
   if (item.kind === 'file') {
     // A live file always has its metadata; treat a missing one as gone rather than crash.

@@ -53,8 +53,13 @@ describe('password-protected items', async () => {
   const unlock = (key: string, password: unknown, ip = nextIp()) =>
     post(`/api/items/${key}/unlock`, { password }, { 'x-real-ip': ip });
 
+  /** Another signed-in user, for the owner checks (#100). */
+  let otherCookie = '';
+
+  // Here, not in a nested describe: the test context is cleared after each test.
   beforeAll(async () => {
     ({ cookie } = await testLogin('59000000000000000001'));
+    ({ cookie: otherCookie } = await testLogin('59000000000000000002'));
   });
 
   describe('create', () => {
@@ -148,6 +153,7 @@ describe('password-protected items', async () => {
         protected: true,
         createdAt: expect.any(String),
         expiresAt: expect.any(String),
+        owned: false,
       });
       expect(res.body).not.toContain(TEXT);
     });
@@ -171,6 +177,105 @@ describe('password-protected items', async () => {
       const res = await request(`/api/items/${key}`, { host: hosts.app });
 
       expect(res.status).toBe(410);
+    });
+  });
+
+  // #100: the owner is never asked for the password, and sees their own unprotected link.
+  describe('GET /api/items/:key for the owner', () => {
+    const view = (key: string, withCookie?: string) =>
+      request(`/api/items/${key}`, { host: hosts.app, headers: withCookie ? { cookie: withCookie } : {} });
+
+    it('returns a protected paste with its text to its owner, and says so', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      const res = await view(key, cookie);
+
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(JSON.parse(res.body)).toEqual({
+        key,
+        kind: 'paste',
+        protected: true,
+        owned: true,
+        unlocked: { kind: 'paste', content: TEXT },
+        createdAt: expect.any(String),
+        expiresAt: expect.any(String),
+      });
+    });
+
+    it('returns a protected link with its target to its owner', async () => {
+      const { key } = await create('link', PASSWORD);
+
+      const body = JSON.parse((await view(key, cookie)).body);
+
+      expect(body).toMatchObject({ kind: 'link', protected: true, owned: true });
+      expect(body.unlocked).toEqual({ kind: 'link', targetUrl: TARGET });
+    });
+
+    it('returns a protected item without its content to another user', async () => {
+      for (const kind of ['link', 'paste'] as const) {
+        const { key } = await create(kind, PASSWORD);
+
+        const res = await view(key, otherCookie);
+
+        expect(res.status, kind).toBe(200);
+        const body = JSON.parse(res.body);
+        expect(body, kind).toMatchObject({ kind, protected: true, owned: false });
+        expect(body, kind).not.toHaveProperty('unlocked');
+        expect(res.body, kind).not.toContain(kind === 'link' ? 'secret-target' : TEXT);
+      }
+    });
+
+    it('returns an unprotected link to its owner only', async () => {
+      const { key } = await create('link');
+
+      const own = await view(key, cookie);
+      expect(own.status).toBe(200);
+      expect(JSON.parse(own.body)).toEqual({
+        key,
+        kind: 'link',
+        protected: false,
+        owned: true,
+        targetUrl: TARGET,
+        createdAt: expect.any(String),
+        expiresAt: expect.any(String),
+      });
+
+      for (const res of [await view(key, otherCookie), await view(key)]) {
+        expect(res.status).toBe(404);
+        expect(res.body).not.toContain('secret-target');
+      }
+    });
+
+    it('says whether an unprotected paste is owned', async () => {
+      const { key } = await create('paste');
+
+      expect(JSON.parse((await view(key, cookie)).body)).toMatchObject({ content: TEXT, owned: true });
+      expect(JSON.parse((await view(key, otherCookie)).body)).toMatchObject({ content: TEXT, owned: false });
+      expect(JSON.parse((await view(key)).body)).toMatchObject({ content: TEXT, owned: false });
+    });
+
+    it('answers 410 to the owner of an expired protected item', async () => {
+      const { key } = await create('paste', PASSWORD);
+      withDb((sqlite) => sqlite.prepare('UPDATE items SET expires_at = ? WHERE key = ?').run(Date.now() - 1000, key));
+
+      const res = await view(key, cookie);
+
+      expect(res.status).toBe(410);
+      expect(res.body).not.toContain(TEXT);
+    });
+
+    it('treats a banned owner as anyone else', async () => {
+      const { cookie: bannedCookie, user } = await testLogin('59000000000000000003');
+      const res = await post('/api/pastes', { content: TEXT, password: PASSWORD }, { cookie: bannedCookie });
+      const { key } = JSON.parse(res.body) as { key: string };
+      withDb((sqlite) => sqlite.prepare('UPDATE users SET banned_at = ? WHERE id = ?').run(Date.now(), user.id));
+
+      const banned = await view(key, bannedCookie);
+
+      expect(banned.status).toBe(200);
+      expect(JSON.parse(banned.body)).toMatchObject({ protected: true, owned: false });
+      expect(banned.body).not.toContain(TEXT);
     });
   });
 
@@ -266,6 +371,55 @@ describe('password-protected items', async () => {
       expect(res.body).toContain('This paste is password protected');
       expect(res.body).not.toContain(TEXT);
     });
+
+    it('offers Report, not Delete, above the prompt', async () => {
+      const { key } = await create('paste', PASSWORD);
+
+      for (const headers of [{}, { cookie: otherCookie }]) {
+        const res = await request(`/view/${key}`, { host: hosts.app, headers });
+
+        expect(res.body).toContain('This paste is password protected');
+        expect(res.body).toContain(`href="/report?key=${key}"`);
+        expect(res.body).not.toContain('Delete</span>');
+        expect(res.headers['cache-control']).not.toBe('private, no-store');
+      }
+    });
+
+    it('shows its owner a protected paste without the prompt, with Delete and no Report (#100)', async () => {
+      const { key } = await create('paste', PASSWORD);
+      withDb((sqlite) => sqlite.prepare('UPDATE items SET content = ? WHERE key = ?').run('<b>owned</b>', key));
+
+      const res = await request(`/view/${key}`, { host: hosts.app, headers: { cookie } });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('private, no-store');
+      expect(res.body).not.toContain('password protected');
+      expect(res.body).toContain('&lt;b&gt;owned&lt;/b&gt;');
+      expect(res.body).not.toContain('<b>owned</b>');
+      expect(res.body).toContain('Delete</span>');
+      expect(res.body).not.toContain('/report?key=');
+    });
+
+    it.each([false, true])(
+      'shows its owner a link (protected: %s) with Open, never a redirect',
+      async (isProtected) => {
+        const { key } = await create('link', isProtected ? PASSWORD : undefined);
+
+        const res = await request(`/view/${key}`, { host: hosts.app, headers: { cookie } });
+
+        expect(res.status).toBe(200);
+        expect(res.headers['cache-control']).toBe('private, no-store');
+        expect(res.body).toContain('<title>Link · Ephemeral</title>');
+        expect(res.body).not.toContain('password protected');
+        expect(res.body).not.toContain('Redirecting');
+        const open = res.body.match(new RegExp(`<a[^>]*href="${TARGET}"[^>]*>`))?.[0] ?? '';
+        expect(open).toContain('target="_blank"');
+        expect(open).toContain('rel="noopener noreferrer"');
+        expect(res.body).toContain('Copy link');
+        expect(res.body).toContain('Delete</span>');
+        expect(res.body).not.toContain('/report?key=');
+      },
+    );
 
     it('shows the prompt and never the target of a protected link', async () => {
       const { key } = await create('link', PASSWORD);

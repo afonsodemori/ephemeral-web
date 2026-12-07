@@ -35,17 +35,17 @@
     <UTabs :items="tabs" variant="link" class="mt-8">
       <template #link>
         <div class="pt-4">
-          <LinkForm :is-admin="isAdmin" @created="refresh()" />
+          <LinkForm :is-admin="isAdmin" />
         </div>
       </template>
       <template #paste>
         <div class="pt-4">
-          <PasteForm :is-admin="isAdmin" @created="refresh()" />
+          <PasteForm :is-admin="isAdmin" />
         </div>
       </template>
       <template #file>
         <div class="pt-4">
-          <FileForm :is-admin="isAdmin" @created="refresh()" />
+          <FileForm :is-admin="isAdmin" />
         </div>
       </template>
     </UTabs>

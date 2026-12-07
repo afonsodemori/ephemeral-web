@@ -4,6 +4,15 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-07
 
+- **An item's owner is never asked for its password** (#100, owner). `GET /api/items/:key` reads the session without requiring one (`currentUser()`). For the signed-in creator, it returns `owned: true` and, for a protected item, `unlocked`: the payload `POST /api/items/:key/unlock` would return (`unlockedPayload()`, shared by both), with a signed URL for a file. It also returns an unprotected link's target to its owner, which gives a link a view page for them. Everyone else gets what they got before, plus `owned: false`.
+  - **Why**: creating something now opens its page (#100), and the creator shouldn't type the password they just set. The dashboard already shows the owner the target, the start of the text and the file name of protected items, so this shows nothing new.
+  - **Not a one-time token or browser storage**: a token in the URL ends up in history and logs, and `localStorage` would keep a password on disk. The session already proves who the owner is, so no new secret is needed, and it holds on reload.
+  - **A banned user counts as signed out**, like everywhere else they're refused.
+  - This replaces #59's "every visit asks again, the owner included".
+- **Creating anything opens its view page, which shows the password once** (#100, owner). The result cards under the forms are gone.
+  - **The password goes from the form to the page in memory** (`useCreatedItem()`, Nuxt `useState`, a client-side navigation), and the page clears it at once. Never in the URL (history, logs, `Referer`) or in `localStorage`/`sessionStorage` (on disk). A reload, Back or Forward no longer shows it, as "It won't be shown again" promised before. The owner still sees the item's content afterwards: they're never asked for the password.
+- **Every item opens on its view page, a link included, and the view page ends its button row with Delete or Report** (#100, owner).
+  - **Why**: the dashboard's Open used to take a link straight to its target, while pastes and files opened their page. Now every kind opens `/view/:key`, and a link's page has its own Open (the target, in a new tab). The owner can delete from there, and reporting one's own item made no sense, so they get Delete instead of Report. Report moved from a link under the content to a button with the others.
 - **The File tab shows a photo's, video's or audio file's metadata and lets the uploader choose whether it's stripped** (#96, owner; spec: [specs/files.md](specs/files.md#metadata)). This replaces #69's "every image is stripped" and #77's "the video original stays untouched".
   - **Why**: the uploader should see what a file gives away (GPS, camera, dates, tags) and decide. Some want it kept: a photographer's credits, a recording's tags.
   - **Defaults**: when the page finds metadata, "remove" is unchecked (the owner's choice: keeping is the default for what the uploader sees). When it finds none, or can't read the format (WebM, MKV, AVI), "remove" is checked, because metadata the uploader never saw should only be kept on purpose. A caller that omits `keepMetadata` gets it stripped.

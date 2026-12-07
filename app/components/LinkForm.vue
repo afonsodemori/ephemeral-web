@@ -6,13 +6,10 @@
 
   interface CreatedLink {
     key: string;
-    shortUrl: string;
-    expiresAt: string | null;
     protected: boolean;
   }
 
   const props = defineProps<{ isAdmin: boolean }>();
-  const emit = defineEmits<{ created: [] }>();
 
   const schema = createLinkSchema(useRuntimeConfig().public);
   const form = ref<{ url: string; expiry: ExpiryChoice; expiresAt?: string; customKey?: string; password?: string }>({
@@ -21,45 +18,31 @@
   });
 
   const formRef = useTemplateRef('formRef');
+  const createdItem = useCreatedItem();
   const loading = ref(false);
   const error = ref<string | null>(null);
-  /** The password of the item just created: shown once in the result card. */
-  const createdPassword = ref<string | null>(null);
-  const passwordCopied = ref(false);
-  const created = ref<CreatedLink | null>(null);
-  const copied = ref(false);
 
   async function onSubmit(event: FormSubmitEvent<LinkInput>) {
     loading.value = true;
     error.value = null;
-    created.value = null;
 
+    let created: CreatedLink;
     try {
-      created.value = await $fetch<CreatedLink>('/api/links', { method: 'POST', body: event.data });
-      createdPassword.value = event.data.password ?? null;
-      passwordCopied.value = false;
-      emit('created');
-      form.value.url = '';
-      form.value.customKey = undefined;
-      form.value.password = undefined;
-      copied.value = false;
+      created = await $fetch<CreatedLink>('/api/links', { method: 'POST', body: event.data });
     } catch (e) {
+      loading.value = false;
       // A taken key marks the key field, and the form keeps what was typed.
       if ((e as { statusCode?: number }).statusCode === 409) {
         formRef.value?.setErrors([{ name: 'customKey', message: CUSTOM_KEY_TAKEN_MESSAGE }], 'customKey');
         return;
       }
       error.value = errorMessage(e);
-    } finally {
-      loading.value = false;
+      return;
     }
-  }
 
-  async function copyPassword() {
-    if (!createdPassword.value) return;
-    await navigator.clipboard.writeText(createdPassword.value);
-    passwordCopied.value = true;
-    setTimeout(() => (passwordCopied.value = false), 2000);
+    // Its page shows the password once (#100). The button stays busy until the page opens.
+    createdItem.value = { key: created.key, password: created.protected ? (event.data.password ?? null) : null };
+    await navigateTo(`/view/${encodeURIComponent(created.key)}`);
   }
 
   function errorMessage(e: unknown): string {
@@ -69,13 +52,6 @@
     if (err.statusCode === 401) return 'Your session has expired. Sign in again.';
     if (err.statusCode === 403) return err.data?.message ?? 'Not allowed.';
     return 'Something went wrong. Try again.';
-  }
-
-  async function copy() {
-    if (!created.value) return;
-    await navigator.clipboard.writeText(created.value.shortUrl);
-    copied.value = true;
-    setTimeout(() => (copied.value = false), 2000);
   }
 </script>
 
@@ -89,51 +65,17 @@
       class="flex flex-col gap-3"
       @submit="onSubmit"
     >
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-start">
-        <UFormField name="url" class="flex-1">
-          <UInput v-model="form.url" type="url" placeholder="https://example.com/a/long/url" class="w-full" />
-        </UFormField>
-        <UButton type="submit" :loading="loading" label="Shorten" />
-      </div>
+      <UFormField name="url">
+        <UInput v-model="form.url" type="url" placeholder="https://example.com/a/long/url" class="w-full" />
+      </UFormField>
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
       <PasswordField v-model:password="form.password" />
+      <div>
+        <UButton type="submit" :loading="loading" label="Shorten" />
+      </div>
     </UForm>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
-
-    <UCard v-if="created">
-      <div class="flex items-center gap-2">
-        <ULink :to="created.shortUrl" external target="_blank" class="font-mono text-primary">
-          {{ created.shortUrl }}
-        </ULink>
-        <UButton
-          :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
-          :aria-label="copied ? 'Copied' : 'Copy short URL'"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          @click="copy"
-        />
-      </div>
-      <div v-if="created.protected && createdPassword" class="mt-2 space-y-1">
-        <div class="flex items-center gap-2">
-          <span class="text-sm text-muted">Password</span>
-          <span class="font-mono text-sm">{{ createdPassword }}</span>
-          <UButton
-            :icon="passwordCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-            :aria-label="passwordCopied ? 'Copied' : 'Copy password'"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            @click="copyPassword"
-          />
-        </div>
-        <p class="text-xs text-muted">It won't be shown again.</p>
-      </div>
-      <p class="mt-1 text-sm text-muted">
-        {{ created.expiresAt ? `Expires ${new Date(created.expiresAt).toLocaleString()}` : 'Never expires' }}
-      </p>
-    </UCard>
   </div>
 </template>

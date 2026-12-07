@@ -125,6 +125,19 @@ describe('dashboard items API', async () => {
     expect(res.body).not.toContain('<b>hi</b>');
   });
 
+  it('opens every item, a link included, on its view page (#100)', async () => {
+    const { cookie, user } = await testLogin(61);
+    seed({ key: 'Open6101', createdBy: user.id, targetUrl: 'https://example.com/dashboard-target' });
+    seed({ key: 'Open6102', createdBy: user.id, kind: 'paste', targetUrl: null, content: 'hi' });
+    seed({ key: 'Open6103', createdBy: user.id, kind: 'file', fileName: 'a.png', fileSize: 1, mimeType: 'image/png' });
+
+    const res = await request('/dashboard', { host: hosts.app, headers: { cookie } });
+
+    expect(res.status).toBe(200);
+    for (const key of ['Open6101', 'Open6102', 'Open6103']) expect(res.body).toContain(`href="/view/${key}"`);
+    expect(res.body).not.toContain('href="https://example.com/dashboard-target"');
+  });
+
   it('renders the expiry select on the dashboard, set to 1 week', async () => {
     const { cookie } = await testLogin(61);
 
@@ -140,8 +153,8 @@ describe('dashboard items API', async () => {
     const res = await request('/dashboard', { host: hosts.app, headers: { cookie } });
 
     expect(res.body).toContain('Password protect');
-    // The field and its notices show only once the box is checked.
-    expect(res.body).not.toContain('no way to recover');
+    // The field and its help show only once the box is checked.
+    expect(res.body).not.toContain('The content is not encrypted');
   });
 
   it('renders the "Custom short URL" checkbox on the dashboard, unchecked', async () => {

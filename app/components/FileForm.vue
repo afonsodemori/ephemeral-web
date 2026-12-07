@@ -26,27 +26,11 @@
   // with progress, resuming after a network error. Cancel deletes the pending upload.
   // The server checks the role, the type and the size again: the checks here are hints.
 
+  /** What the last chunk answers, of which the form needs only these. */
   interface CreatedFile {
     key: string;
-    shortUrl: string;
-    viewUrl: string;
-    contentUrl: string;
-    name: string;
-    size: number;
-    mimeType: string;
-    expiresAt: string | null;
     protected: boolean;
-    /** A video whose transcoded version is being made (#77). It's live and shareable already. */
-    transcoding: boolean;
   }
-
-  type CopyField = 'shortUrl' | 'viewUrl' | 'contentUrl';
-
-  const COPY_FIELDS: { field: CopyField; label: string; copyLabel: string }[] = [
-    { field: 'shortUrl', label: 'Short URL', copyLabel: 'Copy short URL' },
-    { field: 'viewUrl', label: 'View URL', copyLabel: 'Copy view URL' },
-    { field: 'contentUrl', label: 'Direct URL', copyLabel: 'Copy direct URL' },
-  ];
 
   /** The expiry, key and password fields, checked the same way as on the server. The file is checked in `validate`. */
   const metadataSchema = z
@@ -57,7 +41,6 @@
   const PROTECTED_FILE_NOTE = "Anyone with the file's unlocked address can open it for up to 4 hours.";
 
   const props = defineProps<{ isAdmin: boolean }>();
-  const emit = defineEmits<{ created: [] }>();
 
   const form = ref<{
     file: File | null;
@@ -77,15 +60,7 @@
   /** True while waiting to retry after a network or server error. */
   const retrying = ref(false);
   const error = ref<string | null>(null);
-  const created = ref<CreatedFile | null>(null);
-  const copied = ref<CopyField | null>(null);
-  /** The password of the file just uploaded: shown once in the result card. */
-  const createdPassword = ref<string | null>(null);
-  const passwordCopied = ref(false);
-  /** A protected file's direct URL answers 403 without a signature: only its page opens it. */
-  const copyFields = computed(() =>
-    created.value?.protected ? COPY_FIELDS.filter(({ field }) => field !== 'contentUrl') : COPY_FIELDS,
-  );
+  const createdItem = useCreatedItem();
   let controller: AbortController | null = null;
 
   // The browser's type and the name only pick the cap and the icon: an unknown type gets the largest cap.
@@ -184,17 +159,17 @@
     const file = form.value.file;
     if (!file) return;
     const { expiry, expiresAt, customKey } = form.value;
-    // Trimmed like the schema does on the server, so the result card shows what unlocks the file.
+    // Trimmed like the schema does on the server, so the view page shows what unlocks the file.
     const password = form.value.password?.trim();
 
     loading.value = true;
     error.value = null;
-    created.value = null;
     controller = new AbortController();
     const { signal } = controller;
 
     /** The reserved key, from POST /api/files until the upload finishes: deleted on Cancel or failure. */
     let pendingKey: string | null = null;
+    let created: CreatedFile | null = null;
 
     try {
       const { key, chunkSize } = await $fetch<{ key: string; chunkSize: number }>('/api/files', {
@@ -213,19 +188,12 @@
       pendingKey = key;
 
       progress.value = 0;
-      created.value = await uploadInChunks<CreatedFile>(file, key, chunkSize, {
+      created = await uploadInChunks<CreatedFile>(file, key, chunkSize, {
         onProgress: (fraction) => (progress.value = fraction),
         onRetrying: (value) => (retrying.value = value),
         signal,
       });
       pendingKey = null;
-      createdPassword.value = password ?? null;
-      passwordCopied.value = false;
-      emit('created');
-      form.value.file = null;
-      form.value.customKey = undefined;
-      form.value.password = undefined;
-      copied.value = null;
     } catch (e) {
       // Cancelled, or failed for good: the form can't resume it, so tombstone the pending item and
       // delete its partial file (a 404 if the server already did). Best effort: the hourly task
@@ -241,11 +209,17 @@
       }
       error.value = errorMessage(e, file);
     } finally {
-      loading.value = false;
+      // Once uploaded, the button stays busy until the page opens.
+      if (!created) loading.value = false;
       progress.value = null;
       retrying.value = false;
       controller = null;
     }
+    if (!created) return;
+
+    // Its page shows the password once (#100), and the video's transcoding there (#77).
+    createdItem.value = { key: created.key, password: created.protected ? (password ?? null) : null };
+    await navigateTo(`/view/${encodeURIComponent(created.key)}`);
   }
 
   function cancel() {
@@ -270,22 +244,6 @@
     if (err.statusCode === 401) return 'Your session has expired. Sign in again.';
     if (err.statusCode === 403) return err.data?.message ?? 'Not allowed.';
     return 'Something went wrong. Try again.';
-  }
-
-  async function copyPassword() {
-    if (!createdPassword.value) return;
-    await navigator.clipboard.writeText(createdPassword.value);
-    passwordCopied.value = true;
-    setTimeout(() => (passwordCopied.value = false), 2000);
-  }
-
-  async function copy(field: CopyField) {
-    if (!created.value) return;
-    await navigator.clipboard.writeText(created.value[field]);
-    copied.value = field;
-    setTimeout(() => {
-      if (copied.value === field) copied.value = null;
-    }, 2000);
   }
 </script>
 
@@ -347,54 +305,5 @@
     </UForm>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
-
-    <UCard v-if="created">
-      <dl class="space-y-2">
-        <div v-for="{ field, label, copyLabel } in copyFields" :key="field" class="flex items-center gap-2">
-          <dt class="w-20 shrink-0 text-sm text-muted">{{ label }}</dt>
-          <dd class="flex min-w-0 items-center gap-2">
-            <ULink
-              :to="created[field]"
-              external
-              target="_blank"
-              rel="noopener noreferrer"
-              class="truncate font-mono text-primary"
-            >
-              {{ created[field] }}
-            </ULink>
-            <UButton
-              :icon="copied === field ? 'i-lucide-check' : 'i-lucide-copy'"
-              :aria-label="copied === field ? 'Copied' : copyLabel"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              @click="copy(field)"
-            />
-          </dd>
-        </div>
-      </dl>
-      <div v-if="created.protected && createdPassword" class="mt-2 space-y-1">
-        <div class="flex items-center gap-2">
-          <span class="text-sm text-muted">Password</span>
-          <span class="font-mono text-sm">{{ createdPassword }}</span>
-          <UButton
-            :icon="passwordCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-            :aria-label="passwordCopied ? 'Copied' : 'Copy password'"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            @click="copyPassword"
-          />
-        </div>
-        <p class="text-xs text-muted">It won't be shown again.</p>
-      </div>
-      <p v-if="created.transcoding" class="mt-2 text-sm text-muted">
-        The video can be shared now. A version every browser plays is being made, and its page switches to it when it's
-        ready.
-      </p>
-      <p class="mt-2 text-sm text-muted">
-        {{ created.expiresAt ? `Expires ${new Date(created.expiresAt).toLocaleString()}` : 'Never expires' }}
-      </p>
-    </UCard>
   </div>
 </template>
