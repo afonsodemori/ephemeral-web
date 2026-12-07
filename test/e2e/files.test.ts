@@ -39,6 +39,7 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const CHUNK = 64 * 1024;
 const TEXT_MAX_BYTES = 5 * 1024 * 1024;
 const CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
+const MEDIA_CSP = "sandbox; default-src 'none'; media-src 'self'; frame-ancestors 'none'";
 const MARKDOWN_CSP =
   "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 const MARKDOWN_RENDER_MAX_BYTES = 1024 * 1024;
@@ -753,7 +754,7 @@ describe('file uploads', async () => {
       expect(served.headers).toMatchObject({
         'content-type': 'video/mp4',
         'content-length': String(bytes.length),
-        'content-security-policy': CSP,
+        'content-security-policy': MEDIA_CSP,
         'content-disposition': `inline; filename="clip.mp4"; filename*=UTF-8''clip.mp4`,
         'accept-ranges': 'bytes',
         'cache-control': 'private, max-age=300',
@@ -766,7 +767,11 @@ describe('file uploads', async () => {
       const { key, res } = await upload(cookie, ebml('webm'), 'clip.webm');
 
       expect(JSON.parse(res.body).mimeType).toBe('video/webm');
-      expect((await content(key)).headers['content-type']).toBe('video/webm');
+      const served = await content(key);
+      expect(served.headers['content-type']).toBe('video/webm');
+      expect(served.headers['content-security-policy']).toBe(MEDIA_CSP);
+      // The policy follows the class, whether the file is opened or downloaded.
+      expect((await content(key, 'GET', '?download')).headers['content-security-policy']).toBe(MEDIA_CSP);
     });
 
     it.each([
@@ -826,7 +831,7 @@ describe('file uploads', async () => {
       expect(served.raw.equals(sent)).toBe(true);
       expect(served.headers).toMatchObject({
         'content-type': mime,
-        'content-security-policy': CSP,
+        'content-security-policy': MEDIA_CSP,
         'content-disposition': `inline; filename="${downloadAs}"; filename*=UTF-8''${downloadAs}`,
         'accept-ranges': 'bytes',
       });
@@ -841,6 +846,7 @@ describe('file uploads', async () => {
 
       expect(res.status).toBe(206);
       expect(res.headers['content-type']).toBe('audio/mpeg');
+      expect(res.headers['content-security-policy']).toBe(MEDIA_CSP);
       expect(res.headers['content-range']).toBe(`bytes 100-199/${bytes.length}`);
       expect(res.raw.equals(bytes.subarray(100, 200))).toBe(true);
     });
