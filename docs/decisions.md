@@ -4,6 +4,10 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-07
 
+- **The File tab renders the picked file's thumbnail itself** (bug fix).
+  - **Why**: in Safari on macOS and iOS, one upload filled the Network tab with `blob:` "image" rows, each as large as the file, and a large file crashed the tab. A HAR showed the server wasn't involved: one `POST /api/files`, one `PATCH` per chunk. Nuxt UI's `UFileUpload` (4.13.1, the latest) calls `URL.createObjectURL(file)` in its template, so every render makes a new blob URL, never revoked. Its `UAvatar` loads each one in an `<img>`, whatever the type. The form re-renders on every upload progress event and every keystroke, and WebKit reads the whole blob each time, even a video it can't show. Firefox stops after a few bytes.
+  - **Fix**: the form fills `UFileUpload`'s `#file-leading` slot, so Nuxt UI's preview never runs. It makes one object URL per picked file, revoked when the file changes or the form unmounts, and only for images (`fileClassFor()`). Videos, PDFs, text, audio and archives show their icon and never go into an `<img>`. No dependency change and no patch to Nuxt UI.
+
 - **File caps raised: video and archives 500 MB, PDF 200 MB** (spec: [specs/files.md](specs/files.md)). Image, text and audio stay as they were, and `MAX_FILE_BYTES` follows the table (now 500 MB).
   - **Why**: uploads are admin-only for now, so larger files carry little risk. Chunks keep every request at 10 MiB, and the free-space reserve still guards the disk. The caps will be reviewed before uploads open to every user.
 - **Video and audio files get `media-src 'self'` in their CSP** (bug fix, spec: [specs/files.md](specs/files.md#user-content-host)).

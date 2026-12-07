@@ -88,6 +88,25 @@
     fileIcon(form.value.file ? fileClassFor(form.value.file.type, form.value.file.name) : undefined),
   );
   const tooLarge = computed(() => !!form.value.file && cap.value !== null && form.value.file.size > cap.value);
+
+  /**
+   * The thumbnail of a picked image: one object URL per file, revoked when the file changes. Rendered
+   * here, not by `UFileUpload`, which makes a new object URL on every render and loads it in an
+   * `<img>`, whatever the type: Safari then reads the whole file each time (each progress event of an
+   * upload), and a large video crashes the tab. Other types show their icon.
+   */
+  const previewUrl = ref<string | undefined>();
+  function revokePreview() {
+    if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+    previewUrl.value = undefined;
+  }
+  watch(
+    () => form.value.file,
+    (file) => {
+      revokePreview();
+      if (file && fileClassFor(file.type, file.name) === 'image') previewUrl.value = URL.createObjectURL(file);
+    },
+  );
   const tooLargeMessage = (max: number) => `This file is too large (max ${formatBytes(max)}).`;
 
   /** UForm `validate`. Reads the form directly: the file isn't part of the schema's state. */
@@ -176,7 +195,10 @@
     controller?.abort();
   }
 
-  onBeforeUnmount(cancel);
+  onBeforeUnmount(() => {
+    cancel();
+    revokePreview();
+  });
 
   function errorMessage(e: unknown, file: File): string {
     const err = e as { statusCode?: number; data?: { message?: string } };
@@ -226,12 +248,20 @@
           :accept="FILE_ACCEPT"
           label="Drop a file here"
           description="Images, PDF, UTF-8 text, video (MP4, WebM), audio or archives"
-          :file-icon="pickedIcon"
           layout="list"
           :disabled="loading"
           class="min-h-40 w-full"
           @reject="onReject"
         >
+          <template #file-leading="{ file, ui }">
+            <UAvatar
+              :as="{ img: 'img' }"
+              :src="previewUrl"
+              :icon="pickedIcon"
+              :alt="file.name"
+              :class="ui.fileLeadingAvatar()"
+            />
+          </template>
           <template #file-size="{ file }">{{ formatBytes(file.size) }}</template>
         </UFileUpload>
         <template v-if="form.file && cap !== null" #hint>
