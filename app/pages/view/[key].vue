@@ -15,7 +15,7 @@
   // A video (#77) plays its transcoded MP4 once the worker made it, the original meanwhile if every browser
   // plays it, else a placeholder; Copy and Download offer both versions.
 
-  type CopyTarget = 'text' | 'link' | 'direct' | 'transcoded';
+  type CopyTarget = 'text' | 'link' | 'direct' | 'transcoded' | 'password';
 
   const route = useRoute();
   const key = String(route.params.key);
@@ -268,12 +268,19 @@
   });
 
   const shortUrl = shortUrlFor(config, key);
+
+  // Just created from the dashboard (#100): say so, and show the password once. Handed over in memory
+  // (useCreatedItem()) and cleared at once, so a reload, Back or Forward never shows it again.
+  const createdItem = useCreatedItem();
+  const justCreated = ref(createdItem.value?.key === key ? createdItem.value : null);
+  createdItem.value = null;
   const copied = ref<CopyTarget | null>(null);
 
   function copyValue(target: CopyTarget): string | null {
     if (target === 'text') return content.value;
     if (target === 'direct') return file.value?.contentUrl ?? null;
     if (target === 'transcoded') return video.value?.transcoded?.contentUrl ?? null;
+    if (target === 'password') return justCreated.value?.password ?? null;
     return shortUrl;
   }
 
@@ -291,6 +298,35 @@
 <template>
   <UContainer class="py-12">
     <div v-if="data && !goneAfterUnlock" class="space-y-4">
+      <UAlert
+        v-if="justCreated"
+        color="success"
+        variant="subtle"
+        icon="i-lucide-circle-check"
+        :title="`${kindLabel} created`"
+        close
+        @update:open="justCreated = null"
+      >
+        <template #description>
+          <template v-if="justCreated.password">
+            <span class="flex flex-wrap items-center gap-2">
+              Password
+              <span class="font-mono">{{ justCreated.password }}</span>
+              <UButton
+                :icon="copied === 'password' ? 'i-lucide-check' : 'i-lucide-copy'"
+                :aria-label="copied === 'password' ? 'Copied' : 'Copy password'"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                @click="copy('password')"
+              />
+            </span>
+            <span class="block">Share it separately from the link. It won't be shown again.</span>
+          </template>
+          <template v-else>Share it with Copy link.</template>
+        </template>
+      </UAlert>
+
       <!-- The owner's link (#100): its target as text, and Open, instead of a redirect. -->
       <div v-if="linkTarget !== null" class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0 space-y-1">
