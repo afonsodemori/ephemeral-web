@@ -52,6 +52,11 @@ describe('signContentUrl and verifyContentSignature', () => {
     expect(verifyContentSignature(parts(contentUrlWith(url, 'download')), k, NOW)).toBe(true);
     expect(contentUrlWith(url, 'raw')).toBe(`${url}&raw`);
     expect(contentUrlWith(`${HOST}/AbC123x`, 'download')).toBe(`${HOST}/AbC123x?download`);
+    // A video's transcoded version and poster (#77) keep the same signature, flags combined.
+    expect(contentUrlWith(url, 'transcoded', 'download')).toBe(`${url}&transcoded&download`);
+    expect(verifyContentSignature(parts(contentUrlWith(url, 'transcoded', 'download')), k, NOW)).toBe(true);
+    expect(contentUrlWith(`${HOST}/AbC123x`, 'poster')).toBe(`${HOST}/AbC123x?poster`);
+    expect(contentUrlWith(`${HOST}/AbC123x`)).toBe(`${HOST}/AbC123x`);
   });
 
   it('fails for another key', () => {

@@ -149,6 +149,8 @@ command="<path to the deploy script>",restrict ssh-ed25519 AAAA... github-deploy
 
 **Uploads.** Files are stored in `NUXT_UPLOADS_DIR`, on the same `/data` disk as the database. A create that would leave less free space than `NUXT_UPLOADS_MIN_FREE_BYTES` (default 2 GiB, in bytes) is refused with 507, so uploads can't fill the disk under SQLite. Backups should include the uploads folder.
 
+**Video transcoding.** The image includes ffmpeg (Debian's package), which grows it by a few hundred MB. Every uploaded video gets a transcoded MP4 and a poster next to the original, written by one job at a time inside the app's process, under `nice` and with 2 threads. Expect minutes of CPU per phone video on ARM cores (a long HEVC clip takes longest), and up to about twice the disk space per video. Each job logs one `[video] done:` or `[video] failed …` line with its type, codecs, duration, time taken and sizes (no key or file name), so the container logs show how fast jobs run. The server needs no setting for it, but should have a couple of cores to spare so the app stays responsive while a job runs.
+
 **Reverse proxy.** It must pass the original host, and the visitor's address in `X-Real-IP`, overwriting whatever the client sent:
 
 ```nginx

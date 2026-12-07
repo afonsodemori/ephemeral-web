@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 
@@ -17,7 +17,8 @@ export function isLive(item: Lifecycle, now = new Date()): boolean {
 
 /**
  * The columns a tombstone wipes: the payload (password hash and file name and type
- * included) and the creator. `fileSize` isn't payload and stays.
+ * included), the creator, and a video's job state, so a purged item drops out of the queue.
+ * `fileSize` and `transcodedSize` aren't payload and stay.
  */
 const WIPED = {
   targetUrl: null,
@@ -26,6 +27,12 @@ const WIPED = {
   fileName: null,
   mimeType: null,
   createdBy: null,
+  transcodeStatus: null,
+  originalPlayable: null,
+  originalCodecs: null,
+  needsTranscode: null,
+  transcodedAt: null,
+  posterAt: null,
 } as const;
 
 /**
@@ -138,6 +145,11 @@ export interface ListedItem {
   fileName: string | null;
   fileSize: number | null;
   mimeType: string | null;
+  /**
+   * Videos only, else null: their transcoded copy's job (#77). Null too for a video that gets no
+   * copy: its job only writes a poster, nothing the owner waits for.
+   */
+  transcodeStatus: Item['transcodeStatus'];
   createdAt: Date;
   expiresAt: Date | null;
 }
@@ -157,6 +169,8 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
       fileName: items.fileName,
       fileSize: items.fileSize,
       mimeType: items.mimeType,
+      transcodeStatus: items.transcodeStatus,
+      needsTranscode: items.needsTranscode,
       uploadedAt: items.uploadedAt,
       createdAt: items.createdAt,
       expiresAt: items.expiresAt,
@@ -172,23 +186,39 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
 
   return rows
     .filter((row) => isLive(row, now))
-    .map(({ key, kind, targetUrl, head, hasPassword, fileName, fileSize, mimeType, createdAt, expiresAt }) => ({
-      key,
-      kind,
-      targetUrl,
-      preview:
-        kind === 'paste' && head !== null
-          ? head.length > PREVIEW_CHARS
-            ? `${head.slice(0, PREVIEW_CHARS)}…`
-            : head
-          : null,
-      protected: hasPassword === 1,
-      fileName,
-      fileSize,
-      mimeType,
-      createdAt,
-      expiresAt,
-    }));
+    .map(
+      ({
+        key,
+        kind,
+        targetUrl,
+        head,
+        hasPassword,
+        fileName,
+        fileSize,
+        mimeType,
+        transcodeStatus,
+        needsTranscode,
+        createdAt,
+        expiresAt,
+      }) => ({
+        key,
+        kind,
+        targetUrl,
+        preview:
+          kind === 'paste' && head !== null
+            ? head.length > PREVIEW_CHARS
+              ? `${head.slice(0, PREVIEW_CHARS)}…`
+              : head
+            : null,
+        protected: hasPassword === 1,
+        fileName,
+        fileSize,
+        mimeType,
+        transcodeStatus: needsTranscode === false ? null : transcodeStatus,
+        createdAt,
+        expiresAt,
+      }),
+    );
 }
 
 /**
@@ -225,4 +255,87 @@ export function cancelOwnUpload(db: Db, key: string, userId: number, now = new D
 /** The kind of the item under `key`, or undefined for an unknown key. */
 export function itemKind(db: Db, key: string): Item['kind'] | undefined {
   return db.select({ kind: items.kind }).from(items).where(eq(items.key, key)).get()?.kind;
+}
+
+// Video jobs (#77, docs/specs/files.md, Transcoding). One worker runs them one at a time
+// (server/utils/video-worker.ts). Every update checks the state it expects, so a job whose item
+// was deleted or purged meanwhile changes nothing.
+
+export interface VideoJob {
+  key: string;
+  mimeType: string;
+  /** False: the job only writes a poster (needsTranscodedCopy()). */
+  needsTranscode: boolean;
+}
+
+/**
+ * Takes the oldest queued job of a live video (by upload time) and sets it to `running`.
+ * Disabled and expired videos wait: a purge clears their status. Undefined when there's none.
+ */
+export function takeNextVideoJob(db: Db, now = new Date()): VideoJob | undefined {
+  const row = db
+    .select({ key: items.key, mimeType: items.mimeType, needsTranscode: items.needsTranscode })
+    .from(items)
+    .where(and(eq(items.transcodeStatus, 'queued'), eq(items.kind, 'file'), liveCondition(now)))
+    .orderBy(asc(items.uploadedAt), asc(items.id))
+    .get();
+  if (!row?.mimeType) return undefined;
+
+  const taken = db
+    .update(items)
+    .set({ transcodeStatus: 'running' })
+    .where(and(eq(items.key, row.key), eq(items.transcodeStatus, 'queued')))
+    .run();
+  // Rows from before `needs_transcode` existed always got a copy.
+  const job = { key: row.key, mimeType: row.mimeType, needsTranscode: row.needsTranscode !== false };
+  return taken.changes > 0 ? job : undefined;
+}
+
+/** At startup no job runs: puts every `running` job back in the queue. Returns how many. */
+export function requeueRunningJobs(db: Db): number {
+  return db.update(items).set({ transcodeStatus: 'queued' }).where(eq(items.transcodeStatus, 'running')).run().changes;
+}
+
+/** Puts a running job back in the queue (not enough disk space yet). */
+export function returnVideoJob(db: Db, key: string): boolean {
+  return (
+    db
+      .update(items)
+      .set({ transcodeStatus: 'queued' })
+      .where(and(eq(items.key, key), eq(items.transcodeStatus, 'running')))
+      .run().changes > 0
+  );
+}
+
+const runningJob = (key: string) =>
+  and(eq(items.key, key), eq(items.transcodeStatus, 'running'), isNull(items.purgedAt));
+
+/** Records the poster of a running job. False if the job's item was deleted or purged meanwhile. */
+export function markPosterReady(db: Db, key: string, now = new Date()): boolean {
+  return db.update(items).set({ posterAt: now }).where(runningJob(key)).run().changes > 0;
+}
+
+/**
+ * Finishes a running job: the transcoded version, `size` bytes, is in place, or `null` for a
+ * job that only wrote a poster. False if the job's item was deleted or purged meanwhile: the
+ * caller deletes the files it wrote.
+ */
+export function finishVideoJob(db: Db, key: string, size: number | null, now = new Date()): boolean {
+  return (
+    db
+      .update(items)
+      .set({ transcodeStatus: 'done', transcodedSize: size, transcodedAt: size === null ? null : now })
+      .where(runningJob(key))
+      .run().changes > 0
+  );
+}
+
+/** Marks a running job failed. The item stays live: its original is still served. */
+export function failVideoJob(db: Db, key: string): boolean {
+  return db.update(items).set({ transcodeStatus: 'failed' }).where(runningJob(key)).run().changes > 0;
+}
+
+/** How many video jobs are waiting, for the worker's log line. */
+export function countQueuedVideoJobs(db: Db): number {
+  return db.select({ n: count() }).from(items).where(eq(items.transcodeStatus, 'queued')).get()?.n ?? 0;
 }

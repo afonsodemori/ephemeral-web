@@ -16,6 +16,7 @@ export default defineEventHandler(async (event): Promise<DashboardItem[]> => {
     fileName: item.fileName,
     fileSize: item.fileSize,
     mimeType: item.mimeType,
+    transcodeStatus: item.transcodeStatus,
     createdAt: item.createdAt.toISOString(),
     expiresAt: item.expiresAt?.toISOString() ?? null,
   }));

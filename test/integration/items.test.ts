@@ -79,6 +79,7 @@ describe('listLiveItems', () => {
       fileName: null,
       fileSize: null,
       mimeType: null,
+      transcodeStatus: null,
       createdAt: at(-60_000),
       expiresAt: at(DAY_MS),
     });

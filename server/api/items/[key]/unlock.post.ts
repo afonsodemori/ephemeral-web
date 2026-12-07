@@ -52,13 +52,16 @@ export default defineEventHandler(async (event): Promise<UnlockedItem> => {
       nowSeconds + CONTENT_URL_TTL_SECONDS,
       item.expiresAt ? Math.floor(item.expiresAt.getTime() / 1000) : Infinity,
     );
+    const contentUrl = signContentUrl(useRuntimeConfig(event).public.contentUrl, item.key, exp, contentSigningKey());
+    const video = videoInfoFor(item, contentUrl);
     return {
       kind: 'file',
       name: item.fileName,
       size: item.fileSize,
       mimeType: item.mimeType,
-      contentUrl: signContentUrl(useRuntimeConfig(event).public.contentUrl, item.key, exp, contentSigningKey()),
+      contentUrl,
       contentUrlExpiresAt: new Date(exp * 1000).toISOString(),
+      ...(video ? { video } : {}),
     };
   }
   throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });

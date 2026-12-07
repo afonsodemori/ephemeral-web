@@ -12,6 +12,9 @@ export interface Seed {
   mimeType?: string | null;
   /** Null for a pending file. */
   uploadedAt?: number | null;
+  /** Videos (#77): their job, and whether every browser plays the original. */
+  transcodeStatus?: 'queued' | 'running' | 'done' | 'failed' | null;
+  originalPlayable?: boolean;
   expiresAt?: number | null;
   disabledAt?: number;
   deletedAt?: number;
@@ -34,8 +37,9 @@ export function seed(dbPath: string, item: Seed) {
     sqlite
       .prepare(
         `INSERT INTO items (key, kind, target_url, content, file_name, file_size, mime_type, uploaded_at,
+                            transcode_status, original_playable,
                             created_by, created_at, expires_at, disabled_at, deleted_at, purged_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         item.key,
@@ -46,6 +50,8 @@ export function seed(dbPath: string, item: Seed) {
         item.fileSize ?? null,
         item.mimeType ?? null,
         item.uploadedAt === undefined ? (kind === 'file' ? now : null) : item.uploadedAt,
+        item.transcodeStatus ?? null,
+        item.originalPlayable === undefined ? null : Number(item.originalPlayable),
         item.createdBy ?? null,
         item.createdAt ?? now,
         item.expiresAt === undefined ? now + 7 * DAY_MS : item.expiresAt,

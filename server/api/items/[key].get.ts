@@ -7,6 +7,7 @@ import { items } from '../../db/schema';
 // A protected item returns no content or target: those come from POST /api/items/:key/unlock.
 // Nor, for a file, its name, size or type: a name can say as much as the content.
 // An unprotected file returns its metadata: its bytes come only from the user-content host.
+// A video adds its versions (#77): the transcoded MP4 and the poster, once the worker wrote them.
 export default defineEventHandler((event): ViewItem => {
   setResponseHeaders(event, { 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store' });
 
@@ -35,6 +36,8 @@ export default defineEventHandler((event): ViewItem => {
     if (item.fileName === null || item.fileSize === null || item.mimeType === null) {
       throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
     }
+    const contentUrl = contentUrlFor(useRuntimeConfig(event).public, item.key);
+    const video = videoInfoFor(item, contentUrl);
     return {
       ...meta,
       kind: 'file',
@@ -42,7 +45,8 @@ export default defineEventHandler((event): ViewItem => {
       name: item.fileName,
       size: item.fileSize,
       mimeType: item.mimeType,
-      contentUrl: contentUrlFor(useRuntimeConfig(event).public, item.key),
+      contentUrl,
+      ...(video ? { video } : {}),
     };
   }
 
