@@ -29,6 +29,20 @@ export async function signIn(event: AuthEvent, profile: OAuthProfile, avatarUrl:
 }
 
 /**
+ * The signed-in user, or null: no session, an outdated one, an unknown user or a banned one.
+ * Never throws: for public routes that only show more to the user, such as an item's owner.
+ * Anything that creates or deletes uses requireUser().
+ */
+export async function currentUser(event: AuthEvent): Promise<User | null> {
+  const session = await getUserSession(event);
+  const publicId = session.user?.publicId;
+  if (typeof publicId !== 'string') return null;
+
+  const user = useDb().select().from(users).where(eq(users.publicId, publicId)).get();
+  return user && !user.bannedAt ? user : null;
+}
+
+/**
  * Requires a signed-in user who isn't banned. Sealed sessions can't be revoked,
  * so the ban is checked in the DB on every call. Use it on every create or delete.
  * Throws 401 without a session (or for an unknown user or an outdated session),

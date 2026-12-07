@@ -43,15 +43,31 @@ export interface DashboardItem {
   expiresAt: string | null;
 }
 
+/** What every `GET /api/items/:key` response carries. */
+interface ViewMeta {
+  key: string;
+  createdAt: string;
+  expiresAt: string | null;
+  /** Whether the signed-in user created it: the page then offers Delete instead of Report. */
+  owned: boolean;
+}
+
 /**
  * `GET /api/items/:key`, read by the view page. Content only for an unprotected paste, metadata for an
- * unprotected file. A protected item, a file included, gets neither (no name, size or type).
+ * unprotected file. A protected item, a file included, gets neither (no name, size or type), except for
+ * its owner, who gets `unlocked`, as if they had typed the password. An unprotected link is shown only
+ * to its owner: anyone else gets a 404 (the short host redirects them).
  */
 export type ViewItem =
-  | { key: string; kind: 'link' | 'paste' | 'file'; protected: true; createdAt: string; expiresAt: string | null }
-  | { key: string; kind: 'paste'; protected: false; content: string; createdAt: string; expiresAt: string | null }
-  | {
-      key: string;
+  | (ViewMeta & {
+      kind: 'link' | 'paste' | 'file';
+      protected: true;
+      /** The owner's only: the payload the unlock would return. */
+      unlocked?: UnlockedItem;
+    })
+  | (ViewMeta & { kind: 'link'; protected: false; targetUrl: string })
+  | (ViewMeta & { kind: 'paste'; protected: false; content: string })
+  | (ViewMeta & {
       kind: 'file';
       protected: false;
       name: string;
@@ -61,9 +77,7 @@ export type ViewItem =
       contentUrl: string;
       /** Videos only. */
       video?: VideoInfo;
-      createdAt: string;
-      expiresAt: string | null;
-    };
+    });
 
 /** `POST /api/items/:key/unlock`. */
 export type UnlockedItem =

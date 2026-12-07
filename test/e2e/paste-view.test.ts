@@ -42,6 +42,7 @@ describe('paste view', async () => {
         content: 'line 1\nline 2',
         createdAt: expect.any(String),
         expiresAt: expect.any(String),
+        owned: false,
       });
       expect(new Date(body.expiresAt).getTime()).toBeGreaterThan(Date.now());
     });

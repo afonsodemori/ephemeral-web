@@ -4,8 +4,8 @@ import type { UnlockedItem } from '#shared/types/items';
 import { items } from '../../../db/schema';
 
 // Unlocks a password-protected link, paste or file. Rules: docs/specs/mvp.md (Limits),
-// docs/specs/files.md (Password-protected files). A file unlocks into a short-lived signed content URL:
-// its bytes come from the user-content host, another site, where no cookie of the app reaches.
+// docs/specs/files.md (Password-protected files). A file unlocks into a short-lived signed content URL
+// (unlockedPayload()). The owner needs no unlock: GET /api/items/:key gives them the same payload.
 
 /** A password is at most 128 characters; JSON escaping can inflate it up to 6×. */
 const MAX_BODY_BYTES = 4 * 1024;
@@ -43,26 +43,7 @@ export default defineEventHandler(async (event): Promise<UnlockedItem> => {
   }
 
   // A live item always has its payload; treat a missing one as gone rather than crash.
-  if (item.kind === 'link' && item.targetUrl !== null) return { kind: 'link', targetUrl: item.targetUrl };
-  if (item.kind === 'paste' && item.content !== null) return { kind: 'paste', content: item.content };
-  if (item.kind === 'file' && item.fileName !== null && item.fileSize !== null && item.mimeType !== null) {
-    // Seconds, rounded down: never past the item's expiry.
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    const exp = Math.min(
-      nowSeconds + CONTENT_URL_TTL_SECONDS,
-      item.expiresAt ? Math.floor(item.expiresAt.getTime() / 1000) : Infinity,
-    );
-    const contentUrl = signContentUrl(useRuntimeConfig(event).public.contentUrl, item.key, exp, contentSigningKey());
-    const video = videoInfoFor(item, contentUrl);
-    return {
-      kind: 'file',
-      name: item.fileName,
-      size: item.fileSize,
-      mimeType: item.mimeType,
-      contentUrl,
-      contentUrlExpiresAt: new Date(exp * 1000).toISOString(),
-      ...(video ? { video } : {}),
-    };
-  }
-  throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
+  const payload = unlockedPayload(event, item);
+  if (!payload) throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
+  return payload;
 });
