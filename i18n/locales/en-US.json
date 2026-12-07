@@ -1,4 +1,7 @@
 {
+  "app": {
+    "ogImageAlt": "The Ephemeral logo"
+  },
   "layout": {
     "signIn": "Sign in",
     "signInWithGoogle": "Sign in with Google",
@@ -18,5 +21,320 @@
     "notFound": "This link doesn't exist",
     "gone": "This link has expired or was removed",
     "home": "Go to Ephemeral"
+  },
+  "common": {
+    "kind": {
+      "link": "Link",
+      "paste": "Paste",
+      "file": "File"
+    },
+    "open": "Open",
+    "download": "Download",
+    "delete": "Delete",
+    "cancel": "Cancel",
+    "report": "Report",
+    "copied": "Copied",
+    "copyPassword": "Copy password",
+    "password": "Password",
+    "neverExpires": "Never expires",
+    "transcoding": "Transcoding…",
+    "errors": {
+      "generic": "Something went wrong. Try again.",
+      "sessionExpired": "Your session has expired. Sign in again.",
+      "quota": "Quota reached. Try again later.",
+      "notAllowed": "Not allowed.",
+      "checkFields": "Check the fields and try again."
+    }
+  },
+  "index": {
+    "seo": {
+      "title": "Ephemeral: short links and pastes that expire",
+      "description": "Shorten a link or share a text paste that expires when you choose, within 7 days. Sign in with Google to create."
+    },
+    "hero": {
+      "title": "Short links and pastes that expire",
+      "description": "Shorten a link or share a text paste. You choose when it's gone, within 7 days. Sign in with Google to create one."
+    },
+    "features": {
+      "links": {
+        "title": "Short links",
+        "description": "Turn a long URL into a short one that is easy to share."
+      },
+      "pastes": {
+        "title": "Text pastes",
+        "description": "Share a snippet of plain text through a short link."
+      },
+      "expiry": {
+        "title": "Everything expires",
+        "description": "Choose when links and pastes stop working: from 10 minutes to 7 days."
+      }
+    },
+    "agree": "By signing in you agree to the {terms} and {privacy}.",
+    "termsOfUse": "Terms of Use",
+    "privacyPolicy": "Privacy Policy"
+  },
+  "dashboard": {
+    "seo": {
+      "title": "Dashboard · Ephemeral",
+      "description": "Create short links and pastes that expire, and manage your own."
+    },
+    "title": "Dashboard",
+    "description": "Create a short link or a text paste, and choose when it expires.",
+    "descriptionWithFiles": "Create a short link, a text paste or a file, and choose when it expires.",
+    "yourItems": "Your items",
+    "loadError": "Could not load your items."
+  },
+  "report": {
+    "seo": {
+      "title": "Report abuse · Ephemeral",
+      "description": "Report a short link, paste or file on Ephemeral that is used for phishing, malware, spam or other abuse."
+    },
+    "title": "Report abuse",
+    "description": "Tell us about a short link, paste or file used for phishing, malware, spam or other abuse. You don't need an account.",
+    "reasons": {
+      "phishing": "Phishing or scam",
+      "malware": "Malware",
+      "spam": "Spam",
+      "illegal": "Illegal content",
+      "copyright": "Copyright or other rights",
+      "other": "Something else"
+    },
+    "received": "Report received. Thank you.",
+    "reviewed": "The operator reviews every report and disables content that breaks the {terms}.",
+    "termsOfUse": "Terms of Use",
+    "another": "Report something else",
+    "itemKey": "Short URL or key",
+    "reason": "Reason",
+    "reasonPlaceholder": "Choose a reason",
+    "details": "Details",
+    "detailsPlaceholder": "What is wrong with it? For phishing, which site does it imitate?",
+    "email": "Your email (optional)",
+    "emailHelp": "Only if you want to be contacted about this report.",
+    "send": "Send report",
+    "writeTo": "You can also write to {email} with the short URL and the reason.",
+    "errors": {
+      "tooMany": "Too many reports from your network. Try again in an hour.",
+      "generic": "Something went wrong. Try again, or write to the address below."
+    }
+  },
+  "view": {
+    "seo": {
+      "title": {
+        "link": "Link · Ephemeral",
+        "paste": "Paste · Ephemeral",
+        "file": "File · Ephemeral"
+      },
+      "description": {
+        "link": "A link shared with Ephemeral.",
+        "paste": "A text paste shared with Ephemeral.",
+        "file": "A file shared with Ephemeral."
+      }
+    },
+    "gone": {
+      "notFound": "This content doesn't exist",
+      "expired": "This content has expired or was removed",
+      "description": "Links, pastes and files on Ephemeral expire.",
+      "error": "Something went wrong",
+      "errorDescription": "This page could not be loaded. Try again later.",
+      "home": "Go to Ephemeral"
+    },
+    "created": {
+      "link": "Link created",
+      "paste": "Paste created",
+      "file": "File created"
+    },
+    "createdPassword": "Share it separately from the link. It won't be shown again.",
+    "createdShare": "Share it with Copy link.",
+    "redirecting": "Redirecting to {url}…",
+    "copyText": "Copy text",
+    "moreDownloadOptions": "More download options",
+    "directLink": {
+      "plain": "Direct link",
+      "raw": "Direct link: raw",
+      "preview": "Direct link: preview",
+      "original": "Direct link: original",
+      "transcoded": "Direct link: transcoded"
+    },
+    "download": {
+      "original": "Original",
+      "transcoded": "Transcoded"
+    },
+    "video": {
+      "format": "Video",
+      "transcodingFailed": "Transcoding failed",
+      "downloadFallback": "Download the video",
+      "failed": "This video couldn't be transcoded.",
+      "downloadOriginal": "Download the original.",
+      "transcoding": "This video is being transcoded for your browser.",
+      "playWhenReady": "It will play here when it's ready. You can already {download}.",
+      "downloadOriginalLink": "download the original",
+      "unlockLater": "Unlock again in a few minutes to watch it."
+    },
+    "audio": {
+      "downloadFallback": "Download the audio"
+    },
+    "textPreview": {
+      "truncated": "Showing the first {size}.",
+      "openFull": "Open the full file."
+    },
+    "archive": {
+      "zip": "ZIP archive",
+      "gzip": "gzip archive",
+      "bzip2": "bzip2 archive",
+      "xz": "xz archive",
+      "sevenZip": "7z archive",
+      "tar": "tar archive",
+      "other": "Archive"
+    },
+    "protected": {
+      "link": "This link is password protected",
+      "paste": "This paste is password protected",
+      "file": "This file is password protected"
+    },
+    "unlock": "Unlock",
+    "errors": {
+      "wrongPassword": "Wrong password.",
+      "tooManyAttempts": "Too many attempts. Try again later."
+    }
+  },
+  "terms": {
+    "seo": {
+      "title": "Terms of Use · Ephemeral",
+      "description": "The terms for using Ephemeral, a service for short links and text pastes that expire."
+    },
+    "title": "Terms of Use"
+  },
+  "privacy": {
+    "seo": {
+      "title": "Privacy Policy · Ephemeral",
+      "description": "What data Ephemeral keeps, why, for how long, and your rights."
+    },
+    "title": "Privacy Policy"
+  },
+  "legalPage": {
+    "lastUpdated": "Last updated: {date}",
+    "translationNote": "This translation is provided for convenience. If it differs from the English version, the English version prevails.",
+    "readEnglish": "Read the English version",
+    "readTranslation": "Read the translation"
+  },
+  "copyLink": {
+    "copy": "Copy link",
+    "more": "More copy options"
+  },
+  "customKey": {
+    "enable": "Custom short URL",
+    "label": "Short URL",
+    "help": "Letters, digits, - and _. {min} to {max} characters.",
+    "placeholder": "my-link"
+  },
+  "deleteItem": {
+    "title": {
+      "link": "Delete this link?",
+      "paste": "Delete this paste?",
+      "file": "Delete this file?"
+    },
+    "description": "Its short URL stops working at once. This can't be undone.",
+    "failed": {
+      "link": "Could not delete this link. Try again.",
+      "paste": "Could not delete this paste. Try again.",
+      "file": "Could not delete this file. Try again."
+    }
+  },
+  "expiry": {
+    "label": "Expires in",
+    "never": "Never",
+    "custom": "Custom…",
+    "neverNotAllowed": "You're not allowed to create permanent content.",
+    "on": "Expires on",
+    "time": "Time",
+    "pickDate": "Pick a date",
+    "neverExpires": "Never expires."
+  },
+  "itemExpiry": {
+    "expires": "Expires {time}"
+  },
+  "itemList": {
+    "empty": "No live items yet.",
+    "protected": "Protected",
+    "copyShortUrl": "Copy short URL",
+    "expires": "Expires {date}"
+  },
+  "linkForm": {
+    "urlPlaceholder": "https://example.com/a/long/url",
+    "submit": "Shorten",
+    "errors": {
+      "notAllowed": "This URL is not allowed."
+    }
+  },
+  "pasteForm": {
+    "placeholder": "Paste your text here",
+    "markdown": "Markdown",
+    "markdownDescription": "Adds a Preview button that shows it formatted.",
+    "submit": "Create paste",
+    "errors": {
+      "tooLarge": "This paste is too large.",
+      "invalid": "This paste is empty or too large."
+    }
+  },
+  "fileForm": {
+    "drop": "Drop a file here",
+    "accepted": "Images, PDF, UTF-8 text, video (MP4, WebM, MOV, MKV, AVI, 3GP), audio or archives",
+    "protectedNote": "Anyone with the file's unlocked address can open it for up to 4 hours.",
+    "uploading": "Uploading… {percent}",
+    "retrying": "Retrying… {percent}",
+    "submit": "Upload file",
+    "errors": {
+      "choose": "Choose a file.",
+      "empty": "The file is empty.",
+      "tooLarge": "This file is too large (max {size}).",
+      "unsupported": "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM, MOV, MKV, AVI, 3GP. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archives: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
+      "storageFull": "Storage is full. Try again later."
+    }
+  },
+  "passwordField": {
+    "enable": "Password protect",
+    "notEncrypted": "The content is not encrypted. The password only controls who can open it."
+  },
+  "privacyCheck": {
+    "title": "Privacy check",
+    "reading": "Checking for metadata…",
+    "found": "This file carries the details below. They'll be shared with it unless you remove them.",
+    "removeFound": "Remove this data before sharing",
+    "none": "No metadata found, but some may be present that this page can't read.",
+    "removeAny": "Remove any metadata before sharing",
+    "avif": "AVIF images are uploaded as they are: their metadata can't be removed."
+  },
+  "metadata": {
+    "location": "Location",
+    "place": "Place",
+    "date": "Date",
+    "camera": "Camera",
+    "lens": "Lens",
+    "serialNumber": "Serial number",
+    "owner": "Owner",
+    "title": "Title",
+    "artist": "Artist",
+    "album": "Album",
+    "description": "Description",
+    "comment": "Comment",
+    "copyright": "Copyright",
+    "software": "Software",
+    "coverArt": "Cover art",
+    "also": "Also",
+    "embeddedPicture": "Embedded picture",
+    "other": {
+      "xmp": "XMP",
+      "iptc": "IPTC",
+      "textChunks": "Text chunks",
+      "cameraSettings": "Other camera settings",
+      "gps": "GPS data",
+      "timedMetadata": "Timed metadata track",
+      "tags": "Other tags",
+      "metadata": "Other metadata"
+    }
+  },
+  "textOpen": {
+    "preview": "Preview",
+    "raw": "Raw"
   }
 }

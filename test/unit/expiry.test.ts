@@ -5,6 +5,7 @@ import {
   EXPIRY_PRESETS,
   ExpiryNotAllowedError,
   expiryPolicy,
+  formatMaxDuration,
   resolveExpiry,
 } from '../../shared/utils/expiry';
 
@@ -82,5 +83,19 @@ describe('expiryPolicy', () => {
     expect([...policy.presets]).toEqual(EXPIRY_PRESETS.filter((p) => p.ms !== null).map((p) => p.id));
     expect(policy.allowNever).toBe(true);
     expect(policy.customMaxMs).toBe(365 * DAY_MS);
+  });
+});
+
+describe('formatMaxDuration', () => {
+  it.each([
+    [7 * DAY_MS, 'en-US', '7 days'],
+    [365 * DAY_MS, 'en-US', '1 year'],
+    [DAY_MS, 'en-US', '1 day'],
+    [7 * DAY_MS, 'fr-FR', '7 jours'],
+    [365 * DAY_MS, 'fr-FR', '1 an'],
+    [7 * DAY_MS, 'es-ES', '7 días'],
+  ])('%i ms in %s → %s', (ms, locale, expected) => {
+    // French separates with a no-break space: compared as a plain one.
+    expect(formatMaxDuration(ms, locale).replace(/\u00a0/g, ' ')).toBe(expected);
   });
 });

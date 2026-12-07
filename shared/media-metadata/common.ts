@@ -28,22 +28,25 @@ export interface MediaMetadata {
   copyright?: string;
   software?: string;
   coverArt?: boolean;
-  /** Labels for blocks with nothing above to show (`XMP`, `Other tags`…), each once. */
-  other: string[];
+  /** Message keys for blocks with nothing above to show (`OTHER`: XMP, other tags…), each once. */
+  other: OtherKey[];
 }
 
 export type TextField = Exclude<keyof MediaMetadata, 'location' | 'coverArt' | 'other'>;
 
+/** What `other` lists, as message keys: the Privacy check translates them (`i18n/locales/`). */
 export const OTHER = {
-  xmp: 'XMP',
-  iptc: 'IPTC',
-  textChunks: 'Text chunks',
-  cameraSettings: 'Other camera settings',
-  gps: 'GPS data',
-  timedMetadata: 'Timed metadata track',
-  tags: 'Other tags',
-  metadata: 'Other metadata',
+  xmp: 'metadata.other.xmp',
+  iptc: 'metadata.other.iptc',
+  textChunks: 'metadata.other.textChunks',
+  cameraSettings: 'metadata.other.cameraSettings',
+  gps: 'metadata.other.gps',
+  timedMetadata: 'metadata.other.timedMetadata',
+  tags: 'metadata.other.tags',
+  metadata: 'metadata.other.metadata',
 } as const;
+
+export type OtherKey = (typeof OTHER)[keyof typeof OTHER];
 
 /** Thrown inside a reader when the structure can't be walked; readMediaMetadata() catches it. */
 export class UnreadableError extends Error {
@@ -76,8 +79,8 @@ export function setText(metadata: MediaMetadata, field: TextField, text: string 
   if (clean !== undefined) metadata[field] = clean;
 }
 
-export function addOther(metadata: MediaMetadata, label: string): void {
-  if (!metadata.other.includes(label)) metadata.other.push(label);
+export function addOther(metadata: MediaMetadata, key: OtherKey): void {
+  if (!metadata.other.includes(key)) metadata.other.push(key);
 }
 
 export function setLocation(metadata: MediaMetadata, latitude: number, longitude: number, altitude?: number): void {

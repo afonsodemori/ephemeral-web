@@ -1,6 +1,10 @@
 // Chunked file uploads, with resume after a network error. Protocol: docs/specs/files.md (Upload protocol).
 
-/** A failed upload, shaped like `$fetch`'s errors so the forms read both the same way. */
+/**
+ * A failed upload, shaped like `$fetch`'s errors so the forms read both the same way. Its `message`
+ * ("Upload failed (500)") is for the console only: FileForm shows its own translated text for the
+ * status, never `message`, so this module stays free of i18n and runs in unit tests as it is.
+ */
 export class UploadError extends Error {
   /** The HTTP status, or undefined when no response came (network error). */
   statusCode?: number;

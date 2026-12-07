@@ -6,6 +6,7 @@
   // field is never validated or sent. Rules: shared/utils/keys.ts.
 
   const props = defineProps<{ isAdmin: boolean }>();
+  const { t } = useI18n();
   const customKey = defineModel<string | undefined>('customKey');
 
   const enabled = computed({
@@ -16,16 +17,14 @@
   });
 
   const prefix = `${new URL(useRuntimeConfig().public.shortUrl).host}/`;
-  const help = computed(
-    () => `Letters, digits, - and _. ${customKeyMinLength(props.isAdmin)} to ${CUSTOM_KEY_MAX} characters.`,
-  );
+  const help = computed(() => t('customKey.help', { min: customKeyMinLength(props.isAdmin), max: CUSTOM_KEY_MAX }));
 </script>
 
 <template>
   <div class="space-y-3">
-    <UCheckbox v-model="enabled" label="Custom short URL" />
+    <UCheckbox v-model="enabled" :label="t('customKey.enable')" />
 
-    <UFormField v-if="customKey !== undefined" name="customKey" label="Short URL" :help="help">
+    <UFormField v-if="customKey !== undefined" name="customKey" :label="t('customKey.label')" :help="help">
       <UFieldGroup class="w-full sm:w-96">
         <UBadge color="neutral" variant="outline" size="lg" :label="prefix" class="font-mono" />
         <UInput
@@ -34,7 +33,7 @@
           spellcheck="false"
           autocapitalize="off"
           :maxlength="CUSTOM_KEY_MAX"
-          placeholder="my-link"
+          :placeholder="t('customKey.placeholder')"
           class="w-full"
           :ui="{ base: 'font-mono' }"
         />

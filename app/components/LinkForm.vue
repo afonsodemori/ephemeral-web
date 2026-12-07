@@ -10,6 +10,7 @@
   }
 
   const props = defineProps<{ isAdmin: boolean }>();
+  const { t } = useI18n();
 
   const schema = createLinkSchema(useRuntimeConfig().public);
   const form = ref<{ url: string; expiry: ExpiryChoice; expiresAt?: string; customKey?: string; password?: string }>({
@@ -45,13 +46,14 @@
     await navigateTo(`/view/${encodeURIComponent(created.key)}`);
   }
 
+  /** The server's message as it is (#106 translates those), else this form's own. */
   function errorMessage(e: unknown): string {
     const err = e as { statusCode?: number; data?: { message?: string } };
-    if (err.statusCode === 429) return err.data?.message ?? 'Quota reached. Try again later.';
-    if (err.statusCode === 400) return err.data?.message ?? 'This URL is not allowed.';
-    if (err.statusCode === 401) return 'Your session has expired. Sign in again.';
-    if (err.statusCode === 403) return err.data?.message ?? 'Not allowed.';
-    return 'Something went wrong. Try again.';
+    if (err.statusCode === 429) return err.data?.message ?? t('common.errors.quota');
+    if (err.statusCode === 400) return err.data?.message ?? t('linkForm.errors.notAllowed');
+    if (err.statusCode === 401) return t('common.errors.sessionExpired');
+    if (err.statusCode === 403) return err.data?.message ?? t('common.errors.notAllowed');
+    return t('common.errors.generic');
   }
 </script>
 
@@ -66,13 +68,13 @@
       @submit="onSubmit"
     >
       <UFormField name="url">
-        <UInput v-model="form.url" type="url" placeholder="https://example.com/a/long/url" class="w-full" />
+        <UInput v-model="form.url" type="url" :placeholder="t('linkForm.urlPlaceholder')" class="w-full" />
       </UFormField>
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
       <PasswordField v-model:password="form.password" />
       <div>
-        <UButton type="submit" :loading="loading" label="Shorten" />
+        <UButton type="submit" :loading="loading" :label="t('linkForm.submit')" />
       </div>
     </UForm>
 

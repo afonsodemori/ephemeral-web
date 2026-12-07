@@ -3,6 +3,7 @@
   // app host, which shows text only escaped. Preview is the rendered Markdown page, Raw the plain text.
 
   defineProps<{ previewUrl: string | null; rawUrl: string }>();
+  const { t } = useI18n();
 </script>
 
 <template>
@@ -13,7 +14,7 @@
     target="_blank"
     rel="noopener noreferrer"
     icon="i-lucide-eye"
-    label="Preview"
+    :label="t('textOpen.preview')"
     color="neutral"
     variant="outline"
     size="sm"
@@ -24,7 +25,7 @@
     target="_blank"
     rel="noopener noreferrer"
     icon="i-lucide-file-code"
-    label="Raw"
+    :label="t('textOpen.raw')"
     color="neutral"
     variant="outline"
     size="sm"

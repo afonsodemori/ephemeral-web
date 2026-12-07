@@ -13,6 +13,7 @@
   }
 
   const props = defineProps<{ shortUrl: string; directLinks: DirectLink[] }>();
+  const { t } = useI18n();
 
   /** `link`, or the index of the direct link just copied: its button shows a check for 2 s. */
   const copied = ref<'link' | number | null>(null);
@@ -42,7 +43,7 @@
   <UFieldGroup v-if="directLinks.length > 0" size="sm">
     <UButton
       :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-      :label="copied === 'link' ? 'Copied' : 'Copy link'"
+      :label="copied === 'link' ? t('common.copied') : t('copyLink.copy')"
       color="neutral"
       variant="outline"
       @click="copy('link')"
@@ -50,7 +51,7 @@
     <UDropdownMenu :items="items" :content="{ align: 'end' }">
       <UButton
         :icon="typeof copied === 'number' ? 'i-lucide-check' : 'i-lucide-chevron-down'"
-        aria-label="More copy options"
+        :aria-label="t('copyLink.more')"
         color="neutral"
         variant="outline"
       />
@@ -59,7 +60,7 @@
   <UButton
     v-else
     :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-    :label="copied === 'link' ? 'Copied' : 'Copy link'"
+    :label="copied === 'link' ? t('common.copied') : t('copyLink.copy')"
     color="neutral"
     variant="outline"
     size="sm"

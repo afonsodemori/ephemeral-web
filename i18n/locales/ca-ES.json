@@ -1,4 +1,7 @@
 {
+  "app": {
+    "ogImageAlt": "El logotip d’Ephemeral"
+  },
   "layout": {
     "signIn": "Inicia la sessió",
     "signInWithGoogle": "Inicia la sessió amb Google",
@@ -18,5 +21,320 @@
     "notFound": "Aquest enllaç no existeix",
     "gone": "Aquest enllaç ha caducat o s’ha eliminat",
     "home": "Ves a Ephemeral"
+  },
+  "common": {
+    "kind": {
+      "link": "Enllaç",
+      "paste": "Text",
+      "file": "Fitxer"
+    },
+    "open": "Obre",
+    "download": "Baixa",
+    "delete": "Suprimeix",
+    "cancel": "Cancel·la",
+    "report": "Denuncia",
+    "copied": "Copiat",
+    "copyPassword": "Copia la contrasenya",
+    "password": "Contrasenya",
+    "neverExpires": "No caduca mai",
+    "transcoding": "S’està convertint…",
+    "errors": {
+      "generic": "Alguna cosa ha anat malament. Torna-ho a provar.",
+      "sessionExpired": "La sessió ha caducat. Torna a iniciar la sessió.",
+      "quota": "Has arribat al límit. Torna-ho a provar més tard.",
+      "notAllowed": "No està permès.",
+      "checkFields": "Revisa els camps i torna-ho a provar."
+    }
+  },
+  "index": {
+    "seo": {
+      "title": "Ephemeral: enllaços curts i textos que caduquen",
+      "description": "Escurça un enllaç o comparteix un text que caduca quan tu triïs, en un màxim de 7 dies. Inicia la sessió amb Google per crear-ne."
+    },
+    "hero": {
+      "title": "Enllaços curts i textos que caduquen",
+      "description": "Escurça un enllaç o comparteix un text. Tu tries quan desapareix, en un màxim de 7 dies. Inicia la sessió amb Google per crear-ne un."
+    },
+    "features": {
+      "links": {
+        "title": "Enllaços curts",
+        "description": "Converteix una URL llarga en una de curta, fàcil de compartir."
+      },
+      "pastes": {
+        "title": "Textos",
+        "description": "Comparteix un fragment de text pla amb un enllaç curt."
+      },
+      "expiry": {
+        "title": "Tot caduca",
+        "description": "Tria quan deixen de funcionar els enllaços i els textos: de 10 minuts a 7 dies."
+      }
+    },
+    "agree": "En iniciar la sessió acceptes les {terms} i la {privacy}.",
+    "termsOfUse": "Condicions d’ús",
+    "privacyPolicy": "Política de privadesa"
+  },
+  "dashboard": {
+    "seo": {
+      "title": "Tauler · Ephemeral",
+      "description": "Crea enllaços curts i textos que caduquen, i gestiona els teus."
+    },
+    "title": "Tauler",
+    "description": "Crea un enllaç curt o un text, i tria quan caduca.",
+    "descriptionWithFiles": "Crea un enllaç curt, un text o un fitxer, i tria quan caduca.",
+    "yourItems": "Els teus elements",
+    "loadError": "No s’han pogut carregar els teus elements."
+  },
+  "report": {
+    "seo": {
+      "title": "Denuncia un abús · Ephemeral",
+      "description": "Denuncia un enllaç curt, un text o un fitxer d’Ephemeral que s’utilitzi per a pesca electrònica, programari maliciós, correu brossa o altres abusos."
+    },
+    "title": "Denuncia un abús",
+    "description": "Explica’ns quin enllaç curt, text o fitxer s’utilitza per a pesca electrònica, programari maliciós, correu brossa o altres abusos. No cal tenir cap compte.",
+    "reasons": {
+      "phishing": "Pesca electrònica o estafa",
+      "malware": "Programari maliciós",
+      "spam": "Correu brossa",
+      "illegal": "Contingut il·legal",
+      "copyright": "Drets d’autor o altres drets",
+      "other": "Una altra cosa"
+    },
+    "received": "Denúncia rebuda. Gràcies.",
+    "reviewed": "L’operador revisa cada denúncia i desactiva el contingut que incompleix les {terms}.",
+    "termsOfUse": "Condicions d’ús",
+    "another": "Denuncia una altra cosa",
+    "itemKey": "URL curta o clau",
+    "reason": "Motiu",
+    "reasonPlaceholder": "Tria un motiu",
+    "details": "Detalls",
+    "detailsPlaceholder": "Què hi ha de malament? Si és pesca electrònica, quin lloc imita?",
+    "email": "El teu correu electrònic (opcional)",
+    "emailHelp": "Només si vols que et contactin sobre aquesta denúncia.",
+    "send": "Envia la denúncia",
+    "writeTo": "També pots escriure a {email} amb la URL curta i el motiu.",
+    "errors": {
+      "tooMany": "Massa denúncies des de la teva xarxa. Torna-ho a provar d’aquí a una hora.",
+      "generic": "Alguna cosa ha anat malament. Torna-ho a provar, o escriu a l’adreça de sota."
+    }
+  },
+  "view": {
+    "seo": {
+      "title": {
+        "link": "Enllaç · Ephemeral",
+        "paste": "Text · Ephemeral",
+        "file": "Fitxer · Ephemeral"
+      },
+      "description": {
+        "link": "Un enllaç compartit amb Ephemeral.",
+        "paste": "Un text compartit amb Ephemeral.",
+        "file": "Un fitxer compartit amb Ephemeral."
+      }
+    },
+    "gone": {
+      "notFound": "Aquest contingut no existeix",
+      "expired": "Aquest contingut ha caducat o s’ha eliminat",
+      "description": "Els enllaços, textos i fitxers d’Ephemeral caduquen.",
+      "error": "Alguna cosa ha anat malament",
+      "errorDescription": "No s’ha pogut carregar aquesta pàgina. Torna-ho a provar més tard.",
+      "home": "Ves a Ephemeral"
+    },
+    "created": {
+      "link": "Enllaç creat",
+      "paste": "Text creat",
+      "file": "Fitxer creat"
+    },
+    "createdPassword": "Comparteix-la per separat de l’enllaç. No es tornarà a mostrar.",
+    "createdShare": "Comparteix-lo amb Copia l’enllaç.",
+    "redirecting": "S’està redirigint a {url}…",
+    "copyText": "Copia el text",
+    "moreDownloadOptions": "Més opcions de baixada",
+    "directLink": {
+      "plain": "Enllaç directe",
+      "raw": "Enllaç directe: sense format",
+      "preview": "Enllaç directe: previsualització",
+      "original": "Enllaç directe: original",
+      "transcoded": "Enllaç directe: convertit"
+    },
+    "download": {
+      "original": "Original",
+      "transcoded": "Convertit"
+    },
+    "video": {
+      "format": "Vídeo",
+      "transcodingFailed": "Ha fallat la conversió",
+      "downloadFallback": "Baixa el vídeo",
+      "failed": "No s’ha pogut convertir aquest vídeo.",
+      "downloadOriginal": "Baixa l’original.",
+      "transcoding": "Aquest vídeo s’està convertint per al teu navegador.",
+      "playWhenReady": "Es reproduirà aquí quan estigui a punt. Ja pots {download}.",
+      "downloadOriginalLink": "baixar l’original",
+      "unlockLater": "Torna’l a desbloquejar d’aquí a uns minuts per veure’l."
+    },
+    "audio": {
+      "downloadFallback": "Baixa l’àudio"
+    },
+    "textPreview": {
+      "truncated": "Es mostren els primers {size}.",
+      "openFull": "Obre el fitxer complet."
+    },
+    "archive": {
+      "zip": "Arxiu ZIP",
+      "gzip": "Arxiu gzip",
+      "bzip2": "Arxiu bzip2",
+      "xz": "Arxiu xz",
+      "sevenZip": "Arxiu 7z",
+      "tar": "Arxiu tar",
+      "other": "Arxiu comprimit"
+    },
+    "protected": {
+      "link": "Aquest enllaç està protegit amb contrasenya",
+      "paste": "Aquest text està protegit amb contrasenya",
+      "file": "Aquest fitxer està protegit amb contrasenya"
+    },
+    "unlock": "Desbloqueja",
+    "errors": {
+      "wrongPassword": "Contrasenya incorrecta.",
+      "tooManyAttempts": "Massa intents. Torna-ho a provar més tard."
+    }
+  },
+  "terms": {
+    "seo": {
+      "title": "Condicions d’ús · Ephemeral",
+      "description": "Les condicions per utilitzar Ephemeral, un servei d’enllaços curts i textos que caduquen."
+    },
+    "title": "Condicions d’ús"
+  },
+  "privacy": {
+    "seo": {
+      "title": "Política de privadesa · Ephemeral",
+      "description": "Quines dades guarda Ephemeral, per què, durant quant de temps, i els teus drets."
+    },
+    "title": "Política de privadesa"
+  },
+  "legalPage": {
+    "lastUpdated": "Darrera actualització: {date}",
+    "translationNote": "Aquesta traducció s’ofereix per comoditat. Si difereix de la versió en anglès, preval la versió en anglès.",
+    "readEnglish": "Llegeix la versió en anglès",
+    "readTranslation": "Llegeix la traducció"
+  },
+  "copyLink": {
+    "copy": "Copia l’enllaç",
+    "more": "Més opcions de còpia"
+  },
+  "customKey": {
+    "enable": "URL curta personalitzada",
+    "label": "URL curta",
+    "help": "Lletres, xifres, - i _. De {min} a {max} caràcters.",
+    "placeholder": "el-meu-enllac"
+  },
+  "deleteItem": {
+    "title": {
+      "link": "Vols suprimir aquest enllaç?",
+      "paste": "Vols suprimir aquest text?",
+      "file": "Vols suprimir aquest fitxer?"
+    },
+    "description": "La seva URL curta deixa de funcionar a l’instant. No es pot desfer.",
+    "failed": {
+      "link": "No s’ha pogut suprimir aquest enllaç. Torna-ho a provar.",
+      "paste": "No s’ha pogut suprimir aquest text. Torna-ho a provar.",
+      "file": "No s’ha pogut suprimir aquest fitxer. Torna-ho a provar."
+    }
+  },
+  "expiry": {
+    "label": "Caduca d’aquí a",
+    "never": "Mai",
+    "custom": "Personalitzat…",
+    "neverNotAllowed": "No tens permís per crear contingut permanent.",
+    "on": "Caduca el",
+    "time": "Hora",
+    "pickDate": "Tria una data",
+    "neverExpires": "No caduca mai."
+  },
+  "itemExpiry": {
+    "expires": "Caduca {time}"
+  },
+  "itemList": {
+    "empty": "Encara no tens cap element actiu.",
+    "protected": "Protegit",
+    "copyShortUrl": "Copia la URL curta",
+    "expires": "Caduca el {date}"
+  },
+  "linkForm": {
+    "urlPlaceholder": "https://example.com/una/url/llarga",
+    "submit": "Escurça",
+    "errors": {
+      "notAllowed": "Aquesta URL no està permesa."
+    }
+  },
+  "pasteForm": {
+    "placeholder": "Enganxa aquí el teu text",
+    "markdown": "Markdown",
+    "markdownDescription": "Afegeix un botó Previsualitza que el mostra amb format.",
+    "submit": "Crea el text",
+    "errors": {
+      "tooLarge": "Aquest text és massa gran.",
+      "invalid": "Aquest text és buit o massa gran."
+    }
+  },
+  "fileForm": {
+    "drop": "Deixa anar un fitxer aquí",
+    "accepted": "Imatges, PDF, text UTF-8, vídeo (MP4, WebM, MOV, MKV, AVI, 3GP), àudio o arxius comprimits",
+    "protectedNote": "Qualsevol persona amb l’adreça desbloquejada del fitxer el pot obrir durant un màxim de 4 hores.",
+    "uploading": "S’està pujant… {percent}",
+    "retrying": "S’està tornant a provar… {percent}",
+    "submit": "Puja el fitxer",
+    "errors": {
+      "choose": "Tria un fitxer.",
+      "empty": "El fitxer és buit.",
+      "tooLarge": "Aquest fitxer és massa gran (màxim {size}).",
+      "unsupported": "Aquest tipus de fitxer no és compatible. Imatges: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. Text UTF-8: TXT, MD, CSV, TSV, JSON, LOG. Vídeo: MP4, WebM, MOV, MKV, AVI, 3GP. Àudio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Arxius comprimits: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
+      "storageFull": "L’emmagatzematge és ple. Torna-ho a provar més tard."
+    }
+  },
+  "passwordField": {
+    "enable": "Protegeix amb contrasenya",
+    "notEncrypted": "El contingut no està xifrat. La contrasenya només controla qui el pot obrir."
+  },
+  "privacyCheck": {
+    "title": "Comprovació de privadesa",
+    "reading": "S’estan cercant metadades…",
+    "found": "Aquest fitxer conté les dades de sota. Es compartiran amb el fitxer tret que les suprimeixis.",
+    "removeFound": "Suprimeix aquestes dades abans de compartir",
+    "none": "No s’han trobat metadades, però n’hi podria haver que aquesta pàgina no pot llegir.",
+    "removeAny": "Suprimeix qualsevol metadada abans de compartir",
+    "avif": "Les imatges AVIF es pugen tal com són: no se’n poden suprimir les metadades."
+  },
+  "metadata": {
+    "location": "Ubicació",
+    "place": "Lloc",
+    "date": "Data",
+    "camera": "Càmera",
+    "lens": "Objectiu",
+    "serialNumber": "Número de sèrie",
+    "owner": "Propietari",
+    "title": "Títol",
+    "artist": "Artista",
+    "album": "Àlbum",
+    "description": "Descripció",
+    "comment": "Comentari",
+    "copyright": "Copyright",
+    "software": "Programari",
+    "coverArt": "Portada",
+    "also": "També",
+    "embeddedPicture": "Imatge incrustada",
+    "other": {
+      "xmp": "XMP",
+      "iptc": "IPTC",
+      "textChunks": "Blocs de text",
+      "cameraSettings": "Altres paràmetres de la càmera",
+      "gps": "Dades GPS",
+      "timedMetadata": "Pista de metadades temporitzades",
+      "tags": "Altres etiquetes",
+      "metadata": "Altres metadades"
+    }
+  },
+  "textOpen": {
+    "preview": "Previsualitza",
+    "raw": "Sense format"
   }
 }

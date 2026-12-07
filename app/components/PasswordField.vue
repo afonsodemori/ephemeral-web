@@ -9,9 +9,13 @@
   const password = defineModel<string | undefined>('password');
   /** A line added to the field's help, such as how long a file's unlocked address works. */
   const props = defineProps<{ note?: string }>();
+  const { t } = useI18n();
 
-  const NOT_ENCRYPTED = 'The content is not encrypted. The password only controls who can open it.';
-  const help = computed(() => (props.note ? `${NOT_ENCRYPTED} ${props.note}` : NOT_ENCRYPTED));
+  // Two whole sentences side by side: the note is translated by the form that passes it.
+  const help = computed(() => {
+    const notEncrypted = t('passwordField.notEncrypted');
+    return props.note ? `${notEncrypted} ${props.note}` : notEncrypted;
+  });
 
   const enabled = computed({
     get: () => password.value !== undefined,
@@ -32,10 +36,10 @@
 
 <template>
   <div class="space-y-3">
-    <UCheckbox v-model="enabled" label="Password protect" />
+    <UCheckbox v-model="enabled" :label="t('passwordField.enable')" />
 
     <template v-if="password !== undefined">
-      <UFormField name="password" label="Password" :help="help">
+      <UFormField name="password" :label="t('common.password')" :help="help">
         <UInput
           v-model="password"
           type="text"
@@ -48,7 +52,7 @@
           <template #trailing>
             <UButton
               :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
-              :aria-label="copied ? 'Copied' : 'Copy password'"
+              :aria-label="copied ? t('common.copied') : t('common.copyPassword')"
               color="neutral"
               variant="link"
               size="sm"

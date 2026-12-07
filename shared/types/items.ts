@@ -1,3 +1,6 @@
+/** The three kinds of item, in one key namespace (docs/specs/mvp.md). */
+export type ItemKind = 'link' | 'paste' | 'file';
+
 /** A video's transcoding job (#77): null for a video without a picture, which gets none. */
 export type TranscodeStatus = 'queued' | 'running' | 'done' | 'failed';
 
@@ -34,7 +37,7 @@ export interface TextPreview {
 /** An item as `GET /api/items` lists it on the dashboard. */
 export interface DashboardItem {
   key: string;
-  kind: 'link' | 'paste' | 'file';
+  kind: ItemKind;
   shortUrl: string;
   /** Links only. */
   targetUrl: string | null;
@@ -69,7 +72,7 @@ interface ViewMeta {
  */
 export type ViewItem =
   | (ViewMeta & {
-      kind: 'link' | 'paste' | 'file';
+      kind: ItemKind;
       protected: true;
       /** The owner's only: the payload the unlock would return. */
       unlocked?: UnlockedItem;
