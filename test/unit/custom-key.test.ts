@@ -7,7 +7,7 @@ describe('customKeyError', () => {
   });
 
   it.each(['a', 'abcde'])('requires at least 6 characters from a user: %s', (key) => {
-    expect(customKeyError(key, false)).toBe('At least 6 characters.');
+    expect(customKeyError(key, false)).toEqual({ code: 'custom_key_too_short', params: { min: 6 } });
   });
 
   it.each(['a', 'x1', '-'])('lets an admin choose %s', (key) => {
@@ -22,8 +22,8 @@ describe('customKeyError', () => {
     ['non-ASCII', 'abcdeé'],
     ['empty', ''],
   ])('rejects %s for any role', (_, key) => {
-    expect(customKeyError(key, false)).toBe('Use only letters, digits, - and _ (at most 32).');
-    expect(customKeyError(key, true)).toBe('Use only letters, digits, - and _ (at most 32).');
+    expect(customKeyError(key, false)).toEqual({ code: 'custom_key_chars', params: { max: 32 } });
+    expect(customKeyError(key, true)).toEqual({ code: 'custom_key_chars', params: { max: 32 } });
   });
 
   it('minimum length follows the role', () => {

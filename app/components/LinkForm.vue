@@ -2,7 +2,6 @@
   import type { FormSubmitEvent } from '@nuxt/ui';
   import { createLinkSchema, type LinkInput } from '#shared/schemas/link';
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
-  import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
   interface CreatedLink {
     key: string;
@@ -11,8 +10,9 @@
 
   const props = defineProps<{ isAdmin: boolean }>();
   const { t } = useI18n();
+  const { errorMessage, translateError } = useErrorMessage();
 
-  const schema = createLinkSchema(useRuntimeConfig().public);
+  const schema = translatedSchema(createLinkSchema(useRuntimeConfig().public), translateError);
   const form = ref<{ url: string; expiry: ExpiryChoice; expiresAt?: string; customKey?: string; password?: string }>({
     url: '',
     expiry: DEFAULT_EXPIRY,
@@ -34,26 +34,20 @@
       loading.value = false;
       // A taken key marks the key field, and the form keeps what was typed.
       if ((e as { statusCode?: number }).statusCode === 409) {
-        formRef.value?.setErrors([{ name: 'customKey', message: CUSTOM_KEY_TAKEN_MESSAGE }], 'customKey');
+        formRef.value?.setErrors(
+          [{ name: 'customKey', message: translateError({ code: 'custom_key_taken' }) }],
+          'customKey',
+        );
         return;
       }
-      error.value = errorMessage(e);
+      // The server's code, translated; this form's own text for an error without one.
+      error.value = errorMessage(e, { 429: t('common.errors.quota'), 400: t('linkForm.errors.notAllowed') });
       return;
     }
 
     // Its page shows the password once (#100). The button stays busy until the page opens.
     createdItem.value = { key: created.key, password: created.protected ? (event.data.password ?? null) : null };
     await navigateTo(`/view/${encodeURIComponent(created.key)}`);
-  }
-
-  /** The server's message as it is (#106 translates those), else this form's own. */
-  function errorMessage(e: unknown): string {
-    const err = e as { statusCode?: number; data?: { message?: string } };
-    if (err.statusCode === 429) return err.data?.message ?? t('common.errors.quota');
-    if (err.statusCode === 400) return err.data?.message ?? t('linkForm.errors.notAllowed');
-    if (err.statusCode === 401) return t('common.errors.sessionExpired');
-    if (err.statusCode === 403) return err.data?.message ?? t('common.errors.notAllowed');
-    return t('common.errors.generic');
   }
 </script>
 
@@ -62,7 +56,12 @@
     <UForm
       ref="formRef"
       :schema="schema"
-      :validate="(state) => [...validateExpiry(state, props.isAdmin), ...validateCustomKey(state, props.isAdmin)]"
+      :validate="
+        (state) => [
+          ...validateExpiry(state, props.isAdmin, translateError),
+          ...validateCustomKey(state, props.isAdmin, translateError),
+        ]
+      "
       :state="form"
       class="flex flex-col gap-3"
       @submit="onSubmit"

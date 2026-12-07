@@ -12,16 +12,16 @@ export default defineEventHandler(async (event) => {
   if (!item) throw createError({ statusCode: 404, statusMessage: 'Not found' });
 
   if (!lockUpload(key)) {
-    throw createError({ status: 409, message: 'This file is already being uploaded.' });
+    throw apiError(409, 'upload_in_progress');
   }
 
   try {
     const length = parseByteCount(getRequestHeader(event, 'content-length'));
-    if (length === undefined) throw createError({ status: 411, message: 'Content-Length required.' });
-    if (length === null) throw createError({ status: 400, message: 'Invalid Content-Length.' });
+    if (length === undefined) throw apiError(411, 'content_length_required');
+    if (length === null) throw apiError(400, 'content_length_invalid');
     const offset = parseByteCount(getRequestHeader(event, 'upload-offset'));
     if (offset === undefined || offset === null) {
-      throw createError({ status: 400, message: 'A valid Upload-Offset is required.' });
+      throw apiError(400, 'upload_offset_required');
     }
 
     const refusal = checkChunk({
@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     });
     if (refusal) {
       if (refusal.offset !== undefined) setResponseHeader(event, 'Upload-Offset', refusal.offset);
-      throw createError({ status: refusal.status, message: refusal.message });
+      throw apiError(refusal.status, refusal.code);
     }
 
     const chunk = await appendChunk(event, item, offset, length);

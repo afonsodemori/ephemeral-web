@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { errorKey } from '../utils/error-codes';
 import { customKeyField } from './custom-key';
 import { expiryFields, requireCustomExpiry } from './expiry';
 import { passwordField } from './password';
 
 // Shared by the dashboard form (UForm) and POST /api/links (readValidatedBody).
 // Rules: docs/specs/mvp.md (Limits). Pure module: no Nuxt auto-imports.
+// Messages are `errors.*` keys the form translates (app/utils/form-validation.ts).
 
 export const LINK_URL_MAX = 2048;
 
@@ -41,11 +43,11 @@ export function createLinkSchema(hosts: OwnHosts) {
   const url = z
     .string()
     .trim()
-    .min(1, 'Enter a URL.')
-    .max(LINK_URL_MAX, `At most ${LINK_URL_MAX} characters.`)
-    .refine((value) => parseUrl(value) !== null, { message: 'Enter a valid URL.', abort: true })
+    .min(1, errorKey('url_required'))
+    .max(LINK_URL_MAX, errorKey('too_long'))
+    .refine((value) => parseUrl(value) !== null, { message: errorKey('url_invalid'), abort: true })
     .refine((value) => ['http:', 'https:'].includes(parseUrl(value)!.protocol), {
-      message: 'Only http and https URLs are allowed.',
+      message: errorKey('url_scheme'),
       abort: true,
     })
     .refine(
@@ -53,10 +55,10 @@ export function createLinkSchema(hosts: OwnHosts) {
         const parsed = parseUrl(value)!;
         return !parsed.username && !parsed.password;
       },
-      { message: 'URLs with a username or password are not allowed.', abort: true },
+      { message: errorKey('url_credentials'), abort: true },
     )
     .refine((value) => !ownHostnames.has(normalizeHostname(parseUrl(value)!.hostname)), {
-      message: 'Links to this site are not allowed.',
+      message: errorKey('url_own_host'),
     });
 
   return z

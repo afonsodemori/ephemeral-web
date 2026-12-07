@@ -10,7 +10,7 @@ const limiter = createRateLimiter({ limit: 5, windowMs: 60 * 60 * 1000 });
 
 export default defineEventHandler(async (event) => {
   if (!limiter.hit(clientIp(event))) {
-    throw createError({ status: 429, message: 'Too many reports. Try again later.' });
+    throw apiError(429, 'too_many_reports');
   }
 
   assertBodySize(event, MAX_BODY_BYTES);
@@ -22,7 +22,10 @@ export default defineEventHandler(async (event) => {
 
   const parsed = reportSchema.safeParse(body);
   if (!parsed.success) {
-    throw createError({ status: 400, message: 'Invalid report.', data: { issues: parsed.error.issues } });
+    // The zod issues it always sent stay next to the code. Their messages are `errors.*` keys.
+    const error = apiError(400, 'report_invalid');
+    error.data = { code: 'report_invalid', issues: parsed.error.issues };
+    throw error;
   }
 
   // Stored even for unknown keys (they may be typos). The response never says whether the key exists.

@@ -46,6 +46,56 @@
       "checkFields": "Check the fields and try again."
     }
   },
+  "errors": {
+    "quota_reached": "Quota reached: at most {limit} items per {windowMs}.",
+    "expiry_never_not_allowed": "Permanent content is not allowed.",
+    "expiry_too_long": "Content can expire in at most {maxMs}.",
+    "expiry_out_of_range": "Choose a time between {minMs} and {maxMs} from now.",
+    "custom_key_chars": "Use only letters, digits, - and _ (at most {max}).",
+    "custom_key_too_short": "At least {min} characters.",
+    "custom_key_taken": "This short URL is already taken. Try another one.",
+    "account_banned": "This account is banned.",
+    "uploads_admin_only": "File uploads are limited to admins for now.",
+    "file_unsupported": "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM, MOV, MKV, AVI, 3GP. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archives: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
+    "file_executable_zip": "Zip files with these extensions aren't accepted, because they would download as apps, scripts or web pages: {extensions}.",
+    "file_unreadable_image": "This image couldn't be read.",
+    "file_unreadable_video": "This video couldn't be read.",
+    "file_unreadable_audio": "This audio file couldn't be read.",
+    "file_too_large": "The file is too large for its type.",
+    "storage_full": "Storage is full. Try again later.",
+    "upload_expired": "This upload has expired or was removed.",
+    "upload_in_progress": "This file is already being uploaded.",
+    "upload_offset_required": "A valid Upload-Offset is required.",
+    "chunk_too_large": "The chunk is too large.",
+    "chunk_offset_mismatch": "The offset doesn't match the bytes received.",
+    "chunk_past_declared_size": "The chunk goes past the declared size.",
+    "chunk_over_length": "The chunk is larger than its Content-Length.",
+    "chunk_length_mismatch": "The chunk doesn't match its Content-Length.",
+    "content_length_required": "Content-Length required.",
+    "content_length_invalid": "Invalid Content-Length.",
+    "body_too_large": "Request body too large.",
+    "too_many_attempts": "Too many attempts. Try again later.",
+    "wrong_password": "Wrong password.",
+    "too_many_reports": "Too many reports. Try again later.",
+    "report_invalid": "Invalid report.",
+    "too_long": "At most {max} characters.",
+    "url_required": "Enter a URL.",
+    "url_invalid": "Enter a valid URL.",
+    "url_scheme": "Only http and https URLs are allowed.",
+    "url_credentials": "URLs with a username or password are not allowed.",
+    "url_own_host": "Links to this site are not allowed.",
+    "password_required": "Enter a password.",
+    "paste_required": "Enter some text.",
+    "paste_too_large": "At most {maxBytes}.",
+    "expiry_date_required": "Choose a date and time.",
+    "report_key_invalid": "Enter a short URL or its key.",
+    "report_reason_required": "Choose a reason.",
+    "report_details_required": "Describe the problem.",
+    "email_invalid": "Enter a valid email address.",
+    "file_required": "Choose a file.",
+    "file_empty": "The file is empty.",
+    "file_over_limit": "This file is too large (max {maxBytes})."
+  },
   "index": {
     "seo": {
       "title": "Ephemeral: short links and pastes that expire",
@@ -113,7 +163,6 @@
     "send": "Send report",
     "writeTo": "You can also write to {email} with the short URL and the reason.",
     "errors": {
-      "tooMany": "Too many reports from your network. Try again in an hour.",
       "generic": "Something went wrong. Try again, or write to the address below."
     }
   },
@@ -191,11 +240,7 @@
       "paste": "This paste is password protected",
       "file": "This file is password protected"
     },
-    "unlock": "Unlock",
-    "errors": {
-      "wrongPassword": "Wrong password.",
-      "tooManyAttempts": "Too many attempts. Try again later."
-    }
+    "unlock": "Unlock"
   },
   "terms": {
     "seo": {
@@ -282,14 +327,7 @@
     "protectedNote": "Anyone with the file's unlocked address can open it for up to 4 hours.",
     "uploading": "Uploading… {percent}",
     "retrying": "Retrying… {percent}",
-    "submit": "Upload file",
-    "errors": {
-      "choose": "Choose a file.",
-      "empty": "The file is empty.",
-      "tooLarge": "This file is too large (max {size}).",
-      "unsupported": "This file type isn't supported. Images: JPEG, PNG, GIF, WebP, AVIF. Documents: PDF. UTF-8 text: TXT, MD, CSV, TSV, JSON, LOG. Video: MP4, WebM, MOV, MKV, AVI, 3GP. Audio: MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC. Archives: ZIP, GZIP, BZIP2, XZ, 7Z, TAR.",
-      "storageFull": "Storage is full. Try again later."
-    }
+    "submit": "Upload file"
   },
   "passwordField": {
     "enable": "Password protect",

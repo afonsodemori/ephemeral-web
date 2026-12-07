@@ -88,32 +88,33 @@ Indexes on `expires_at` and `created_by`.
 
 Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{1,32}$` (`shared/utils/keys.ts`). This covers custom keys imported from a legacy project and user-chosen keys.
 
-Chosen keys (#61): the create form's "Custom short URL" checkbox sends `customKey`. Same characters, case-sensitive, at most 32; at least 6 for users and 1 for admins (`customKeyError()`, re-checked on the server: 400). The insert is tried once under that key: if any row holds it, tombstones included, the answer is 409 and nothing is inserted (no quota used). Availability is checked on submit only. No reserved words: short-host routes that aren't keys contain a `.`.
+Chosen keys (#61): the create form's "Custom short URL" checkbox sends `customKey`. Same characters, case-sensitive, at most 32; at least 6 for users and 1 for admins (`customKeyError()`, re-checked on the server: 400, `custom_key_chars` or `custom_key_too_short`). The insert is tried once under that key: if any row holds it, tombstones included, the answer is 409 (`custom_key_taken`) and nothing is inserted (no quota used). Availability is checked on submit only. No reserved words: short-host routes that aren't keys contain a `.`.
 
 ## Auth
 
 - nuxt-auth-utils, Google OAuth with scopes **`openid profile`** (no email). The account is identified by Google's `sub`, never by email. Google also sends the name, which is never read. One OAuth client per environment, since the redirect URIs differ (`<app URL>/auth/google`; [deployment.md](../deployment.md#google-oauth-clients)).
 - Session: `{ user: { publicId, avatarUrl } }`, sealed cookie, host-only on the app host. The avatar URL lives only here, never in the DB. The internal `users.id` never reaches the browser.
 - The header shows the avatar only; the account menu shows `Account <publicId>`, which users quote in privacy requests.
-- The users row is upserted on login. Banned users (`banned_at` set) can't log in, and `requireUser()` checks the ban on every create or delete, because sealed sessions can't be revoked.
+- The users row is upserted on login. Banned users (`banned_at` set) can't log in, and `requireUser()` checks the ban on every create or delete, because sealed sessions can't be revoked (403, `account_banned`).
 - Admin: `isAdmin()` reads `NUXT_ADMIN_USERS` (`provider:id` entries, e.g. `google:1102…`). Admins are exempt from the quota and get longer expiry options (Limits).
 
 ## Limits
 
+- Errors (#106, [i18n.md](i18n.md#error-codes)): a refusal the page shows answers JSON with an English `message` and `data: { code, params? }`, which the page translates. The codes are named below. A body that fails its schema answers h3's own 400 ("Validation Error"), without a code: its `message` lists the zod issues, whose messages are `errors.*` keys. The forms check the same schemas first.
 - URL: at most 2048 chars, `http`/`https` only, no `user:pass@`, not pointing at our own app, short or content hosts.
-- Paste: at most 100 KB (102 400 bytes of UTF-8, not characters), not blank. Request bodies over 1 MiB are refused before parsing (413), and bodies without `Content-Length` with 411.
-- Quota: 100 creates per user per 24 h, counted in the DB. Admins are exempt.
+- Paste: at most 100 KB (102 400 bytes of UTF-8, not characters), not blank. Request bodies over 1 MiB are refused before parsing (413, `body_too_large`), and bodies without `Content-Length` with 411 (`content_length_required`).
+- Quota: 100 creates per user per 24 h, counted in the DB. Admins are exempt. Past it: 429, `quota_reached`, with `params: { limit, windowMs }`.
 - Expiry (#57, `shared/utils/expiry.ts`): presets 10 minutes, 1 hour, 1 day, 1 week, 2 weeks, 1 month (30 d), 1 year (365 d), never, or a custom date and time. Default 1 week.
   - Users: 10 minutes to 1 week, never not allowed. Custom from 30 minutes to 7 days.
   - Admins: every preset, never included. Custom from 30 minutes to 365 days.
-  - The server re-checks every choice (`resolveExpiry()`, 400 if not allowed). It accepts a custom time up to 2 minutes under the minimum, for clock skew, but never past the maximum.
+  - The server re-checks every choice (`resolveExpiry()`, 400 if not allowed: `expiry_never_not_allowed`, `expiry_too_long` with `params: { maxMs }`, or `expiry_out_of_range` with `params: { minMs, maxMs }`). It accepts a custom time up to 2 minutes under the minimum, for clock skew, but never past the maximum.
   - The dashboard reads the role from `GET /api/me` (`{ isAdmin }`) only to pick which options to show.
 - Password (#59, `shared/utils/password.ts`, `shared/schemas/password.ts`): optional on create. Anything not blank, trimmed (at create and unlock), at most 128 characters. The form prefills a generated `[a-z]{6}-[a-z]{6}-[a-z]{6}`. Only the hash is stored.
   - `GET /api/items/:key` (public) feeds the view page: unknown → 404; unprotected link → 404, except for its owner, who gets its target; not live → 410; protected → metadata only (for a file, no name, size or type, #76), except for its owner, who also gets `unlocked`, what the unlock would return; unprotected paste → its text, its `markdown` flag and its `contentUrl` (#102); unprotected file → its metadata (docs/specs/files.md). Every response carries `owned`, true when the signed-in user created the item (#100). The session is optional: a banned user counts as signed out.
-  - `POST /api/items/:key/unlock` (public), `{ password }`: 404 unknown or unprotected, 410 not live (even with the right password), 403 wrong password, else the text (with its `markdown` flag and a signed content URL, #102), the target or, for a file, its metadata and a signed content URL (#76, docs/specs/files.md). Every attempt counts against an in-memory limit: 10 per 15 minutes per IP + key and 60 per hour per IP (429). No per-key cap across IPs, which would let anyone lock visitors out.
+  - `POST /api/items/:key/unlock` (public), `{ password }`: 404 unknown or unprotected, 410 not live (even with the right password), 403 wrong password (`wrong_password`), else the text (with its `markdown` flag and a signed content URL, #102), the target or, for a file, its metadata and a signed content URL (#76, docs/specs/files.md). Every attempt counts against an in-memory limit: 10 per 15 minutes per IP + key and 60 per hour per IP (429, `too_many_attempts`). No per-key cap across IPs, which would let anyone lock visitors out.
   - Nothing about an unlock is remembered: every visit asks again. The owner is never asked (#100): the dashboard already shows them the target, the start of the text and the file name.
-- Custom key (#61, `shared/utils/keys.ts`): optional on create, `[0-9A-Za-z_-]`, users 6–32 chars, admins 1–32. Taken → 409 (Keys).
-- Report form: honeypot field and an in-memory per-IP rate limit (5 per hour). The IP comes from `X-Real-IP`, which the reverse proxy sets to the visitor's address (restored from the CDN's header when there is one), with the socket address as fallback.
+- Custom key (#61, `shared/utils/keys.ts`): optional on create, `[0-9A-Za-z_-]`, users 6–32 chars, admins 1–32. Taken → 409, `custom_key_taken` (Keys).
+- Report form: honeypot field and an in-memory per-IP rate limit (5 per hour, then 429, `too_many_reports`). An invalid report answers 400, `report_invalid`, with the zod `issues` next to the code. The IP comes from `X-Real-IP`, which the reverse proxy sets to the visitor's address (restored from the CDN's header when there is one), with the socket address as fallback.
 
 Validation uses one zod schema per form, shared by `UForm` and `readValidatedBody`.
 

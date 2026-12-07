@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { errorKey } from '../utils/error-codes';
 import { customKeyField } from './custom-key';
 import { expiryFields, requireCustomExpiry } from './expiry';
 import { passwordField } from './password';
 
 // Shared by the dashboard form (UForm) and POST /api/pastes (readValidatedBody).
 // Rules: docs/specs/mvp.md (Limits). Pure module: no Nuxt auto-imports.
+// Messages are `errors.*` keys the form translates (app/utils/form-validation.ts).
 
 /** 100 KB, counted in UTF-8 bytes, not characters. */
 export const PASTE_MAX_BYTES = 100 * 1024;
@@ -21,8 +23,11 @@ export const pasteSchema = z
   .object({
     content: z
       .string()
-      .refine((value) => value.trim().length > 0, { message: 'Enter some text.', abort: true })
-      .refine((value) => byteLength(value) <= PASTE_MAX_BYTES, { message: 'At most 100 KB.' }),
+      .refine((value) => value.trim().length > 0, { message: errorKey('paste_required'), abort: true })
+      .refine((value) => byteLength(value) <= PASTE_MAX_BYTES, {
+        message: errorKey('paste_too_large'),
+        params: { maxBytes: PASTE_MAX_BYTES },
+      }),
     /** Rendered as Markdown on the user-content host (#102). Omitted = plain text. */
     markdown: z.boolean().optional(),
     customKey: customKeyField.optional(),

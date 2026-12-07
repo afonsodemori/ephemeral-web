@@ -2,7 +2,6 @@
   import type { FormSubmitEvent } from '@nuxt/ui';
   import { byteLength, PASTE_MAX_BYTES, pasteSchema, type PasteInput } from '#shared/schemas/paste';
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
-  import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
 
   interface CreatedPaste {
     key: string;
@@ -11,6 +10,8 @@
 
   const props = defineProps<{ isAdmin: boolean }>();
   const { t, locale } = useI18n();
+  const { errorMessage, translateError } = useErrorMessage();
+  const schema = translatedSchema(pasteSchema, translateError);
 
   const form = ref<{
     content: string;
@@ -44,10 +45,18 @@
       loading.value = false;
       // A taken key marks the key field, and the form keeps what was typed.
       if ((e as { statusCode?: number }).statusCode === 409) {
-        formRef.value?.setErrors([{ name: 'customKey', message: CUSTOM_KEY_TAKEN_MESSAGE }], 'customKey');
+        formRef.value?.setErrors(
+          [{ name: 'customKey', message: translateError({ code: 'custom_key_taken' }) }],
+          'customKey',
+        );
         return;
       }
-      error.value = errorMessage(e);
+      // The server's code, translated; this form's own text for an error without one (a proxy's 413).
+      error.value = errorMessage(e, {
+        429: t('common.errors.quota'),
+        413: t('pasteForm.errors.tooLarge'),
+        400: t('pasteForm.errors.invalid'),
+      });
       return;
     }
 
@@ -55,25 +64,19 @@
     createdItem.value = { key: created.key, password: created.protected ? (event.data.password ?? null) : null };
     await navigateTo(`/view/${encodeURIComponent(created.key)}`);
   }
-
-  /** The server's message as it is (#106 translates those), else this form's own. */
-  function errorMessage(e: unknown): string {
-    const err = e as { statusCode?: number; data?: { message?: string } };
-    if (err.statusCode === 429) return err.data?.message ?? t('common.errors.quota');
-    if (err.statusCode === 413) return t('pasteForm.errors.tooLarge');
-    if (err.statusCode === 400) return err.data?.message ?? t('pasteForm.errors.invalid');
-    if (err.statusCode === 401) return t('common.errors.sessionExpired');
-    if (err.statusCode === 403) return err.data?.message ?? t('common.errors.notAllowed');
-    return t('common.errors.generic');
-  }
 </script>
 
 <template>
   <div class="space-y-4">
     <UForm
       ref="formRef"
-      :schema="pasteSchema"
-      :validate="(state) => [...validateExpiry(state, props.isAdmin), ...validateCustomKey(state, props.isAdmin)]"
+      :schema="schema"
+      :validate="
+        (state) => [
+          ...validateExpiry(state, props.isAdmin, translateError),
+          ...validateCustomKey(state, props.isAdmin, translateError),
+        ]
+      "
       :state="form"
       class="flex flex-col gap-3"
       @submit="onSubmit"

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CLOCK_GRACE_MS,
   CUSTOM_MIN_MS,
+  customExpiryError,
   EXPIRY_PRESETS,
   ExpiryNotAllowedError,
   expiryPolicy,
-  formatMaxDuration,
   resolveExpiry,
 } from '../../shared/utils/expiry';
 
@@ -14,6 +14,17 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 const now = new Date('2026-12-05T12:00:00.000Z');
 const at = (ms: number) => new Date(now.getTime() + ms).toISOString();
 const custom = (ms: number) => ({ expiry: 'custom' as const, expiresAt: at(ms) });
+
+/** The code and params `resolveExpiry` refuses `input` with (#106). */
+function refusal(input: Parameters<typeof resolveExpiry>[0], isAdmin: boolean) {
+  try {
+    resolveExpiry(input, isAdmin, now);
+  } catch (error) {
+    if (error instanceof ExpiryNotAllowedError) return { code: error.code, params: error.params };
+    throw error;
+  }
+  throw new Error('resolveExpiry() accepted it');
+}
 
 describe('resolveExpiry', () => {
   it.each([
@@ -32,12 +43,12 @@ describe('resolveExpiry', () => {
     ['1y', 365 * DAY_MS],
   ] as const)('gives an admin %s, and refuses it to a user', (expiry, ms) => {
     expect(resolveExpiry({ expiry }, true, now)).toEqual(new Date(now.getTime() + ms));
-    expect(() => resolveExpiry({ expiry }, false, now)).toThrow(ExpiryNotAllowedError);
+    expect(refusal({ expiry }, false)).toEqual({ code: 'expiry_too_long', params: { maxMs: 7 * DAY_MS } });
   });
 
   it('gives an admin no expiry for never, and refuses it to a user', () => {
     expect(resolveExpiry({ expiry: 'never' }, true, now)).toBeNull();
-    expect(() => resolveExpiry({ expiry: 'never' }, false, now)).toThrow('Permanent content is not allowed.');
+    expect(refusal({ expiry: 'never' }, false)).toEqual({ code: 'expiry_never_not_allowed', params: undefined });
   });
 
   it('accepts a custom time inside the range', () => {
@@ -52,13 +63,15 @@ describe('resolveExpiry', () => {
     expect(() => resolveExpiry(custom(CUSTOM_MIN_MS - CLOCK_GRACE_MS - 1), true, now)).toThrow(ExpiryNotAllowedError);
   });
 
-  it('allows no grace over the maximum', () => {
-    expect(() => resolveExpiry(custom(7 * DAY_MS + 1), false, now)).toThrow(
-      'Choose a time between 30 minutes and 7 days from now.',
-    );
-    expect(() => resolveExpiry(custom(366 * DAY_MS), true, now)).toThrow(
-      'Choose a time between 30 minutes and 1 year from now.',
-    );
+  it('allows no grace over the maximum, and says the range in milliseconds', () => {
+    expect(refusal(custom(7 * DAY_MS + 1), false)).toEqual({
+      code: 'expiry_out_of_range',
+      params: { minMs: CUSTOM_MIN_MS, maxMs: 7 * DAY_MS },
+    });
+    expect(refusal(custom(366 * DAY_MS), true)).toEqual({
+      code: 'expiry_out_of_range',
+      params: { minMs: CUSTOM_MIN_MS, maxMs: 365 * DAY_MS },
+    });
   });
 
   it.each([
@@ -86,16 +99,16 @@ describe('expiryPolicy', () => {
   });
 });
 
-describe('formatMaxDuration', () => {
-  it.each([
-    [7 * DAY_MS, 'en-US', '7 days'],
-    [365 * DAY_MS, 'en-US', '1 year'],
-    [DAY_MS, 'en-US', '1 day'],
-    [7 * DAY_MS, 'fr-FR', '7 jours'],
-    [365 * DAY_MS, 'fr-FR', '1 an'],
-    [7 * DAY_MS, 'es-ES', '7 días'],
-  ])('%i ms in %s → %s', (ms, locale, expected) => {
-    // French separates with a no-break space: compared as a plain one.
-    expect(formatMaxDuration(ms, locale).replace(/\u00a0/g, ' ')).toBe(expected);
+describe('customExpiryError', () => {
+  it('accepts a time inside the role’s range, with no grace for the form', () => {
+    expect(customExpiryError(new Date(at(DAY_MS)), expiryPolicy(false), now)).toBeNull();
+    expect(customExpiryError(new Date(at(CUSTOM_MIN_MS - 1)), expiryPolicy(false), now)).not.toBeNull();
+  });
+
+  it('gives a code and the range, never English', () => {
+    expect(customExpiryError(null, expiryPolicy(true), now)).toEqual({
+      code: 'expiry_out_of_range',
+      params: { minMs: CUSTOM_MIN_MS, maxMs: 365 * DAY_MS },
+    });
   });
 });

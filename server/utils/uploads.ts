@@ -6,14 +6,10 @@ import { pipeline } from 'node:stream/promises';
 import type { H3Event } from 'h3';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
-  EXECUTABLE_ZIP_MESSAGE,
+  EXECUTABLE_ZIP_ERROR,
   FILE_CLASSES,
   isExecutableZipName,
   textExtension,
-  UNREADABLE_AUDIO_MESSAGE,
-  UNREADABLE_IMAGE_MESSAGE,
-  UNREADABLE_VIDEO_MESSAGE,
-  UNSUPPORTED_FILE_MESSAGE,
   type AcceptedFileType,
 } from '../../shared/utils/files';
 import { isValidKey } from '../../shared/utils/keys';
@@ -225,7 +221,7 @@ export function isPending(item: Item | undefined): item is Item {
  */
 export async function assertDiskSpace(size: number): Promise<void> {
   if (!(await hasDiskSpace(size))) {
-    throw createError({ status: 507, message: 'Storage is full. Try again later.' });
+    throw apiError(507, 'storage_full');
   }
 }
 
@@ -299,7 +295,7 @@ class ByteCounter extends Transform {
   override _transform(chunk: Buffer, _encoding: BufferEncoding, callback: TransformCallback) {
     this.bytes += chunk.length;
     if (this.bytes > this.limit) {
-      callback(createError({ status: 413, message: 'The chunk is larger than its Content-Length.' }));
+      callback(apiError(413, 'chunk_over_length'));
       return;
     }
     callback(null, chunk);
@@ -339,7 +335,7 @@ export async function appendChunk(event: H3Event, item: Item, offset: number, le
 
   if (counter.bytes !== length) {
     await dropIfNotPending(db, item.key);
-    throw createError({ status: 400, message: "The chunk doesn't match its Content-Length." });
+    throw apiError(400, 'chunk_length_mismatch');
   }
 
   const next = offset + counter.bytes;
@@ -377,7 +373,7 @@ async function stripPartial(key: string, mime: string): Promise<number> {
   try {
     stripped = stripImageMetadata(await readFile(path), mime);
   } catch (error) {
-    if (error instanceof MalformedImageError) throw createError({ status: 415, message: UNREADABLE_IMAGE_MESSAGE });
+    if (error instanceof MalformedImageError) throw apiError(415, 'file_unreadable_image');
     throw error;
   }
   await writeFile(path, stripped);
@@ -394,10 +390,10 @@ async function detectReceived(item: Item, size: number): Promise<AcceptedFileTyp
   const head = await readHead(item.key);
   const type = detectFileType(head) ?? (await detectText(item, size));
   if (type?.mime === 'application/zip' && isExecutableZipName(item.fileName ?? '')) {
-    throw createError({ status: 415, message: EXECUTABLE_ZIP_MESSAGE });
+    throw apiError(415, EXECUTABLE_ZIP_ERROR.code, EXECUTABLE_ZIP_ERROR.params);
   }
   if (type) return type;
-  throw createError({ status: 415, message: UNSUPPORTED_FILE_MESSAGE });
+  throw apiError(415, 'file_unsupported');
 }
 
 /**
@@ -408,18 +404,18 @@ async function detectReceived(item: Item, size: number): Promise<AcceptedFileTyp
 async function stripMediaPartial(key: string, type: AcceptedFileType): Promise<number> {
   const input = partialPath(key);
   const output = partialStrippedPath(key);
-  const unreadable = type.class === 'video' ? UNREADABLE_VIDEO_MESSAGE : UNREADABLE_AUDIO_MESSAGE;
+  const unreadable = type.class === 'video' ? 'file_unreadable_video' : 'file_unreadable_audio';
   try {
     const args = stripArgs(type.mime, { input, output, inputFormat: inputFormatFor(type.mime) });
     await runProcess('ffmpeg', args, { maxMs: STRIP_TIMEOUT_MS, stallMs: STALL_MS, nice: true });
     if (detectFileType(await readFileHead(output))?.mime !== type.mime) {
-      throw createError({ status: 415, message: unreadable });
+      throw apiError(415, unreadable);
     }
     await rename(output, input);
   } catch (error) {
     await unlinkIfExists(output);
     // ffmpeg refused the file. Anything else (ffmpeg missing) is a 500.
-    if (error instanceof ProcessError) throw createError({ status: 415, message: unreadable });
+    if (error instanceof ProcessError) throw apiError(415, unreadable);
     throw error;
   }
   return (await stat(input)).size;
@@ -433,11 +429,11 @@ async function probeReceivedVideo(key: string, mime: string): Promise<VideoProbe
   } catch (error) {
     // ffprobe refused the file, or wrote no JSON. Anything else (ffprobe missing) is a 500.
     if (error instanceof ProcessError || error instanceof SyntaxError) {
-      throw createError({ status: 415, message: UNREADABLE_VIDEO_MESSAGE });
+      throw apiError(415, 'file_unreadable_video');
     }
     throw error;
   }
-  if (!isReadableVideo(probe)) throw createError({ status: 415, message: UNREADABLE_VIDEO_MESSAGE });
+  if (!isReadableVideo(probe)) throw apiError(415, 'file_unreadable_video');
   return probe;
 }
 
@@ -468,7 +464,7 @@ async function detectText(item: Item, size: number): Promise<AcceptedFileType | 
   if (!textExtension(name)) return null;
 
   if (size > FILE_CLASSES.text.maxBytes) {
-    throw createError({ status: 413, message: 'The file is too large for its type.' });
+    throw apiError(413, 'file_too_large', { maxBytes: FILE_CLASSES.text.maxBytes });
   }
   return detectTextFile(await readFile(partialPath(item.key)), name);
 }
@@ -489,7 +485,7 @@ async function finishUpload(item: Item): Promise<Item> {
   try {
     const type = await detectReceived(item, declared);
     if (declared > FILE_CLASSES[type.class].maxBytes) {
-      throw createError({ status: 413, message: 'The file is too large for its type.' });
+      throw apiError(413, 'file_too_large', { maxBytes: FILE_CLASSES[type.class].maxBytes });
     }
 
     const strip = !item.keepMetadata;
@@ -517,7 +513,7 @@ async function finishUpload(item: Item): Promise<Item> {
       .get();
 
     // Tombstoned while the bytes were arriving (purge, cancel): never revive it.
-    if (!finished) throw createError({ status: 410, message: 'This upload has expired or was removed.' });
+    if (!finished) throw apiError(410, 'upload_expired');
 
     return finished;
   } catch (error) {

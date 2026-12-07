@@ -2,8 +2,7 @@
 // endpoints; the server always re-checks with resolveExpiry(). Rules: docs/specs/mvp.md (Limits).
 // Pure module: no Nuxt auto-imports.
 
-import { DEFAULT_LOCALE } from '../i18n/locales';
-import { formatDuration } from './durations';
+import type { ErrorCode, ErrorDetail, ErrorParams } from './error-codes';
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -72,29 +71,35 @@ export function expiryPolicy(isAdmin: boolean): ExpiryPolicy {
   return isAdmin ? ADMIN_POLICY : USER_POLICY;
 }
 
-/** "7 days", "1 year" ("7 jours", "1 an"): the custom maximum, for messages, in `locale`. */
-export function formatMaxDuration(ms: number, locale: string): string {
-  if (ms === 365 * DAY_MS) return formatDuration({ value: 1, unit: 'year' }, locale);
-  return formatDuration({ value: Math.round(ms / DAY_MS), unit: 'day' }, locale);
-}
-
 /**
- * Why a custom expiry is out of range for `policy`, or null if it's fine. The form
- * checks with no grace; the server allows `CLOCK_GRACE_MS` under the minimum.
+ * Why a custom expiry is out of range for `policy` (`expiry_out_of_range`, with the range in
+ * milliseconds), or null if it's fine. The form checks with no grace; the server allows
+ * `CLOCK_GRACE_MS` under the minimum.
  */
-export function customExpiryError(at: Date | null, policy: ExpiryPolicy, now = new Date(), graceMs = 0): string | null {
+export function customExpiryError(
+  at: Date | null,
+  policy: ExpiryPolicy,
+  now = new Date(),
+  graceMs = 0,
+): ErrorDetail | null {
   const earliest = now.getTime() + policy.customMinMs - graceMs;
   const latest = now.getTime() + policy.customMaxMs;
   if (!at || Number.isNaN(at.getTime()) || at.getTime() < earliest || at.getTime() > latest) {
-    // English until the server's messages become codes the page translates (#106).
-    return `Choose a time between 30 minutes and ${formatMaxDuration(policy.customMaxMs, DEFAULT_LOCALE)} from now.`;
+    return { code: 'expiry_out_of_range', params: { minMs: policy.customMinMs, maxMs: policy.customMaxMs } };
   }
   return null;
 }
 
-/** A choice the user isn't allowed to make. `message` is shown to them. */
+/** A choice the user isn't allowed to make. The server answers 400 with its code and params. */
 export class ExpiryNotAllowedError extends Error {
   override name = 'ExpiryNotAllowedError';
+
+  constructor(
+    readonly code: ErrorCode,
+    readonly params?: ErrorParams,
+  ) {
+    super(code);
+  }
 }
 
 export interface ExpiryInput {
@@ -111,22 +116,20 @@ export function resolveExpiry(input: ExpiryInput, isAdmin: boolean, now = new Da
   const policy = expiryPolicy(isAdmin);
 
   if (input.expiry === 'never') {
-    if (!policy.allowNever) throw new ExpiryNotAllowedError('Permanent content is not allowed.');
+    if (!policy.allowNever) throw new ExpiryNotAllowedError('expiry_never_not_allowed');
     return null;
   }
 
   if (input.expiry === 'custom') {
     const at = input.expiresAt ? new Date(input.expiresAt) : null;
-    const message = customExpiryError(at, policy, now, CLOCK_GRACE_MS);
-    if (message) throw new ExpiryNotAllowedError(message);
+    const error = customExpiryError(at, policy, now, CLOCK_GRACE_MS);
+    if (error) throw new ExpiryNotAllowedError(error.code, error.params);
     return at!;
   }
 
   const preset = EXPIRY_PRESETS.find((p) => p.id === input.expiry);
   if (!preset || preset.ms === null || !policy.presets.has(preset.id)) {
-    throw new ExpiryNotAllowedError(
-      `Content can expire in at most ${formatMaxDuration(policy.customMaxMs, DEFAULT_LOCALE)}.`,
-    );
+    throw new ExpiryNotAllowedError('expiry_too_long', { maxMs: policy.customMaxMs });
   }
   return new Date(now.getTime() + preset.ms);
 }

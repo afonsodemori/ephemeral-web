@@ -6,18 +6,8 @@
   import { expiryFields, requireCustomExpiry } from '#shared/schemas/expiry';
   import { passwordField } from '#shared/schemas/password';
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
-  import {
-    capFor,
-    EXECUTABLE_ZIP_MESSAGE,
-    FILE_ACCEPT,
-    fileClassFor,
-    formatBytes,
-    MAX_FILE_BYTES,
-    UNREADABLE_AUDIO_MESSAGE,
-    UNREADABLE_IMAGE_MESSAGE,
-    UNREADABLE_VIDEO_MESSAGE,
-  } from '#shared/utils/files';
-  import { CUSTOM_KEY_TAKEN_MESSAGE } from '#shared/utils/keys';
+  import type { ApiErrorBody } from '#shared/utils/error-codes';
+  import { capFor, FILE_ACCEPT, fileClassFor, formatBytes, MAX_FILE_BYTES } from '#shared/utils/files';
   import type { PrivacyCheckState } from './MetadataPrivacyCheck.vue';
 
   // Two steps, as docs/specs/files.md (Upload protocol) describes: POST /api/files
@@ -31,13 +21,17 @@
     protected: boolean;
   }
 
-  /** The expiry, key and password fields, checked the same way as on the server. The file is checked in `validate`. */
-  const metadataSchema = z
-    .object({ customKey: customKeyField.optional(), password: passwordField.optional(), ...expiryFields })
-    .superRefine(requireCustomExpiry);
-
   const props = defineProps<{ isAdmin: boolean }>();
   const { t, locale } = useI18n();
+  const { errorMessage, translateError } = useErrorMessage();
+
+  /** The expiry, key and password fields, checked the same way as on the server. The file is checked in `validate`. */
+  const metadataSchema = translatedSchema(
+    z
+      .object({ customKey: customKeyField.optional(), password: passwordField.optional(), ...expiryFields })
+      .superRefine(requireCustomExpiry),
+    translateError,
+  );
 
   /** The bearer-token trade-off of a signed content URL (CONTENT_URL_TTL_SECONDS on the server). */
   const protectedFileNote = computed(() => t('fileForm.protectedNote'));
@@ -130,7 +124,7 @@
     return kind === undefined || kind === 'avif' || !removeMetadata.value;
   });
 
-  const tooLargeMessage = (max: number) => t('fileForm.errors.tooLarge', { size: formatBytes(max, locale.value) });
+  const tooLargeMessage = (maxBytes: number) => translateError({ code: 'file_over_limit', params: { maxBytes } });
 
   /** "42%", "42 %": the upload's progress in the page's number format. */
   const progressLabel = computed(() => {
@@ -144,24 +138,19 @@
   /** UForm `validate`. Reads the form directly: the file isn't part of the schema's state. */
   function validate(): FormError[] {
     const state = form.value;
-    const errors = [...validateExpiry(state, props.isAdmin), ...validateCustomKey(state, props.isAdmin)];
-    if (!state.file) errors.push({ name: 'file', message: t('fileForm.errors.choose') });
-    else if (state.file.size === 0) errors.push({ name: 'file', message: t('fileForm.errors.empty') });
+    const errors = [
+      ...validateExpiry(state, props.isAdmin, translateError),
+      ...validateCustomKey(state, props.isAdmin, translateError),
+    ];
+    if (!state.file) errors.push({ name: 'file', message: translateError({ code: 'file_required' }) });
+    else if (state.file.size === 0) errors.push({ name: 'file', message: translateError({ code: 'file_empty' }) });
     else if (tooLarge.value) errors.push({ name: 'file', message: tooLargeMessage(cap.value!) });
     return errors;
   }
 
-  /** 415 messages from the server, shown as they are (#106). Any other 415 gets the list of accepted formats. */
-  const SERVER_415_MESSAGES: string[] = [
-    UNREADABLE_IMAGE_MESSAGE,
-    UNREADABLE_VIDEO_MESSAGE,
-    UNREADABLE_AUDIO_MESSAGE,
-    EXECUTABLE_ZIP_MESSAGE,
-  ];
-
   /** Dropped files the `accept` list leaves out. Picked files reach the server, which answers 415. */
   function onReject() {
-    error.value = t('fileForm.errors.unsupported');
+    error.value = translateError({ code: 'file_unsupported' });
   }
 
   async function onSubmit() {
@@ -213,10 +202,13 @@
       if (signal.aborted) return;
       // A taken key (POST /api/files answered 409) marks the key field, and nothing is uploaded.
       if (!pendingKey && (e as { statusCode?: number }).statusCode === 409) {
-        formRef.value?.setErrors([{ name: 'customKey', message: CUSTOM_KEY_TAKEN_MESSAGE }], 'customKey');
+        formRef.value?.setErrors(
+          [{ name: 'customKey', message: translateError({ code: 'custom_key_taken' }) }],
+          'customKey',
+        );
         return;
       }
-      error.value = errorMessage(e, file);
+      error.value = uploadErrorMessage(e, file);
     } finally {
       // Once uploaded, the button stays busy until the page opens.
       if (!created) loading.value = false;
@@ -240,20 +232,24 @@
     revokePreview();
   });
 
-  /** The server's message as it is (#106 translates those), else this form's own. */
-  function errorMessage(e: unknown, file: File): string {
-    const err = e as { statusCode?: number; data?: { message?: string } };
-    if (err.statusCode === 413) return tooLargeMessage(capFor(file.type, file.name));
-    if (err.statusCode === 415) {
-      const message = err.data?.message;
-      return message && SERVER_415_MESSAGES.includes(message) ? message : t('fileForm.errors.unsupported');
+  /**
+   * The server's code, translated (useErrorMessage()), with this form's own text for an error without
+   * one. A file too large for the type the server detected says that type's cap (`maxBytes`); a 415
+   * without a code lists the accepted formats.
+   */
+  function uploadErrorMessage(e: unknown, file: File): string {
+    const detail = (e as { data?: ApiErrorBody }).data?.data;
+    const pickedCap = capFor(file.type, file.name);
+    if (detail?.code === 'file_too_large') {
+      const maxBytes = (detail.params as { maxBytes?: unknown } | undefined)?.maxBytes;
+      return tooLargeMessage(typeof maxBytes === 'number' ? maxBytes : pickedCap);
     }
-    if (err.statusCode === 507) return t('fileForm.errors.storageFull');
-    if (err.statusCode === 429) return err.data?.message ?? t('common.errors.quota');
-    if (err.statusCode === 400) return err.data?.message ?? t('common.errors.checkFields');
-    if (err.statusCode === 401) return t('common.errors.sessionExpired');
-    if (err.statusCode === 403) return err.data?.message ?? t('common.errors.notAllowed');
-    return t('common.errors.generic');
+    return errorMessage(e, {
+      413: tooLargeMessage(pickedCap),
+      415: translateError({ code: 'file_unsupported' }),
+      429: t('common.errors.quota'),
+      507: translateError({ code: 'storage_full' }),
+    });
   }
 </script>
 

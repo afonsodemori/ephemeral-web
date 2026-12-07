@@ -15,9 +15,6 @@ export function enforceCreateQuota(user: Pick<User, 'id' | 'provider' | 'provide
 
   const since = new Date(now.getTime() - QUOTA_WINDOW_MS);
   if (countCreatedSince(useDb(), user.id, since) >= CREATE_QUOTA) {
-    throw createError({
-      status: 429,
-      message: `Quota reached: at most ${CREATE_QUOTA} items per 24 hours.`,
-    });
+    throw apiError(429, 'quota_reached', { limit: CREATE_QUOTA, windowMs: QUOTA_WINDOW_MS });
   }
 }

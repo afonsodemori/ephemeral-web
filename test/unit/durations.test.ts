@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOCALES } from '../../shared/i18n/locales';
-import { formatDuration, type DurationUnit } from '../../shared/utils/durations';
+import { formatDuration, formatDurationMs, type DurationUnit } from '../../shared/utils/durations';
 import { EXPIRY_PRESETS } from '../../shared/utils/expiry';
 
 const MINUTE_MS = 60 * 1000;
@@ -55,5 +55,25 @@ describe('formatDuration', () => {
     ['el-GR', 1, 'hour', '1 ώρα'],
   ])('%s: %i %s → %s', (locale, value, unit, expected) => {
     expect(plain(formatDuration({ value, unit }, locale))).toBe(expected);
+  });
+});
+
+// Error messages' `…Ms` params (#106): the largest whole unit, a day or less in hours.
+describe('formatDurationMs', () => {
+  it.each<[number, string, string]>([
+    [30 * MINUTE_MS, 'en-US', '30 minutes'],
+    [90 * MINUTE_MS, 'en-US', '90 minutes'],
+    [60 * MINUTE_MS, 'en-US', '1 hour'],
+    [DAY_MS, 'en-US', '24 hours'],
+    [2 * DAY_MS, 'en-US', '2 days'],
+    [7 * DAY_MS, 'en-US', '7 days'],
+    [365 * DAY_MS, 'en-US', '1 year'],
+    [730 * DAY_MS, 'en-US', '2 years'],
+    [7 * DAY_MS, 'fr-FR', '7 jours'],
+    [365 * DAY_MS, 'fr-FR', '1 an'],
+    [7 * DAY_MS, 'es-ES', '7 días'],
+    [DAY_MS, 'el-GR', '24 ώρες'],
+  ])('%i ms in %s → %s', (ms, locale, expected) => {
+    expect(plain(formatDurationMs(ms, locale))).toBe(expected);
   });
 });
