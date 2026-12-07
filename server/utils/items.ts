@@ -29,6 +29,8 @@ const WIPED = {
   createdBy: null,
   transcodeStatus: null,
   originalPlayable: null,
+  originalCodecs: null,
+  needsTranscode: null,
   transcodedAt: null,
   posterAt: null,
 } as const;
@@ -143,7 +145,10 @@ export interface ListedItem {
   fileName: string | null;
   fileSize: number | null;
   mimeType: string | null;
-  /** Videos only, else null: their transcoding job (#77). */
+  /**
+   * Videos only, else null: their transcoded copy's job (#77). Null too for a video that gets no
+   * copy: its job only writes a poster, nothing the owner waits for.
+   */
   transcodeStatus: Item['transcodeStatus'];
   createdAt: Date;
   expiresAt: Date | null;
@@ -165,6 +170,7 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
       fileSize: items.fileSize,
       mimeType: items.mimeType,
       transcodeStatus: items.transcodeStatus,
+      needsTranscode: items.needsTranscode,
       uploadedAt: items.uploadedAt,
       createdAt: items.createdAt,
       expiresAt: items.expiresAt,
@@ -191,6 +197,7 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
         fileSize,
         mimeType,
         transcodeStatus,
+        needsTranscode,
         createdAt,
         expiresAt,
       }) => ({
@@ -207,7 +214,7 @@ export function listLiveItems(db: Db, userId: number, now = new Date(), limit = 
         fileName,
         fileSize,
         mimeType,
-        transcodeStatus,
+        transcodeStatus: needsTranscode === false ? null : transcodeStatus,
         createdAt,
         expiresAt,
       }),
@@ -257,6 +264,8 @@ export function itemKind(db: Db, key: string): Item['kind'] | undefined {
 export interface VideoJob {
   key: string;
   mimeType: string;
+  /** False: the job only writes a poster (needsTranscodedCopy()). */
+  needsTranscode: boolean;
 }
 
 /**
@@ -265,7 +274,7 @@ export interface VideoJob {
  */
 export function takeNextVideoJob(db: Db, now = new Date()): VideoJob | undefined {
   const row = db
-    .select({ key: items.key, mimeType: items.mimeType })
+    .select({ key: items.key, mimeType: items.mimeType, needsTranscode: items.needsTranscode })
     .from(items)
     .where(and(eq(items.transcodeStatus, 'queued'), eq(items.kind, 'file'), liveCondition(now)))
     .orderBy(asc(items.uploadedAt), asc(items.id))
@@ -277,7 +286,9 @@ export function takeNextVideoJob(db: Db, now = new Date()): VideoJob | undefined
     .set({ transcodeStatus: 'running' })
     .where(and(eq(items.key, row.key), eq(items.transcodeStatus, 'queued')))
     .run();
-  return taken.changes > 0 ? { key: row.key, mimeType: row.mimeType } : undefined;
+  // Rows from before `needs_transcode` existed always got a copy.
+  const job = { key: row.key, mimeType: row.mimeType, needsTranscode: row.needsTranscode !== false };
+  return taken.changes > 0 ? job : undefined;
 }
 
 /** At startup no job runs: puts every `running` job back in the queue. Returns how many. */
@@ -305,14 +316,15 @@ export function markPosterReady(db: Db, key: string, now = new Date()): boolean 
 }
 
 /**
- * Finishes a running job: the transcoded version, `size` bytes, is in place. False if the
- * job's item was deleted or purged meanwhile: the caller deletes the files it wrote.
+ * Finishes a running job: the transcoded version, `size` bytes, is in place, or `null` for a
+ * job that only wrote a poster. False if the job's item was deleted or purged meanwhile: the
+ * caller deletes the files it wrote.
  */
-export function finishVideoJob(db: Db, key: string, size: number, now = new Date()): boolean {
+export function finishVideoJob(db: Db, key: string, size: number | null, now = new Date()): boolean {
   return (
     db
       .update(items)
-      .set({ transcodeStatus: 'done', transcodedSize: size, transcodedAt: now })
+      .set({ transcodeStatus: 'done', transcodedSize: size, transcodedAt: size === null ? null : now })
       .where(runningJob(key))
       .run().changes > 0
   );

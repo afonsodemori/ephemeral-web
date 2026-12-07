@@ -7,7 +7,14 @@ import type { Item } from '../db/schema';
 
 type VideoColumns = Pick<
   Item,
-  'mimeType' | 'transcodeStatus' | 'originalPlayable' | 'transcodedSize' | 'transcodedAt' | 'posterAt'
+  | 'mimeType'
+  | 'transcodeStatus'
+  | 'originalPlayable'
+  | 'originalCodecs'
+  | 'needsTranscode'
+  | 'transcodedSize'
+  | 'transcodedAt'
+  | 'posterAt'
 >;
 
 /**
@@ -21,6 +28,9 @@ export function videoInfoFor(item: VideoColumns, contentUrl: string): VideoInfo 
   return {
     status: item.transcodeStatus,
     originalPlayable: item.originalPlayable === true,
+    originalCodecs: item.originalCodecs,
+    // Rows from before `needs_transcode` existed always got a copy. No job (no picture): no copy.
+    transcodes: item.transcodeStatus !== null && item.needsTranscode !== false,
     transcoded: done ? { size: item.transcodedSize!, contentUrl: contentUrlWith(contentUrl, 'transcoded') } : null,
     posterUrl: item.posterAt ? contentUrlWith(contentUrl, 'poster') : null,
   };

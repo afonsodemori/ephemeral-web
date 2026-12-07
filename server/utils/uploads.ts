@@ -21,7 +21,16 @@ import type { Db } from '../db/client';
 import { DETECT_BYTES, detectFileType, detectTextFile } from './file-types';
 import { MalformedImageError, STRIPPED_IMAGE_TYPES, stripImageMetadata } from './image-metadata';
 import { isAbandoned, isLive, pendingUploads, tombstone } from './items';
-import { isBrowserPlayable, isReadableVideo, ProcessError, probeVideo, videoStream } from './video';
+import {
+  isBrowserPlayable,
+  isReadableVideo,
+  mp4IndexFirst,
+  needsTranscodedCopy,
+  originalCodecs,
+  ProcessError,
+  probeVideo,
+  videoStream,
+} from './video';
 
 // Files on disk. Spec: docs/specs/files.md (Upload protocol, Lifecycle and disk, Transcoding).
 // Finished files are `<uploadsDir>/<key>`; bytes still arriving are `<uploadsDir>/.partial/<key>`,
@@ -364,15 +373,17 @@ async function detectReceived(item: Item, size: number): Promise<AcceptedFileTyp
 
 /**
  * A video's columns at finish (#77): probed with ffprobe (415 when it can't read it), whether
- * browsers play the original as it is, and a queued job when it has a picture to transcode.
+ * every browser plays the original, its codecs for the visitor's browser to judge, and a queued
+ * job when it has a picture: a poster, plus a transcoded MP4 unless the original makes one pointless.
  */
 async function probeReceivedVideo(
   key: string,
   mime: string,
-): Promise<Pick<Item, 'originalPlayable' | 'transcodeStatus'>> {
+): Promise<Pick<Item, 'originalPlayable' | 'originalCodecs' | 'needsTranscode' | 'transcodeStatus'>> {
+  const path = partialPath(key);
   let probe;
   try {
-    probe = await probeVideo(partialPath(key), mime);
+    probe = await probeVideo(path, mime);
   } catch (error) {
     // ffprobe refused the file, or wrote no JSON. Anything else (ffprobe missing) is a 500.
     if (error instanceof ProcessError || error instanceof SyntaxError) {
@@ -382,9 +393,13 @@ async function probeReceivedVideo(
   }
   if (!isReadableVideo(probe)) throw createError({ status: 415, message: UNREADABLE_VIDEO_MESSAGE });
 
+  const hasPicture = videoStream(probe) !== undefined;
+  const indexFirst = mime === 'video/mp4' && (await mp4IndexFirst(path));
   return {
     originalPlayable: isBrowserPlayable(mime, probe),
-    transcodeStatus: videoStream(probe) ? 'queued' : null,
+    originalCodecs: originalCodecs(mime, probe),
+    needsTranscode: needsTranscodedCopy(mime, probe, indexFirst),
+    transcodeStatus: hasPicture ? 'queued' : null,
   };
 }
 

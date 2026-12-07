@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   durationSeconds,
@@ -5,6 +8,9 @@ import {
   isBrowserPlayable,
   isReadableVideo,
   isRemux,
+  mp4IndexFirst,
+  needsTranscodedCopy,
+  originalCodecs,
   planTranscode,
   posterArgs,
   posterTime,
@@ -267,6 +273,8 @@ describe('videoInfoFor', () => {
     mimeType: 'video/quicktime',
     transcodeStatus: 'queued' as const,
     originalPlayable: false,
+    originalCodecs: null,
+    needsTranscode: true,
     transcodedSize: null,
     transcodedAt: null,
     posterAt: null,
@@ -280,6 +288,8 @@ describe('videoInfoFor', () => {
     expect(videoInfoFor(base, 'https://c/AbC123x')).toEqual({
       status: 'queued',
       originalPlayable: false,
+      originalCodecs: null,
+      transcodes: true,
       transcoded: null,
       posterUrl: null,
     });
@@ -294,8 +304,144 @@ describe('videoInfoFor', () => {
     expect(info).toEqual({
       status: 'done',
       originalPlayable: false,
+      originalCodecs: null,
+      transcodes: true,
       transcoded: { size: 42, contentUrl: 'https://c/AbC123x?exp=1&sig=s&transcoded' },
       posterUrl: 'https://c/AbC123x?exp=1&sig=s&poster',
     });
+  });
+});
+
+describe('videoInfoFor: copies', () => {
+  const row = {
+    mimeType: 'video/mp4',
+    transcodeStatus: 'done' as const,
+    originalPlayable: true,
+    originalCodecs: 'avc1.64001F,mp4a.40.2',
+    transcodedSize: null,
+    transcodedAt: null,
+    posterAt: null,
+  };
+
+  it('offers no transcoded version for an MP4 that gets no copy', () => {
+    expect(videoInfoFor({ ...row, needsTranscode: false }, 'https://c/K')).toMatchObject({
+      transcodes: false,
+      transcoded: null,
+      originalCodecs: 'avc1.64001F,mp4a.40.2',
+    });
+  });
+
+  it('counts a row from before `needs_transcode` as getting a copy, and a video without a job as not', () => {
+    expect(videoInfoFor({ ...row, needsTranscode: null }, 'https://c/K')?.transcodes).toBe(true);
+    expect(videoInfoFor({ ...row, needsTranscode: null, transcodeStatus: null }, 'https://c/K')?.transcodes).toBe(
+      false,
+    );
+  });
+});
+
+describe('needsTranscodedCopy', () => {
+  const playable = [video('h264'), audio('aac')];
+
+  it('skips the copy of an MP4 every browser plays, within 1080p, with its index first', () => {
+    expect(needsTranscodedCopy('video/mp4', probe(playable), true)).toBe(false);
+    expect(needsTranscodedCopy('video/mp4', probe([video('h264'), audio('mp3')]), true)).toBe(false);
+  });
+
+  it.each([
+    ['its index is at the end', 'video/mp4', playable, false],
+    ['it’s larger than 1080p', 'video/mp4', [video('h264', { width: 3840, height: 2160 })], true],
+    ['it’s HEVC', 'video/mp4', [video('hevc'), audio('aac')], true],
+    ['it’s a MOV', 'video/quicktime', playable, true],
+    ['it’s a WebM (VP9 and AV1 don’t play on older Apple devices)', 'video/webm', [video('vp9')], true],
+  ])('makes a copy when %s', (_, mime, streams, indexFirst) => {
+    expect(needsTranscodedCopy(mime, probe(streams), indexFirst)).toBe(true);
+  });
+
+  it('makes none without a picture', () => {
+    expect(needsTranscodedCopy('video/mp4', probe([audio('aac', 0)]), true)).toBe(false);
+  });
+});
+
+describe('originalCodecs', () => {
+  const v = (codec: string, extra: Partial<ProbeStream>) => video(codec, extra);
+
+  it.each([
+    [
+      'iPhone HEVC',
+      [v('hevc', { profile: 'Main', level: 120, codec_tag_string: 'hvc1' }), audio('aac')],
+      'hvc1.1.6.L120.B0,mp4a.40.2',
+    ],
+    [
+      'HEVC Main 10 tagged hev1',
+      [v('hevc', { profile: 'Main 10', level: 153, codec_tag_string: 'hev1' })],
+      'hev1.2.4.L153.B0',
+    ],
+    [
+      'H.264 High 4.0',
+      [v('h264', { profile: 'High', level: 40 }), { ...audio('aac'), profile: 'HE-AAC' }],
+      'avc1.640028,mp4a.40.5',
+    ],
+    ['H.264 Constrained Baseline 3.0', [v('h264', { profile: 'Constrained Baseline', level: 30 })], 'avc1.42E01E'],
+    [
+      '10-bit AV1',
+      [v('av1', { profile: 'Main', level: 8, pix_fmt: 'yuv420p10le' }), audio('opus')],
+      'av01.0.08M.10,opus',
+    ],
+    ['H.264 with MP3', [v('h264', { profile: 'Main', level: 31 }), audio('mp3')], 'avc1.4D001F,mp4a.6B'],
+  ])('names an MP4 with %s', (_, streams, codecs) => {
+    expect(originalCodecs('video/mp4', probe(streams))).toBe(codecs);
+  });
+
+  it('names a WebM’s codecs', () => {
+    expect(originalCodecs('video/webm', probe([v('vp9', {}), audio('opus')]))).toBe('vp9,opus');
+    expect(originalCodecs('video/webm', probe([v('vp8', {}), audio('vorbis')]))).toBe('vp8,vorbis');
+  });
+
+  it.each([
+    ['a MOV', 'video/quicktime', [v('hevc', { profile: 'Main', level: 120 })]],
+    ['an unknown profile', 'video/mp4', [v('h264', { profile: 'Weird', level: 40 })]],
+    ['no level', 'video/mp4', [v('h264', { profile: 'High' })]],
+    ['a codec it can’t name', 'video/mp4', [v('mpeg4', { profile: 'Simple Profile', level: 1 })]],
+    ['an audio codec it can’t name', 'video/mp4', [v('h264', { profile: 'High', level: 40 }), audio('pcm_s16le')]],
+    ['no picture', 'video/mp4', [audio('aac', 0)]],
+  ])('is null for %s', (_, mime, streams) => {
+    expect(originalCodecs(mime, probe(streams))).toBeNull();
+  });
+});
+
+describe('mp4IndexFirst', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ephemeral-boxes-'));
+  const box = (type: string, payload = 4) => {
+    const b = Buffer.alloc(8 + payload);
+    b.writeUInt32BE(8 + payload, 0);
+    b.write(type, 4, 'latin1');
+    return b;
+  };
+  /** A box with a 64-bit size (`size` 1, then the real size). */
+  const largeBox = (type: string, payload = 4) => {
+    const b = Buffer.alloc(16 + payload);
+    b.writeUInt32BE(1, 0);
+    b.write(type, 4, 'latin1');
+    b.writeBigUInt64BE(BigInt(16 + payload), 8);
+    return b;
+  };
+  let n = 0;
+  const file = (...boxes: Buffer[]) => {
+    const path = join(dir, `f${++n}`);
+    writeFileSync(path, Buffer.concat(boxes));
+    return path;
+  };
+
+  it('is true when moov comes before mdat', async () => {
+    expect(await mp4IndexFirst(file(box('ftyp'), box('moov'), box('mdat')))).toBe(true);
+    expect(await mp4IndexFirst(file(box('ftyp'), box('free'), largeBox('uuid'), box('moov'), box('mdat')))).toBe(true);
+  });
+
+  it('is false when mdat comes first, or the boxes are broken', async () => {
+    expect(await mp4IndexFirst(file(box('ftyp'), box('mdat'), box('moov')))).toBe(false);
+    expect(await mp4IndexFirst(file(box('ftyp'), largeBox('mdat'), box('moov')))).toBe(false);
+    expect(await mp4IndexFirst(file(box('ftyp'), Buffer.from([0, 0, 0, 0, 0x6d, 0x6f, 0x6f, 0x76])))).toBe(true);
+    expect(await mp4IndexFirst(file(Buffer.from([0, 0, 0, 2, 0x66, 0x72, 0x65, 0x65]), box('moov')))).toBe(false);
+    expect(await mp4IndexFirst(file(box('ftyp')))).toBe(false);
   });
 });

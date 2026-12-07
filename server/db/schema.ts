@@ -69,6 +69,12 @@ export const items = sqliteTable(
     transcodeStatus: text('transcode_status', { enum: TRANSCODE_STATUSES }),
     // Whether every browser plays the original (H.264 MP4, VP8/VP9/AV1 WebM), from ffprobe at finish.
     originalPlayable: integer('original_playable', { mode: 'boolean' }),
+    // An MP4 or WebM original's RFC 6381 codecs (`hvc1.1.6.L120.B0,mp4a.40.2`), from ffprobe at finish:
+    // the view page asks the visitor's browser whether it plays them. Null when unknown.
+    originalCodecs: text('original_codecs'),
+    // Whether the job writes a transcoded MP4. False for an MP4 every browser already plays, with its
+    // index first and within 1080p: a copy would only duplicate it. Null (older rows) counts as true.
+    needsTranscode: integer('needs_transcode', { mode: 'boolean' }),
     // Bytes of the transcoded MP4, once done. Not payload: kept on purge, like `fileSize`.
     transcodedSize: integer('transcoded_size'),
     // When the transcoded MP4 and the poster were written: their `Last-Modified`.

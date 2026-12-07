@@ -129,18 +129,34 @@
 
   /** A video's versions (#77), once the file is readable. */
   const video = computed<VideoInfo | null>(() => (fileClass.value === 'video' ? (file.value?.video ?? null) : null));
-  const transcodePending = computed(() => video.value?.status === 'queued' || video.value?.status === 'running');
+  /** Whether a transcoded version is being made: not for an MP4 every browser already plays. */
+  const transcodePending = computed(
+    () => !!video.value?.transcodes && (video.value.status === 'queued' || video.value.status === 'running'),
+  );
+
+  // Only the browser knows whether it plays a codec (HEVC plays in Safari, and in Chrome with a hardware
+  // decoder): once mounted, the page asks it. The server-rendered page shows the placeholder meanwhile.
+  const mounted = ref(false);
+  onMounted(() => (mounted.value = true));
+  /** Set when the original failed to play although the browser said it would: back to the placeholder. */
+  const originalFailed = ref(false);
+  const browserPlaysOriginal = computed(() => {
+    const codecs = video.value?.originalCodecs;
+    if (!mounted.value || !codecs || !file.value || originalFailed.value) return false;
+    return document.createElement('video').canPlayType(`${file.value.mimeType}; codecs="${codecs}"`) === 'probably';
+  });
 
   /**
    * What the player plays: the transcoded MP4 once it's ready, else the original if every browser plays it
-   * (or there's no job: a video without a picture), else nothing, and the placeholder shows.
+   * (or no copy is made), or if this browser says it does; else nothing, and the placeholder shows.
    */
   const preferredSrc = computed(() => {
     if (!file.value) return null;
     const v = video.value;
     if (!v) return file.value.contentUrl;
     if (v.transcoded) return v.transcoded.contentUrl;
-    return v.originalPlayable || v.status === null ? file.value.contentUrl : null;
+    if (v.originalPlayable || !v.transcodes || browserPlaysOriginal.value) return file.value.contentUrl;
+    return null;
   });
   const player = useTemplateRef<HTMLVideoElement>('player');
   const playerSrc = ref(preferredSrc.value);
@@ -149,6 +165,13 @@
     if (player.value && playerSrc.value && (!player.value.paused || player.value.currentTime > 0)) return;
     playerSrc.value = next;
   });
+
+  /** The original didn't play after all: show the placeholder (or the transcoded version, if ready). */
+  function onPlayerError() {
+    if (!file.value || playerSrc.value !== file.value.contentUrl || video.value?.originalPlayable) return;
+    originalFailed.value = true;
+    playerSrc.value = preferredSrc.value;
+  }
 
   // While an unprotected video is being transcoded, look again every 10 s, only while the tab is visible.
   // A protected one would need the password again: its placeholder says to unlock later.
@@ -170,8 +193,8 @@
     if (v?.transcoded) return `${TRANSCODED_VIDEO_LABEL} · ${formatBytes(v.transcoded.size)}`;
     return v?.status === 'failed' ? 'Transcoding failed' : 'Transcoding…';
   });
-  /** A video without a picture gets no job: only its original is offered. */
-  const offersTranscoded = computed(() => video.value?.status != null);
+  /** A video without a picture, or an MP4 every browser already plays, gets no copy: only its original is offered. */
+  const offersTranscoded = computed(() => !!video.value?.transcodes);
 
   const copyItems = computed<DropdownMenuItem[]>(() => [
     {
@@ -383,10 +406,11 @@
             preload="metadata"
             playsinline
             class="max-h-screen w-full rounded-md bg-elevated"
+            @error="onPlayerError"
           >
             <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">Download the video</a>
           </video>
-          <!-- The original doesn't play in every browser: wait for the transcoded version. -->
+          <!-- The original doesn't play in this browser: wait for the transcoded version. -->
           <div
             v-else
             role="status"

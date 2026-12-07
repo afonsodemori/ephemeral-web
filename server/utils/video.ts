@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { open } from 'node:fs/promises';
 
 // ffprobe and ffmpeg for videos (#77). Spec: docs/specs/files.md (Transcoding).
 // Pure, kept free of Nitro auto-imports so unit tests can import it. ffmpeg is always spawned
@@ -15,6 +16,12 @@ export interface ProbeStream {
   index: number;
   codec_type?: string;
   codec_name?: string;
+  /** `hvc1`, `hev1`, `avc1`, `mp4a`… */
+  codec_tag_string?: string;
+  /** `High`, `Main 10`, `LC`… */
+  profile?: string;
+  /** H.264: 10 × the level (40 for 4.0). HEVC: 30 × the level (120 for 4.0). */
+  level?: number;
   pix_fmt?: string;
   width?: number;
   height?: number;
@@ -139,6 +146,135 @@ export function planTranscode(mime: string, probe: VideoProbe): TranscodePlan | 
     video: copyVideo ? 'copy' : 'encode',
     audio: !audio ? 'none' : audio.codec_name === 'aac' ? 'copy' : 'encode',
   };
+}
+
+/**
+ * Whether the job writes a transcoded MP4. Not for an MP4 that every browser already plays
+ * (isBrowserPlayable()), within 1080p, with its index (`moov`) before the media: a copy would
+ * hold the same packets in a new container, and duplicate the file on disk (docs/decisions.md).
+ * Everything else gets one, a WebM too: AV1 and VP9 don't play on older Apple devices.
+ */
+export function needsTranscodedCopy(mime: string, probe: VideoProbe, indexFirst: boolean): boolean {
+  const video = videoStream(probe);
+  if (!video) return false;
+  return !(mime === 'video/mp4' && indexFirst && isBrowserPlayable(mime, probe) && fits1080p(video));
+}
+
+/** Most top-level boxes read before giving up: real files have a handful. */
+const MAX_BOXES = 64;
+
+/**
+ * Whether an MP4's index (`moov`) comes before its media (`mdat`), so playback starts before the
+ * whole file is fetched (`+faststart`). Reads only the top-level box headers.
+ */
+export async function mp4IndexFirst(path: string): Promise<boolean> {
+  const file = await open(path, 'r');
+  try {
+    const { size } = await file.stat();
+    const header = Buffer.alloc(16);
+    let offset = 0;
+    for (let i = 0; i < MAX_BOXES && offset + 8 <= size; i++) {
+      const { bytesRead } = await file.read(header, 0, 16, offset);
+      if (bytesRead < 8) return false;
+      const type = header.toString('latin1', 4, 8);
+      if (type === 'moov') return true;
+      if (type === 'mdat') return false;
+      let boxSize = header.readUInt32BE(0);
+      if (boxSize === 1) {
+        if (bytesRead < 16) return false;
+        boxSize = Number(header.readBigUInt64BE(8));
+      }
+      if (boxSize < 8) return false; // 0 (to the end of the file) or malformed
+      offset += boxSize;
+    }
+    return false;
+  } finally {
+    await file.close();
+  }
+}
+
+/** H.264 profiles as RFC 6381 `avc1.PPCC…`: profile_idc and constraint flags, in hex. */
+const AVC_PROFILES: Record<string, string> = {
+  'Constrained Baseline': '42E0',
+  Baseline: '4200',
+  Main: '4D00',
+  Extended: '5800',
+  High: '6400',
+  'High 10': '6E00',
+  'High 4:2:2': '7A00',
+  'High 4:4:4 Predictive': 'F400',
+};
+
+/** HEVC profiles as `<profile_idc>.<compatibility flags, reversed, hex>`. */
+const HEVC_PROFILES: Record<string, string> = { Main: '1.6', 'Main 10': '2.4', Rext: '4.10' };
+
+const AV1_PROFILES: Record<string, string> = { Main: '0', High: '1', Professional: '2' };
+
+/** 8, 10 or 12, from a pixel format such as `yuv420p10le`. */
+function bitDepth(pixFmt = ''): string {
+  if (pixFmt.includes('12')) return '12';
+  return pixFmt.includes('10') ? '10' : '08';
+}
+
+const hex2 = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');
+const dec2 = (n: number) => String(n).padStart(2, '0');
+
+/** A video stream's RFC 6381 codec, or null when it can't be named. */
+function videoCodec(container: 'mp4' | 'webm', s: ProbeStream): string | null {
+  const level = s.level !== undefined && s.level > 0 ? s.level : null;
+  switch (s.codec_name) {
+    case 'h264': {
+      const profile = AVC_PROFILES[s.profile ?? ''];
+      return container === 'mp4' && profile && level ? `avc1.${profile}${hex2(level)}` : null;
+    }
+    case 'hevc': {
+      const profile = HEVC_PROFILES[s.profile ?? ''];
+      const tag = s.codec_tag_string === 'hev1' ? 'hev1' : 'hvc1';
+      return container === 'mp4' && profile && level ? `${tag}.${profile}.L${level}.B0` : null;
+    }
+    case 'av1': {
+      const profile = AV1_PROFILES[s.profile ?? ''] ?? '0';
+      return `av01.${profile}.${dec2(level ?? 8)}M.${bitDepth(s.pix_fmt)}`;
+    }
+    case 'vp9':
+      return container === 'webm' ? 'vp9' : `vp09.00.10.${bitDepth(s.pix_fmt)}`;
+    case 'vp8':
+      return container === 'webm' ? 'vp8' : null;
+    default:
+      return null;
+  }
+}
+
+const AAC_PROFILES: Record<string, string> = { LC: 'mp4a.40.2', 'HE-AAC': 'mp4a.40.5', 'HE-AACv2': 'mp4a.40.29' };
+
+/** An audio stream's RFC 6381 codec, or null when it can't be named. */
+function audioCodec(container: 'mp4' | 'webm', s: ProbeStream): string | null {
+  const mp4: Record<string, string> = {
+    mp3: 'mp4a.6B',
+    opus: 'opus',
+    flac: 'flac',
+    alac: 'alac',
+    ac3: 'ac-3',
+    eac3: 'ec-3',
+  };
+  const webm: Record<string, string> = { opus: 'opus', vorbis: 'vorbis' };
+  if (container === 'mp4' && s.codec_name === 'aac') return AAC_PROFILES[s.profile ?? ''] ?? 'mp4a.40.2';
+  return (container === 'mp4' ? mp4 : webm)[s.codec_name ?? ''] ?? null;
+}
+
+/**
+ * An MP4 or WebM original's codecs for `canPlayType('video/mp4; codecs="…"')`: the picture's,
+ * then the sound's (`hvc1.1.6.L120.B0,mp4a.40.2`). The view page plays the original early in a
+ * browser that says it plays them, an HEVC iPhone video in Safari for one. Null for other
+ * containers (browsers don't answer for MOV the way they play it) or a codec it can't name.
+ */
+export function originalCodecs(mime: string, probe: VideoProbe): string | null {
+  const container = mime === 'video/mp4' ? 'mp4' : mime === 'video/webm' ? 'webm' : null;
+  const video = videoStream(probe);
+  if (!container || !video) return null;
+  const audio = audioStream(probe);
+  const codecs = [videoCodec(container, video), ...(audio ? [audioCodec(container, audio)] : [])];
+  return codecs.every((codec) => codec !== null) ? codecs.join(',') : null;
 }
 
 /** Whether a plan only copies streams into a new MP4. */

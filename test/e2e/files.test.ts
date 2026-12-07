@@ -922,7 +922,7 @@ describe('file uploads', async () => {
     });
 
     it.each([
-      ['an H.264 MP4', 'clip.mp4', () => videos.h264Mp4(), true],
+      ['an H.264 MP4 with its index at the end', 'clip.mp4', () => videos.h264Mp4(), true],
       ['an H.264 MOV', 'clip.mov', () => videos.h264Mov(), false],
     ])('only remuxes %s: the same video packets, in a new MP4', async (_, name, bytes, playable) => {
       const { cookie } = await testLogin(ADMIN_SUB);
@@ -934,6 +934,47 @@ describe('file uploads', async () => {
       const transcoded = await content(key, 'GET', '?transcoded');
       expect(videoPacketsHash(transcoded.raw)).toBe(videoPacketsHash(bytes()));
       expect(probeBytes(transcoded.raw).format.format_name).toContain('mp4');
+    });
+
+    it('makes no copy of an MP4 every browser already plays with its index first, only a poster', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, videos.h264Mp4Faststart(), 'ready.mp4');
+
+      expect(JSON.parse(res.body)).toMatchObject({ mimeType: 'video/mp4', transcoding: false });
+      expect(await waitForJob(key)).toBe('done');
+      expect(row(key)).toMatchObject({ needs_transcode: 0, transcoded_size: null, transcoded_at: null });
+      expect(existsSync(`${filePath(key)}.transcoded.mp4`)).toBe(false);
+      expect((await content(key, 'GET', '?transcoded')).status).toBe(404);
+      expect((await content(key, 'GET', '?poster')).headers['content-type']).toBe('image/jpeg');
+      expect((await viewItem(key)).video).toEqual({
+        status: 'done',
+        originalPlayable: true,
+        originalCodecs: expect.stringMatching(/^avc1\.[0-9A-F]{6},mp4a\.40\.2$/),
+        transcodes: false,
+        transcoded: null,
+        posterUrl: `http://${hosts.content}/${key}?poster`,
+      });
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+      expect(page.body.match(/<video[^>]*>/)?.[0]).toContain(`src="http://${hosts.content}/${key}"`);
+      const list = await request('/api/items', { host: hosts.app, headers: { cookie } });
+      const listed = (JSON.parse(list.body) as { key: string }[]).find((item) => item.key === key);
+      expect(listed).toMatchObject({ transcodeStatus: null });
+    });
+
+    it('gives an HEVC MP4’s codecs, so a browser that plays HEVC plays it before its copy is ready', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+
+      const { key, res } = await upload(cookie, videos.hevcMp4(), 'phone.mp4');
+
+      expect(JSON.parse(res.body)).toMatchObject({ transcoding: true });
+      expect((await viewItem(key)).video).toMatchObject({
+        originalPlayable: false,
+        originalCodecs: expect.stringMatching(/^hvc1\.1\.6\.L\d+\.B0,mp4a\.40\.2$/),
+        transcodes: true,
+      });
+      expect(await waitForJob(key)).toBe('done');
     });
 
     it.each([
@@ -976,6 +1017,8 @@ describe('file uploads', async () => {
       expect((await viewItem('VidRun01')).video).toEqual({
         status: 'running',
         originalPlayable: false,
+        originalCodecs: null,
+        transcodes: true,
         transcoded: null,
         posterUrl: null,
       });

@@ -105,12 +105,13 @@ async function removeDerivedFiles(key: string): Promise<void> {
  * Runs one job. False when it went back to the queue because the disk lacks room for it:
  * the next wake-up tries again. Deleting the file meanwhile kills ffmpeg (removeUpload()).
  */
-async function runVideoJob(db: Db, { key, mimeType }: VideoJob): Promise<boolean> {
+async function runVideoJob(db: Db, { key, mimeType, needsTranscode }: VideoJob): Promise<boolean> {
   const input = uploadPath(key);
   const posterPartial = partialDerivedPath(key, 'poster');
   const transcodedPartial = partialDerivedPath(key, 'transcoded');
 
   // The original's size estimates the transcoded version's; the reserve stays free either way.
+  // A poster alone needs next to nothing.
   let size: number;
   try {
     ({ size } = await stat(input));
@@ -118,7 +119,7 @@ async function runVideoJob(db: Db, { key, mimeType }: VideoJob): Promise<boolean
     if (failVideoJob(db, key)) logFailure('the original is missing', key, error);
     return true;
   }
-  if (!(await hasDiskSpace(size))) {
+  if (!(await hasDiskSpace(needsTranscode ? size : 0))) {
     returnVideoJob(db, key);
     console.warn('[video] not enough free disk space for the next job: it stays queued');
     return false;
@@ -145,6 +146,12 @@ async function runVideoJob(db: Db, { key, mimeType }: VideoJob): Promise<boolean
       // No poster: the player shows the first frame it loads instead.
       await unlinkIfExists(posterPartial);
       logFailure('poster failed', key, error);
+    }
+
+    // The original already plays everywhere, starts fast and fits 1080p: no copy (needsTranscodedCopy()).
+    if (!needsTranscode) {
+      if (!finishVideoJob(db, key, null)) await removeDerivedFiles(key);
+      return true;
     }
 
     const args = transcodeArgs(plan, { input, output: transcodedPartial, inputFormat });

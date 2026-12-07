@@ -57,7 +57,7 @@ export default defineEventHandler(async (event) => {
       mimeType: file.mimeType,
       expiresAt: file.expiresAt?.toISOString() ?? null,
       protected: file.passwordHash !== null,
-      transcoding: file.transcodeStatus === 'queued',
+      transcoding: file.transcodeStatus === 'queued' && file.needsTranscode === true,
     };
   } finally {
     unlockUpload(key);

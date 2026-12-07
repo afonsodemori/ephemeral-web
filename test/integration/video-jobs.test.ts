@@ -59,10 +59,18 @@ describe('takeNextVideoJob', () => {
     video('Newer01', -1000);
     video('Older01', -5000);
 
-    expect(takeNextVideoJob(db, now)).toEqual({ key: 'Older01', mimeType: 'video/quicktime' });
+    expect(takeNextVideoJob(db, now)).toEqual({ key: 'Older01', mimeType: 'video/quicktime', needsTranscode: true });
     expect(row('Older01').transcodeStatus).toBe('running');
     expect(takeNextVideoJob(db, now)?.key).toBe('Newer01');
     expect(takeNextVideoJob(db, now)).toBeUndefined();
+  });
+
+  it('says whether the job makes a copy, counting rows from before `needs_transcode` as making one', () => {
+    video('NoCopy01', -3000, { needsTranscode: false });
+    video('OldRow01', -2000, { needsTranscode: null });
+
+    expect(takeNextVideoJob(db, now)?.needsTranscode).toBe(false);
+    expect(takeNextVideoJob(db, now)?.needsTranscode).toBe(true);
   });
 
   it('skips videos that are disabled, expired or tombstoned, and jobs not queued', () => {
@@ -90,6 +98,15 @@ describe('a running job', () => {
       transcodedAt: at(2),
       posterAt: at(1),
     });
+  });
+
+  it('finishes a job that only wrote a poster, without a transcoded size or time', () => {
+    video('NoCopy01', -1000, { needsTranscode: false });
+    takeNextVideoJob(db, now);
+
+    expect(finishVideoJob(db, 'NoCopy01', null, at(2))).toBe(true);
+
+    expect(row('NoCopy01')).toMatchObject({ transcodeStatus: 'done', transcodedSize: null, transcodedAt: null });
   });
 
   it('fails without taking the item down: the original stays live', () => {
@@ -146,13 +163,15 @@ describe('requeueRunningJobs', () => {
 
 describe('tombstones', () => {
   it('clear the job state so a purged video leaves the queue, and keep the transcoded size', () => {
-    video('Expired1', -1000, { expiresAt: at(-1), transcodedSize: 77 });
+    video('Expired1', -1000, { expiresAt: at(-1), transcodedSize: 77, originalCodecs: 'hvc1', needsTranscode: true });
 
     purgeExpired(db, now);
 
     expect(row('Expired1')).toMatchObject({
       transcodeStatus: null,
       originalPlayable: null,
+      originalCodecs: null,
+      needsTranscode: null,
       transcodedSize: 77,
       purgedAt: now,
     });
@@ -163,9 +182,12 @@ describe('listLiveItems', () => {
   it('gives the dashboard each video’s job status', () => {
     video('Queued01', -2000);
     video('Plain001', -1000, { transcodeStatus: null, mimeType: 'image/png' });
+    video('NoCopy01', -500, { needsTranscode: false });
 
     const listed = listLiveItems(db, 1, now);
 
+    // Its job only writes a poster: nothing for the owner to wait for.
+    expect(listed.find((item) => item.key === 'NoCopy01')?.transcodeStatus).toBeNull();
     expect(listed.find((item) => item.key === 'Queued01')?.transcodeStatus).toBe('queued');
     expect(listed.find((item) => item.key === 'Plain001')?.transcodeStatus).toBeNull();
   });

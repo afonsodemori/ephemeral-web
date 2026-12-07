@@ -9,6 +9,13 @@ export interface VideoInfo {
   status: TranscodeStatus | null;
   /** Whether every browser plays the original, so the page plays it while the transcoded version is made. */
   originalPlayable: boolean;
+  /**
+   * An MP4 or WebM original's RFC 6381 codecs (`hvc1.1.6.L120.B0,mp4a.40.2`): the page asks the
+   * visitor's browser (`canPlayType`) whether it plays the original before the transcoded version is ready.
+   */
+  originalCodecs: string | null;
+  /** Whether a transcoded version is made. False for an MP4 every browser already plays as it is. */
+  transcodes: boolean;
   /** Once the job is done: the MP4's size and URL (`<content-url>?transcoded`). */
   transcoded: { size: number; contentUrl: string } | null;
   /** Once written: `<content-url>?poster`. */

@@ -53,7 +53,39 @@ export const videos = {
       `location=${VIDEO_LOCATION}`,
       '-shortest',
     ]),
-  /** H.264 and AAC in an MP4 with faststart: every browser plays it. */
+  /** H.264 and AAC in an MP4, its index first (`+faststart`): every browser plays it as it is, so no copy. */
+  h264Mp4Faststart: () =>
+    make('h264-faststart.mp4', [
+      ...PICTURE,
+      ...SOUND,
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-shortest',
+      '-movflags',
+      '+faststart',
+    ]),
+  /** HEVC and AAC in an MP4, as some phones write it: plays in Safari, not everywhere. */
+  hevcMp4: () =>
+    make('hevc.mp4', [
+      ...PICTURE,
+      ...SOUND,
+      '-c:v',
+      'libx265',
+      '-x265-params',
+      'log-level=error',
+      '-pix_fmt',
+      'yuv420p',
+      '-tag:v',
+      'hvc1',
+      '-c:a',
+      'aac',
+      '-shortest',
+    ]),
+  /** H.264 and AAC in an MP4, its index at the end (ffmpeg's default): every browser plays it. */
   h264Mp4: () =>
     make('h264.mp4', [...PICTURE, ...SOUND, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest']),
   /** The same, with noise so it's large enough to need many chunks (about 1 MB). */
