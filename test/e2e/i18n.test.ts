@@ -1,6 +1,7 @@
 import type { OutgoingHttpHeaders } from 'node:http';
 import { setup } from '@nuxt/test-utils/e2e';
 import { describe, expect, it } from 'vitest';
+import { LOCALES } from '../../shared/i18n/locales';
 import { testEnv } from '../helpers/env';
 import { hosts } from '../helpers/hosts';
 import { request } from '../helpers/request';
@@ -69,7 +70,7 @@ describe('i18n', async () => {
     expect(vary).toContain('cookie');
   });
 
-  it('has a language select in the footer, showing the current language in its own name', async () => {
+  it('has a language select in the footer, showing the current language with its flag and own name', async () => {
     const english = footerOf((await home()).body);
     const catalan = footerOf((await home({ 'accept-language': 'ca' })).body);
     const select = (footer: string) =>
@@ -77,7 +78,18 @@ describe('i18n', async () => {
 
     expect(select(english)).toContain('aria-label="Language"');
     expect(select(english)).toContain('<span lang="en-US">English</span>');
+    expect(select(english)).toMatch(/<img[^>]*src="\/flags\/en-US\.svg"/);
     expect(select(catalan)).toContain('aria-label="Idioma"');
     expect(select(catalan)).toContain('<span lang="ca-ES">Català</span>');
+    expect(select(catalan)).toMatch(/<img[^>]*src="\/flags\/ca-ES\.svg"/);
+    // Decorative: an empty alt (Vue renders it as a bare `alt`).
+    expect(select(catalan)).toMatch(/<img[^>]*\salt(="")?[\s>]/);
+  });
+
+  it.each(LOCALES.map(({ code }) => code))('serves the %s flag', async (code) => {
+    const res = await request(`/flags/${code}.svg`, { host: hosts.app });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^image\/svg\+xml/);
   });
 });

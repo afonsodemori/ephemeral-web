@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOCALE, isLocale, LOCALES, pickLocale, type LocaleCode } from '../../shared/i18n/locales';
 
 const LOCALES_DIR = new URL('../../i18n/locales/', import.meta.url);
+const FLAGS_DIR = new URL('../../public/flags/', import.meta.url);
 
 type Messages = { [key: string]: string | Messages };
 
@@ -90,6 +91,10 @@ describe('LOCALES', () => {
   it('matches the message files in i18n/locales/ one to one', () => {
     const files = readdirSync(LOCALES_DIR).filter((name) => name.endsWith('.json'));
     expect(files.sort()).toEqual(LOCALES.map(({ code }) => `${code}.json`).sort());
+  });
+
+  it('matches the flags in public/flags/ one to one (the language select)', () => {
+    expect(readdirSync(FLAGS_DIR).sort()).toEqual(LOCALES.map(({ code }) => `${code}.svg`).sort());
   });
 });
 

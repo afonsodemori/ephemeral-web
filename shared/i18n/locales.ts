@@ -11,7 +11,7 @@
 export const LOCALES = [
   { code: 'en-US', name: 'English' },
   { code: 'es-ES', name: 'Español' },
-  { code: 'pt-BR', name: 'Português (Brasil)' },
+  { code: 'pt-BR', name: 'Português' },
   { code: 'it-IT', name: 'Italiano' },
   { code: 'fr-FR', name: 'Français' },
   { code: 'ca-ES', name: 'Català' },

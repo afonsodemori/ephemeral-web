@@ -15,8 +15,10 @@
     secure: appUrl.startsWith('https:'),
   });
 
-  // Native names only, no flags: a language isn't a country.
-  const items = LOCALES.map(({ code, name }) => ({ label: name, value: code }));
+  // Each language's own flag (public/flags/<code>.svg, the owner's set: Catalan gets the Senyera,
+  // not Spain's flag), round, next to its native name. Decorative: the name says it all.
+  const flag = (code: string) => ({ src: `/flags/${code}.svg`, alt: '' });
+  const items = LOCALES.map(({ code, name }) => ({ label: name, value: code, avatar: flag(code) }));
 
   async function select(code: string) {
     if (!isLocale(code) || code === locale.value) return;
@@ -31,7 +33,7 @@
     :items="items"
     variant="ghost"
     size="sm"
-    icon="i-lucide-languages"
+    :avatar="flag(locale)"
     :aria-label="t('language.label')"
     data-testid="language-select"
     @update:model-value="select"
