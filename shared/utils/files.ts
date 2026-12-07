@@ -264,6 +264,9 @@ export function videoFormatLabel(mime: string): string {
 /** Every transcoded version is H.264 and AAC in MP4 (#77). */
 export const TRANSCODED_VIDEO_LABEL = 'MP4 (H.264)';
 
+/** The 415 for an audio file ffmpeg can't remux to strip its metadata (#96). */
+export const UNREADABLE_AUDIO_MESSAGE = "This audio file couldn't be read.";
+
 /** The 415 for an image whose structure the metadata stripper can't walk (server/utils/image-metadata.ts). */
 export const UNREADABLE_IMAGE_MESSAGE = "This image couldn't be read.";
 

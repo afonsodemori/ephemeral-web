@@ -115,6 +115,24 @@ export const videos = {
   mpeg4Avi: () => make('mpeg4.avi', [...PICTURE, ...SOUND, '-c:v', 'mpeg4', '-c:a', 'libmp3lame', '-shortest']),
 };
 
+/** The title the audio fixtures carry, with an artist (and, in the MP3 and the FLAC, cover art). */
+export const AUDIO_TITLE = 'Voice memo at the pier';
+const AUDIO_TAGS = ['-metadata', `title=${AUDIO_TITLE}`, '-metadata', 'artist=Jane Doe'];
+const SINE = ['-f', 'lavfi', '-i', 'sine=duration=1'];
+
+/** One JPEG frame as cover art: the second input, mapped as an attached picture. */
+function withCover(): string[] {
+  make('cover.jpg', ['-f', 'lavfi', '-i', 'color=c=red:s=16x16', '-frames:v', '1']);
+  return ['-i', join(dir, 'cover.jpg'), '-map', '0:a', '-map', '1:v', '-c:v', 'copy', '-disposition:v', 'attached_pic'];
+}
+
+/** Real audio with tags, for the metadata strip (#96): 1 s of a sine. */
+export const audio = {
+  mp3WithTags: () => make('tagged.mp3', [...SINE, ...withCover(), '-c:a', 'libmp3lame', ...AUDIO_TAGS]),
+  flacWithTags: () => make('tagged.flac', [...SINE, ...withCover(), ...AUDIO_TAGS]),
+  m4aWithTags: () => make('tagged.m4a', [...SINE, '-c:a', 'aac', ...AUDIO_TAGS, '-f', 'ipod']),
+};
+
 let probed = 0;
 
 /** ffprobe's streams and format (with its tags) for `bytes`. */

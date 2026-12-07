@@ -13,10 +13,11 @@ export default defineEventHandler(async (event) => {
   }
 
   assertBodySize(event, MAX_BODY_BYTES);
-  const { name, size, customKey, password, ...expiry } = await readValidatedBody(event, fileSchema.parse);
+  const { name, size, customKey, password, keepMetadata, ...expiry } = await readValidatedBody(event, fileSchema.parse);
   // Hashed and checked before the quota: nothing may await between the quota check and the insert.
   const passwordHash = password ? await hashPassword(password) : null;
-  await assertDiskSpace(size);
+  // Stripping a video or audio file's metadata writes a second copy before replacing the first.
+  await assertDiskSpace(keepMetadata ? size : 2 * size);
 
   // No await from here on: the quota check and the insert run in one tick.
   const now = new Date();
@@ -31,6 +32,7 @@ export default defineEventHandler(async (event) => {
       fileName: sanitizeFileName(name),
       fileSize: size,
       passwordHash,
+      keepMetadata: keepMetadata === true,
       createdBy: user.id,
       createdAt: now,
       expiresAt,

@@ -200,6 +200,14 @@ describe('fileSchema', () => {
     expect(fileSchema.safeParse({ ...valid, password: 'a'.repeat(129) }).success).toBe(false);
   });
 
+  it('accepts an optional keepMetadata boolean (#96), and nothing else for it', () => {
+    expect(fileSchema.parse(valid)).not.toHaveProperty('keepMetadata');
+    expect(fileSchema.parse({ ...valid, keepMetadata: true })).toMatchObject({ keepMetadata: true });
+    expect(fileSchema.parse({ ...valid, keepMetadata: false })).toMatchObject({ keepMetadata: false });
+    expect(fileSchema.safeParse({ ...valid, keepMetadata: 'yes' }).success).toBe(false);
+    expect(fileSchema.safeParse({ ...valid, keepMetadata: 1 }).success).toBe(false);
+  });
+
   it.each([
     ['an empty name', { ...valid, name: '  ' }],
     ['a name over 255 characters', { ...valid, name: 'a'.repeat(256) }],

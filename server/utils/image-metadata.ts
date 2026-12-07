@@ -2,6 +2,8 @@
 // whole metadata blocks are dropped and every other byte is copied as is.
 // Spec: docs/specs/files.md (Metadata). Pure module: no Nitro imports.
 
+import { exifOrientation } from '../../shared/media-metadata/exif';
+
 /** Thrown when the stripper can't walk a file's structure. The upload answers 415. */
 export class MalformedImageError extends Error {
   constructor(message: string) {
@@ -120,7 +122,7 @@ function stripJpeg(bytes: Uint8Array): Uint8Array {
     pos = end;
 
     if (marker === APP1 && orientation === undefined && startsWith(payload, EXIF_HEADER)) {
-      orientation = readExifOrientation(payload.subarray(EXIF_HEADER.length));
+      orientation = exifOrientation(payload.subarray(EXIF_HEADER.length));
     }
     if (!keepJpegSegment(marker, payload)) continue;
 
@@ -136,34 +138,6 @@ function stripJpeg(bytes: Uint8Array): Uint8Array {
 
 const ORIENTATION_TAG = 0x0112;
 const TIFF_SHORT = 3;
-
-/**
- * The Orientation (1–8) from a TIFF structure (an Exif payload after `Exif\0\0`),
- * big- or little-endian. Undefined if it's missing or the structure is broken:
- * the segment is dropped anyway, so a broken one doesn't refuse the image.
- */
-function readExifOrientation(tiff: Uint8Array): number | undefined {
-  if (tiff.length < 8) return undefined;
-  const order = String.fromCharCode(tiff[0]!, tiff[1]!);
-  if (order !== 'II' && order !== 'MM') return undefined;
-  const little = order === 'II';
-  const data = view(tiff);
-  if (data.getUint16(2, little) !== 42) return undefined;
-
-  const ifd = data.getUint32(4, little);
-  if (ifd + 2 > tiff.length) return undefined;
-  const count = data.getUint16(ifd, little);
-
-  for (let i = 0; i < count; i++) {
-    const entry = ifd + 2 + i * 12;
-    if (entry + 12 > tiff.length) return undefined;
-    if (data.getUint16(entry, little) !== ORIENTATION_TAG) continue;
-    if (data.getUint16(entry + 2, little) !== TIFF_SHORT || data.getUint32(entry + 4, little) !== 1) return undefined;
-    const value = data.getUint16(entry + 8, little);
-    return value >= 1 && value <= 8 ? value : undefined;
-  }
-  return undefined;
-}
 
 /** A minimal APP1 Exif segment: a big-endian TIFF header and one IFD holding only the Orientation. */
 function orientationExifSegment(orientation: number): Uint8Array {

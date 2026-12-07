@@ -23,6 +23,7 @@ import {
   ProcessError,
   progressPosition,
   runProcess,
+  stripArgs,
   transcodeArgs,
   transcodeTimeoutMs,
   type ProbeStream,
@@ -129,6 +130,58 @@ describe('planTranscode', () => {
 
   it('is null without a picture', () => {
     expect(planTranscode('video/mp4', probe([audio('aac', 0)]))).toBeNull();
+  });
+});
+
+describe('stripArgs (#96)', () => {
+  const SHELL = /[;&|`$<>(){}*?!~"]|^\s|\s$/;
+  const STRIP_PATHS = { input: '/data/uploads/.partial/AbC123x', output: '/data/uploads/.partial/AbC123x.stripped' };
+
+  it.each([
+    ['video/mp4', 'mov', 'mp4'],
+    ['video/quicktime', 'mov', 'mov'],
+    ['video/3gpp', 'mov', '3gp'],
+    ['video/webm', 'matroska', 'webm'],
+    ['video/x-matroska', 'matroska', 'matroska'],
+    ['video/x-msvideo', 'avi', 'avi'],
+  ])('remuxes a %s into the same container, keeping pictures, sound and subtitles', (mime, input, output) => {
+    expect(inputFormatFor(mime)).toBe(input);
+    const args = stripArgs(mime, { ...STRIP_PATHS, inputFormat: input });
+    const line = args.join(' ');
+    expect(args).toContain('-nostdin');
+    expect(line).toContain(`-protocol_whitelist file -f ${input} -i ${STRIP_PATHS.input}`);
+    expect(line).toContain('-map 0:V? -map 0:a? -map 0:s? -c copy');
+    expect(line).toContain('-map_metadata -1 -map_chapters -1 -fflags +bitexact');
+    expect(line).toContain('-progress pipe:1');
+    expect(line).toContain(`-f ${output} -y ${STRIP_PATHS.output}`);
+    expect(args.at(-1)).toBe(STRIP_PATHS.output);
+    expect(args.filter((arg) => SHELL.test(arg))).toEqual(['0:V?', '0:a?', '0:s?']);
+  });
+
+  it.each([
+    ['audio/mpeg', 'mp3', 'mp3'],
+    ['audio/mp4', 'mov', 'ipod'],
+    ['audio/ogg', 'ogg', 'ogg'],
+    ['audio/wav', 'wav', 'wav'],
+    ['audio/flac', 'flac', 'flac'],
+  ])('remuxes a %s keeping only its sound', (mime, input, output) => {
+    expect(inputFormatFor(mime)).toBe(input);
+    const line = stripArgs(mime, { ...STRIP_PATHS, inputFormat: input }).join(' ');
+    expect(line).toContain(`-f ${input} -i ${STRIP_PATHS.input} -map 0:a -c copy -map_metadata -1`);
+    expect(line).not.toContain('0:V');
+    expect(line).toContain(`-f ${output} -y ${STRIP_PATHS.output}`);
+  });
+
+  it('puts an MP4’s index first and writes an MP3 without ID3 tags', () => {
+    expect(stripArgs('video/mp4', { ...STRIP_PATHS, inputFormat: 'mov' }).join(' ')).toContain('-movflags +faststart');
+    expect(stripArgs('audio/mpeg', { ...STRIP_PATHS, inputFormat: 'mp3' }).join(' ')).toContain(
+      '-id3v2_version 0 -write_id3v1 0',
+    );
+  });
+
+  it('refuses any other type', () => {
+    expect(() => stripArgs('image/jpeg', { ...STRIP_PATHS, inputFormat: 'mov' })).toThrow();
+    expect(() => inputFormatFor('application/pdf')).toThrow();
   });
 });
 

@@ -62,6 +62,9 @@ export const items = sqliteTable(
     fileSize: integer('file_size'),
     // Detected from the file's leading bytes, null until the upload is finished. Payload.
     mimeType: text('mime_type'),
+    // The uploader kept the file's metadata in the Privacy check (#96). Null or false: it was
+    // stripped at finish (images losslessly, video and audio by an ffmpeg remux).
+    keepMetadata: integer('keep_metadata', { mode: 'boolean' }),
     // Null while the bytes are still arriving: a file without it isn't live.
     uploadedAt: timestamp('uploaded_at'),
     // Videos (#77). The original stays live and untouched; a job writes `<key>.transcoded.mp4`

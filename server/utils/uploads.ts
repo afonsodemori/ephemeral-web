@@ -1,5 +1,5 @@
 import { createWriteStream, renameSync } from 'node:fs';
-import { open, readdir, readFile, stat, statfs, unlink, writeFile } from 'node:fs/promises';
+import { open, readdir, readFile, rename, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Transform, type TransformCallback } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -10,6 +10,7 @@ import {
   FILE_CLASSES,
   isExecutableZipName,
   textExtension,
+  UNREADABLE_AUDIO_MESSAGE,
   UNREADABLE_IMAGE_MESSAGE,
   UNREADABLE_VIDEO_MESSAGE,
   UNSUPPORTED_FILE_MESSAGE,
@@ -22,14 +23,21 @@ import { DETECT_BYTES, detectFileType, detectTextFile } from './file-types';
 import { MalformedImageError, STRIPPED_IMAGE_TYPES, stripImageMetadata } from './image-metadata';
 import { isAbandoned, isLive, pendingUploads, tombstone } from './items';
 import {
+  inputFormatFor,
   isBrowserPlayable,
   isReadableVideo,
+  isStrippableMedia,
   mp4IndexFirst,
   needsTranscodedCopy,
   originalCodecs,
   ProcessError,
   probeVideo,
+  runProcess,
+  STALL_MS,
+  STRIP_TIMEOUT_MS,
+  stripArgs,
   videoStream,
+  type VideoProbe,
 } from './video';
 
 // Files on disk. Spec: docs/specs/files.md (Upload protocol, Lifecycle and disk, Transcoding).
@@ -74,9 +82,24 @@ export function partialDerivedPath(key: string, file: DerivedFile): string {
   return partialPath(key) + DERIVED_SUFFIXES[file];
 }
 
+/**
+ * The remuxed copy a metadata strip writes (#96), in `.partial/` only, renamed over the partial
+ * original once it's complete. It lives while its upload finishes, under the key's upload lock.
+ */
+const STRIPPED_SUFFIX = '.stripped';
+
+export function partialStrippedPath(key: string): string {
+  return partialPath(key) + STRIPPED_SUFFIX;
+}
+
+export type UploadFile = 'original' | 'stripped' | DerivedFile;
+
 /** A file name in the uploads folder (or `.partial/`): its key and which file of the key it is, or null. */
-export function parseUploadName(name: string): { key: string; file: 'original' | DerivedFile } | null {
+export function parseUploadName(name: string): { key: string; file: UploadFile } | null {
   if (isValidKey(name)) return { key: name, file: 'original' };
+  if (name.endsWith(STRIPPED_SUFFIX) && isValidKey(name.slice(0, -STRIPPED_SUFFIX.length))) {
+    return { key: name.slice(0, -STRIPPED_SUFFIX.length), file: 'stripped' };
+  }
   for (const [file, suffix] of Object.entries(DERIVED_SUFFIXES) as [DerivedFile, string][]) {
     const key = name.endsWith(suffix) ? name.slice(0, -suffix.length) : '';
     if (isValidKey(key)) return { key, file };
@@ -120,6 +143,7 @@ export async function removeUpload(key: string): Promise<void> {
   await Promise.all([
     unlinkIfExists(uploadPath(key)),
     unlinkIfExists(partialPath(key)),
+    unlinkIfExists(partialStrippedPath(key)),
     ...derived.flatMap((file) => [
       unlinkIfExists(derivedPath(key, file)),
       unlinkIfExists(partialDerivedPath(key, file)),
@@ -136,8 +160,8 @@ export async function discardUpload(db: Db, key: string): Promise<void> {
 /**
  * Deletes files no item needs any more, for example after a crash between a
  * DB update and the unlink: finished files (originals, transcoded versions, posters) whose
- * item isn't live, partial originals whose item isn't pending, and partial derived files
- * whose item has no running job. Returns how many it deleted.
+ * item isn't live, partial originals and stripped copies whose item isn't pending, and partial
+ * derived files whose item has no running job. Returns how many it deleted.
  *
  * Safe while uploads and jobs run: an upload renames its file and marks it uploaded in
  * the same tick (finishUpload()), and so does a job (server/utils/video-worker.ts), so a
@@ -157,7 +181,7 @@ export async function sweepOrphans(db: Db, now = new Date()): Promise<number> {
 
   const isPartialOrphan = ({ key, file }: { key: string; file: string }) => {
     const item = rows.get(key);
-    if (file === 'original') return !isPending(item);
+    if (file === 'original' || file === 'stripped') return !isPending(item);
     return !isLiveFile(item, now) || item?.transcodeStatus !== 'running';
   };
   const orphans = [
@@ -327,8 +351,13 @@ export async function appendChunk(event: H3Event, item: Item, offset: number, le
 }
 
 /** The first `DETECT_BYTES` of the partial file. */
-async function readHead(key: string): Promise<Uint8Array> {
-  const file = await open(partialPath(key), 'r');
+function readHead(key: string): Promise<Uint8Array> {
+  return readFileHead(partialPath(key));
+}
+
+/** The first `DETECT_BYTES` of a file. */
+async function readFileHead(path: string): Promise<Uint8Array> {
+  const file = await open(path, 'r');
   try {
     const { buffer, bytesRead } = await file.read(Buffer.alloc(DETECT_BYTES), 0, DETECT_BYTES, 0);
     return buffer.subarray(0, bytesRead);
@@ -372,18 +401,35 @@ async function detectReceived(item: Item, size: number): Promise<AcceptedFileTyp
 }
 
 /**
- * A video's columns at finish (#77): probed with ffprobe (415 when it can't read it), whether
- * every browser plays the original, its codecs for the visitor's browser to judge, and a queued
- * job when it has a picture: a poster, plus a transcoded MP4 unless the original makes one pointless.
+ * Rewrites the partial file of a video or audio file without its metadata (#96): an ffmpeg
+ * remux into a copy next to it, checked to still be the same type, then renamed over it.
+ * Returns the new size. A file ffmpeg can't read is refused with 415.
  */
-async function probeReceivedVideo(
-  key: string,
-  mime: string,
-): Promise<Pick<Item, 'originalPlayable' | 'originalCodecs' | 'needsTranscode' | 'transcodeStatus'>> {
-  const path = partialPath(key);
+async function stripMediaPartial(key: string, type: AcceptedFileType): Promise<number> {
+  const input = partialPath(key);
+  const output = partialStrippedPath(key);
+  const unreadable = type.class === 'video' ? UNREADABLE_VIDEO_MESSAGE : UNREADABLE_AUDIO_MESSAGE;
+  try {
+    const args = stripArgs(type.mime, { input, output, inputFormat: inputFormatFor(type.mime) });
+    await runProcess('ffmpeg', args, { maxMs: STRIP_TIMEOUT_MS, stallMs: STALL_MS, nice: true });
+    if (detectFileType(await readFileHead(output))?.mime !== type.mime) {
+      throw createError({ status: 415, message: unreadable });
+    }
+    await rename(output, input);
+  } catch (error) {
+    await unlinkIfExists(output);
+    // ffmpeg refused the file. Anything else (ffmpeg missing) is a 500.
+    if (error instanceof ProcessError) throw createError({ status: 415, message: unreadable });
+    throw error;
+  }
+  return (await stat(input)).size;
+}
+
+/** A video's ffprobe report at finish (#77): 415 when it can't read it, or finds nothing to play. */
+async function probeReceivedVideo(key: string, mime: string): Promise<VideoProbe> {
   let probe;
   try {
-    probe = await probeVideo(path, mime);
+    probe = await probeVideo(partialPath(key), mime);
   } catch (error) {
     // ffprobe refused the file, or wrote no JSON. Anything else (ffprobe missing) is a 500.
     if (error instanceof ProcessError || error instanceof SyntaxError) {
@@ -392,7 +438,20 @@ async function probeReceivedVideo(
     throw error;
   }
   if (!isReadableVideo(probe)) throw createError({ status: 415, message: UNREADABLE_VIDEO_MESSAGE });
+  return probe;
+}
 
+/**
+ * A video's columns at finish (#77), from its probe and its final bytes: whether every browser
+ * plays the original, its codecs for the visitor's browser to judge, and a queued job when it has
+ * a picture: a poster, plus a transcoded MP4 unless the original makes one pointless.
+ */
+async function videoColumns(
+  key: string,
+  mime: string,
+  probe: VideoProbe,
+): Promise<Pick<Item, 'originalPlayable' | 'originalCodecs' | 'needsTranscode' | 'transcodeStatus'>> {
+  const path = partialPath(key);
   const hasPicture = videoStream(probe) !== undefined;
   const indexFirst = mime === 'video/mp4' && (await mp4IndexFirst(path));
   return {
@@ -416,11 +475,12 @@ async function detectText(item: Item, size: number): Promise<AcceptedFileType | 
 
 /**
  * Finishes a pending file whose bytes are all in: checks the detected type against
- * its class cap, strips image metadata, probes a video, then moves the file into place and marks
- * the item uploaded. A video is live at once; its transcoding job is queued (the caller wakes the worker).
+ * its class cap, probes a video, strips the metadata of an image, a video or an audio file unless
+ * the uploader kept it (#96), then moves the file into place and marks the item uploaded. A video
+ * is live at once; its transcoding job is queued (the caller wakes the worker).
  *
- * Any failure (415 wrong type, unreadable image or video, 413 too large for its type, 410 tombstoned
- * meanwhile) deletes the bytes and tombstones the item. Returns the finished item.
+ * Any failure (415 wrong type, unreadable image, video or audio, 413 too large for its type, 410
+ * tombstoned meanwhile) deletes the bytes and tombstones the item. Returns the finished item.
  */
 async function finishUpload(item: Item): Promise<Item> {
   const db = useDb();
@@ -432,8 +492,19 @@ async function finishUpload(item: Item): Promise<Item> {
       throw createError({ status: 413, message: 'The file is too large for its type.' });
     }
 
-    const size = STRIPPED_IMAGE_TYPES.has(type.mime) ? await stripPartial(item.key, type.mime) : declared;
-    const video = type.class === 'video' ? await probeReceivedVideo(item.key, type.mime) : {};
+    const strip = !item.keepMetadata;
+    let size = declared;
+    let video = {};
+    if (type.class === 'video') {
+      // Probed first: a file ffprobe can't read gets the video 415, stripped or not.
+      const probe = await probeReceivedVideo(item.key, type.mime);
+      if (strip) size = await stripMediaPartial(item.key, type);
+      video = await videoColumns(item.key, type.mime, probe);
+    } else if (strip && STRIPPED_IMAGE_TYPES.has(type.mime)) {
+      size = await stripPartial(item.key, type.mime);
+    } else if (strip && isStrippableMedia(type.mime)) {
+      size = await stripMediaPartial(item.key, type);
+    }
 
     // The rename and the update run in one tick, with nothing awaited in between,
     // so sweepOrphans() never sees a finished file whose item isn't live yet.

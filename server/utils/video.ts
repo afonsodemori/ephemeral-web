@@ -30,8 +30,9 @@ export interface ProbeStream {
 }
 
 /**
- * The demuxer for each stored video type: the input format is always forced, so ffmpeg
- * never guesses it from the bytes or the name. MP4, MOV and 3GP share the `mov` demuxer.
+ * The demuxer for each stored video and audio type: the input format is always forced, so ffmpeg
+ * never guesses it from the bytes or the name. MP4, MOV, 3GP and M4A share the `mov` demuxer.
+ * Audio is only ever remuxed to strip its metadata (#96).
  */
 const INPUT_FORMATS: Record<string, string> = {
   'video/mp4': 'mov',
@@ -40,9 +41,14 @@ const INPUT_FORMATS: Record<string, string> = {
   'video/webm': 'matroska',
   'video/x-matroska': 'matroska',
   'video/x-msvideo': 'avi',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'mov',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/flac': 'flac',
 };
 
-/** The demuxer for a stored video type. Throws for anything else: only videos are probed. */
+/** The demuxer for a stored video or audio type. Throws for anything else. */
 export function inputFormatFor(mime: string): string {
   const format = INPUT_FORMATS[mime];
   if (!format) throw new Error(`No input format for ${mime}`);
@@ -319,6 +325,68 @@ export function transcodeArgs(plan: TranscodePlan, { input, output, inputFormat 
   args.push('-movflags', '+faststart', '-threads', '2', '-progress', 'pipe:1', '-nostats', '-f', 'mp4', '-y', output);
   return args;
 }
+
+/**
+ * The muxer that writes each stored video and audio type back, for the metadata strip (#96),
+ * with its own options: an MP4 gets its index first; an MP3 gets neither ID3 tag.
+ */
+const STRIP_OUTPUTS: Record<string, { format: string; options?: string[] }> = {
+  'video/mp4': { format: 'mp4', options: ['-movflags', '+faststart'] },
+  'video/quicktime': { format: 'mov' },
+  'video/3gpp': { format: '3gp' },
+  'video/webm': { format: 'webm' },
+  'video/x-matroska': { format: 'matroska' },
+  'video/x-msvideo': { format: 'avi' },
+  'audio/mpeg': { format: 'mp3', options: ['-id3v2_version', '0', '-write_id3v1', '0'] },
+  'audio/mp4': { format: 'ipod' },
+  'audio/ogg': { format: 'ogg' },
+  'audio/wav': { format: 'wav' },
+  'audio/flac': { format: 'flac' },
+};
+
+/** Whether a stored type has its metadata stripped by stripArgs(). */
+export const isStrippableMedia = (mime: string) => mime in STRIP_OUTPUTS;
+
+/**
+ * ffmpeg's arguments to strip a video's or audio file's metadata (#96): a remux (`-c copy`, no
+ * re-encoding) into the same container. Global, stream and chapter metadata are dropped, and so
+ * are the streams that only carry metadata: a video keeps its pictures (never cover art),
+ * sound and subtitles, and drops data tracks (an iPhone's location samples) and attachments;
+ * audio keeps only its sound. `+bitexact` keeps ffmpeg from writing its own name in.
+ */
+export function stripArgs(mime: string, { input, output, inputFormat }: JobPaths): string[] {
+  const out = STRIP_OUTPUTS[mime];
+  if (!out) throw new Error(`No strip output for ${mime}`);
+  const maps = mime.startsWith('video/') ? ['-map', '0:V?', '-map', '0:a?', '-map', '0:s?'] : ['-map', '0:a'];
+  return [
+    ...FFMPEG_BASE,
+    ...SAFE_INPUT,
+    '-f',
+    inputFormat,
+    '-i',
+    input,
+    ...maps,
+    '-c',
+    'copy',
+    '-map_metadata',
+    '-1',
+    '-map_chapters',
+    '-1',
+    '-fflags',
+    '+bitexact',
+    ...(out.options ?? []),
+    '-progress',
+    'pipe:1',
+    '-nostats',
+    '-f',
+    out.format,
+    '-y',
+    output,
+  ];
+}
+
+/** A strip's hard cap: a remux only copies bytes, and the stall watchdog catches a hang sooner. */
+export const STRIP_TIMEOUT_MS = 30 * 60_000;
 
 /** The poster's position: 1 s in, or the first frame of a shorter clip. */
 export function posterTime(probe: VideoProbe): number {
