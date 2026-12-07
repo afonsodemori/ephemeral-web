@@ -4,6 +4,8 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-07
 
+- **File caps raised: video and archives 500 MB, PDF 200 MB** (spec: [specs/files.md](specs/files.md)). Image, text and audio stay as they were, and `MAX_FILE_BYTES` follows the table (now 500 MB).
+  - **Why**: uploads are admin-only for now, so larger files carry little risk. Chunks keep every request at 10 MiB, and the free-space reserve still guards the disk. The caps will be reviewed before uploads open to every user.
 - **Video and audio files get `media-src 'self'` in their CSP** (bug fix, spec: [specs/files.md](specs/files.md#user-content-host)).
   - **Why**: a video opened directly on the user-content host didn't play in Firefox. The browser makes a media document from it, and that document inherits the file's `sandbox; default-src 'none'` header. Its player fetches the same URL again (Range requests to seek, or to reach an MP4's `moov` box at the end), and `default-src 'none'` blocked those fetches. Firefox then reported a metadata error, because it only had part of the file.
   - **Only video and audio**: an image document needs no further fetches, and PDFs, text and archives are unchanged. `'self'` is the user-content host. `sandbox` with no scripts and `frame-ancestors 'none'` stay. The policy follows the class, with or without `?download`.
