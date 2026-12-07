@@ -4,6 +4,10 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-07
 
+- **Video and audio files get `media-src 'self'` in their CSP** (bug fix, spec: [specs/files.md](specs/files.md#user-content-host)).
+  - **Why**: a video opened directly on the user-content host didn't play in Firefox. The browser makes a media document from it, and that document inherits the file's `sandbox; default-src 'none'` header. Its player fetches the same URL again (Range requests to seek, or to reach an MP4's `moov` box at the end), and `default-src 'none'` blocked those fetches. Firefox then reported a metadata error, because it only had part of the file.
+  - **Only video and audio**: an image document needs no further fetches, and PDFs, text and archives are unchanged. `'self'` is the user-content host. `sandbox` with no scripts and `frame-ancestors 'none'` stay. The policy follows the class, with or without `?download`.
+  - The app's `/view/:key` player wasn't affected: a response's CSP doesn't apply when it's loaded as a subresource.
 - **User content moves to `fnsusercontent.fyi`**: `ephemeral.fnsusercontent.fyi` in production, `ephemeral.staging.fnsusercontent.fyi` in staging, replacing the `demori.xyz` hosts. It's still a registrable domain apart from the app's and the short links', so uploaded content can never reach the app's cookies. Hosts come from `NUXT_PUBLIC_CONTENT_URL`, so the app doesn't change. DNS, TLS and the proxy are set up on the server.
 
 ## 2026-12-06

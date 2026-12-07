@@ -160,21 +160,22 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 - The download name is in `Content-Disposition` as an ASCII fallback (accents dropped, anything else non-ASCII, `"` and `\` become `_`) plus `filename*=UTF-8''…`.
 - Headers on every file:
 
-| Header                         | Value                                                                                  |
-| ------------------------------ | -------------------------------------------------------------------------------------- |
-| `Content-Type`                 | the detected type (`text/plain; charset=utf-8` for the text class)                     |
-| `X-Content-Type-Options`       | `nosniff`                                                                              |
-| `Content-Security-Policy`      | `sandbox; default-src 'none'; frame-ancestors 'none'`                                  |
-| `Content-Disposition`          | `inline` for image, pdf, text, video, audio; `attachment` for archives and `?download` |
-| `Cache-Control`                | `private, max-age=300` (never in a shared cache); `no-store` for protected files       |
-| `X-Robots-Tag`                 | `noindex, nofollow`                                                                    |
-| `Referrer-Policy`              | `no-referrer`                                                                          |
-| `Cross-Origin-Resource-Policy` | `cross-origin` (the app host, another site, embeds the files)                          |
-| `Content-Length`               | the file size; the range's length for a 206                                            |
-| `Accept-Ranges`                | `bytes` (#73)                                                                          |
-| `Last-Modified`                | `uploaded_at`, as an HTTP date (#73)                                                   |
+| Header                         | Value                                                                                         |
+| ------------------------------ | --------------------------------------------------------------------------------------------- |
+| `Content-Type`                 | the detected type (`text/plain; charset=utf-8` for the text class)                            |
+| `X-Content-Type-Options`       | `nosniff`                                                                                     |
+| `Content-Security-Policy`      | `sandbox; default-src 'none'; frame-ancestors 'none'`; video and audio add `media-src 'self'` |
+| `Content-Disposition`          | `inline` for image, pdf, text, video, audio; `attachment` for archives and `?download`        |
+| `Cache-Control`                | `private, max-age=300` (never in a shared cache); `no-store` for protected files              |
+| `X-Robots-Tag`                 | `noindex, nofollow`                                                                           |
+| `Referrer-Policy`              | `no-referrer`                                                                                 |
+| `Cross-Origin-Resource-Policy` | `cross-origin` (the app host, another site, embeds the files)                                 |
+| `Content-Length`               | the file size; the range's length for a 206                                                   |
+| `Accept-Ranges`                | `bytes` (#73)                                                                                 |
+| `Last-Modified`                | `uploaded_at`, as an HTTP date (#73)                                                          |
 
 - `frame-ancestors 'none'`: no site frames a file, the app included.
+- Video and audio add `media-src 'self'` (decisions.md 2026-12-07). Opened directly, the file becomes a media document that inherits the header, and its player fetches the same URL again (Range requests to seek, or to reach an MP4's `moov` box at the end). With only `default-src 'none'`, the browser blocks those fetches and the file doesn't play. `'self'` is the user-content host, and there are still no scripts. The rule follows the class, `?download` included.
 - PDFs keep `sandbox`: the owner's check (#70, decisions.md 2026-12-06) found that every tested browser renders a PDF top-level with this header, while framed PDFs were blocked or only partly shown. So PDFs are opened, never framed, and need no exception.
 - Markdown (#71): a text file named `.md` or `.markdown`, at most 1 MB (`MARKDOWN_RENDER_MAX_BYTES`, `rendersAsMarkdown()` in `shared/utils/files.ts`), is sent as a page rendered on the server (Rendered Markdown, below). `?raw` sends its source as `text/plain; charset=utf-8`, inline, and `?download` the `.md` as an attachment, both with the headers above. A larger Markdown file is served as plain text, so a request's time stays bounded.
 - Range requests (#73), below: browsers seek in a video with them, and Safari won't play video or audio without them.
