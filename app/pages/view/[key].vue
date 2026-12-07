@@ -60,13 +60,13 @@
   const gone = computed(() => {
     if (status.value === 404) {
       return {
-        title: "This link, paste or file doesn't exist",
+        title: "This content doesn't exist",
         description: 'Links, pastes and files on Ephemeral expire.',
       };
     }
     if (status.value === 410) {
       return {
-        title: 'This link, paste or file has expired or was removed',
+        title: 'This content has expired or was removed',
         description: 'Links, pastes and files on Ephemeral expire.',
       };
     }

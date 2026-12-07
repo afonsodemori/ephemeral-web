@@ -118,7 +118,7 @@ describe('paste view', async () => {
 
       expect(res.status).toBe(404);
       expect(res.headers['x-robots-tag']).toBe('noindex');
-      expect(res.body).toContain('This link, paste or file doesn&#39;t exist');
+      expect(res.body).toContain('This content doesn&#39;t exist');
     });
 
     it('answers 404 for a link key', async () => {
@@ -135,7 +135,7 @@ describe('paste view', async () => {
 
       expect(res.status).toBe(410);
       expect(res.headers['x-robots-tag']).toBe('noindex');
-      expect(res.body).toContain('This link, paste or file has expired or was removed');
+      expect(res.body).toContain('This content has expired or was removed');
     });
 
     it('renders an uploaded image from the content host, with its name and a download link', async () => {
@@ -210,7 +210,7 @@ describe('paste view', async () => {
       const res = await request('/view/ViewImg2', { host: hosts.app });
 
       expect(res.status).toBe(410);
-      expect(res.body).toContain('This link, paste or file has expired or was removed');
+      expect(res.body).toContain('This content has expired or was removed');
       expect(res.body).not.toContain('gone.png');
     });
   });
