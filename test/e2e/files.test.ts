@@ -714,7 +714,7 @@ describe('file uploads', async () => {
       expect(res.raw.equals(bytes)).toBe(true);
     });
 
-    it('links a Markdown file from its view page with Open and Raw, and never frames it', async () => {
+    it('links a Markdown file from its view page with Preview and Raw, and never frames it', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const { key } = await upload(cookie, Buffer.from(source), 'view.md');
 
@@ -731,7 +731,48 @@ describe('file uploads', async () => {
         expect(link).toContain('rel="noopener noreferrer"');
       }
       expect(page.body).toContain('>Raw<');
+      expect(page.body).toContain('>Preview<');
+      expect(page.body).not.toContain('>Open<');
       expect(page.body).toContain(`href="http://${hosts.content}/${key}?download"`);
+      // #102: its source, escaped, and both direct links in the Copy menu.
+      expect(page.body).toContain('# Título');
+      expect(page.body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+      expect(page.body).toContain('aria-label="More copy options"');
+    });
+
+    // #102: a text file's text on its view page, escaped like a paste.
+    it('shows a text file’s text escaped on its view page, with Raw and no Open', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      const { key } = await upload(cookie, Buffer.from('a,b\n<b>1</b>,2\n'), 'table.csv');
+
+      const api = JSON.parse((await request(`/api/items/${key}`, { host: hosts.app })).body);
+      expect(api.textPreview).toEqual({ text: 'a,b\n<b>1</b>,2\n', truncated: false });
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+
+      expect(page.status).toBe(200);
+      expect(page.body).toMatch(/<pre[^>]*>a,b\n&lt;b&gt;1&lt;\/b&gt;,2\n<\/pre>/);
+      expect(page.body).not.toContain('<b>1</b>');
+      const raw = page.body.match(new RegExp(`<a[^>]*href="http://${hosts.content}/${key}"[^>]*>`))?.[0];
+      expect(raw).toContain('target="_blank"');
+      expect(page.body).toContain('>Raw<');
+      expect(page.body).not.toContain('>Open<');
+      expect(page.body).not.toContain('>Preview<');
+      expect(page.body).not.toContain('Showing the first');
+    });
+
+    it('shows only the first 100 KB of a longer text file, cut between characters', async () => {
+      const { cookie } = await testLogin(ADMIN_SUB);
+      // 'é' is 2 bytes: the 100 KB cut falls inside the 'é' that follows 102 399 ASCII bytes.
+      const bytes = Buffer.from(`${'a'.repeat(100 * 1024 - 1)}é${'z'.repeat(1000)}`);
+      const { key } = await upload(cookie, bytes, 'long.txt');
+
+      const api = JSON.parse((await request(`/api/items/${key}`, { host: hosts.app })).body);
+      expect(api.textPreview).toEqual({ text: 'a'.repeat(100 * 1024 - 1), truncated: true });
+
+      const page = await request(`/view/${key}`, { host: hosts.app });
+      expect(page.body).toContain('Showing the first 100 KB.');
+      expect(page.body).not.toContain('z'.repeat(10));
     });
 
     it('shows no Raw link for a .md served as plain text, nor for other text', async () => {
@@ -1613,6 +1654,18 @@ describe('file uploads', async () => {
       expect(page.body).not.toContain(`${hosts.content}/${key}`);
       expect(page.body).not.toContain('salary-2026');
       expect(page.body).not.toContain('Copy direct link');
+      expect(page.body).not.toContain('aria-label="More copy options"');
+    });
+
+    it('gives a protected text file’s preview only after the unlock (#102)', async () => {
+      const { key } = await uploadProtected(Buffer.from('secret notes\n'), 'notes.txt');
+
+      const before = await request(`/api/items/${key}`, { host: hosts.app });
+      expect(before.body).not.toContain('secret notes');
+
+      const res = await unlock(key, PASSWORD);
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body).textPreview).toEqual({ text: 'secret notes\n', truncated: false });
     });
 
     it('unlocks into a signed URL that serves the bytes, uncached, as an attachment with `&download`', async () => {

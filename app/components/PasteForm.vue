@@ -13,12 +13,14 @@
 
   const form = ref<{
     content: string;
+    markdown: boolean;
     expiry: ExpiryChoice;
     expiresAt?: string;
     customKey?: string;
     password?: string;
   }>({
     content: '',
+    markdown: false,
     expiry: DEFAULT_EXPIRY,
   });
 
@@ -91,6 +93,12 @@
           </span>
         </template>
       </UFormField>
+      <!-- Rendered on the user-content host only (#102): the app shows it as escaped text. -->
+      <UCheckbox
+        v-model="form.markdown"
+        label="Markdown"
+        description="Adds a Preview button that shows it formatted."
+      />
       <ExpiryField v-model:expiry="form.expiry" v-model:expires-at="form.expiresAt" :is-admin="isAdmin" />
       <CustomKeyField v-model:custom-key="form.customKey" :is-admin="isAdmin" />
       <PasswordField v-model:password="form.password" />

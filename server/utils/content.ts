@@ -8,7 +8,7 @@ import { contentDisposition, downloadName, servedType } from './file-types';
 import { ifRangeMatches, parseRange } from './http-range';
 import { renderMarkdownPage } from './markdown-page';
 
-// User-content host `GET`/`HEAD /<key>`. Rules: docs/specs/files.md (User-content host).
+// User-content host `GET`/`HEAD /<key>`: files, and pastes (#102). Rules: docs/specs/files.md (User-content host).
 
 /**
  * Every file, every class: sandboxed, no subresources, and never framed. Not even the app
@@ -145,7 +145,47 @@ function originalFile(
 }
 
 /**
- * Serves a file's bytes: plain-text 404 for an unknown key or one that isn't a file,
+ * Serves a paste (#102) from the DB: its text as `text/plain`, or, when marked as Markdown, the rendered
+ * page, as for a `.md` file. `?raw` sends the text, `?download` saves it as `<key>.txt` or `<key>.md`.
+ * At most 100 KB and not a file's bytes: no Range, no `Accept-Ranges`, no `Last-Modified`.
+ * A protected paste needs a valid signature, like a file, else 403, and is never cached.
+ */
+function servePaste(event: H3Event, item: Item) {
+  if (!isLive(item) || item.content === null) return sendPlainStatus(event, 410);
+
+  const query = getQuery(event);
+  const isProtected = item.passwordHash !== null;
+  if (isProtected && !verifyContentSignature({ key: item.key, exp: query.exp, sig: query.sig }, contentSigningKey())) {
+    return sendPlainStatus(event, 403);
+  }
+  const headers = isProtected ? PROTECTED_HEADERS : SHARED_HEADERS;
+  const download = query.download !== undefined;
+  const name = `${item.key}.${item.markdown ? 'md' : 'txt'}`;
+
+  let body: string;
+  if (item.markdown && !download && query.raw === undefined) {
+    body = renderMarkdownPage({ source: item.content, title: name });
+    // No Content-Disposition: inline is the default, and the page isn't the `.md` file to save.
+    setResponseHeaders(event, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': MARKDOWN_CONTENT_SECURITY_POLICY,
+      ...headers,
+    });
+  } else {
+    body = item.content;
+    setResponseHeaders(event, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Security-Policy': CONTENT_SECURITY_POLICY,
+      'Content-Disposition': contentDisposition(name, download ? 'attachment' : 'inline'),
+      ...headers,
+    });
+  }
+  setResponseHeaders(event, { 'Content-Length': String(Buffer.byteLength(body)) });
+  return event.method === 'HEAD' ? send(event) : body;
+}
+
+/**
+ * Serves a file's bytes: plain-text 404 for an unknown key or a link (a paste goes to servePaste()),
  * 410 when it isn't live. `?download` sends it as an attachment, and an archive always is. The type is the
  * one detected at upload, and the content is sandboxed on its own domain, never framed.
  * Markdown up to MARKDOWN_RENDER_MAX_BYTES is sent as a rendered page; `?raw` sends its source.
@@ -156,7 +196,8 @@ function originalFile(
 export async function handleContentKey(event: H3Event, key: string) {
   const item = useDb().select().from(items).where(eq(items.key, key)).get();
 
-  if (!item || item.kind !== 'file') return sendPlainStatus(event, 404);
+  if (!item || item.kind === 'link') return sendPlainStatus(event, 404);
+  if (item.kind === 'paste') return servePaste(event, item);
   // A live file always has its type and name; treat a missing one as gone rather than crash.
   const type = item.mimeType ? acceptedFileType(item.mimeType) : undefined;
   if (!isLive(item) || !type || item.fileName === null || item.uploadedAt === null) {

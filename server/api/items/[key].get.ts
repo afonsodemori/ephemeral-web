@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { ViewItem } from '#shared/types/items';
+import { classForMime } from '#shared/utils/files';
 import { items } from '../../db/schema';
 
 // Public read for the view page `/view/:key`. Rules: docs/specs/mvp.md (Pages), docs/specs/files.md (Viewing).
@@ -9,7 +10,9 @@ import { items } from '../../db/schema';
 // Nor, for a file, its name, size or type: a name can say as much as the content.
 // Its owner is never asked for the password (#100): they get the unlocked payload here, as the
 // dashboard already shows them the target, the start of the text or the file name.
+// An unprotected paste returns its text, and its content URL (#102): Preview, Raw and Download.
 // An unprotected file returns its metadata: its bytes come only from the user-content host.
+// A text file adds the start of its text (#102), shown escaped like a paste.
 // A video adds its versions (#77): the transcoded MP4 and the poster, once the worker wrote them.
 export default defineEventHandler(async (event): Promise<ViewItem> => {
   setResponseHeaders(event, { 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store' });
@@ -39,7 +42,7 @@ export default defineEventHandler(async (event): Promise<ViewItem> => {
   if (isProtected) {
     if (!owned) return { ...meta, kind: item.kind, protected: true };
     // A live item always has its payload; treat a missing one as gone rather than crash.
-    const unlocked = unlockedPayload(event, item);
+    const unlocked = await unlockedPayload(event, item);
     if (!unlocked) throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
     return { ...meta, kind: item.kind, protected: true, unlocked };
   }
@@ -57,6 +60,7 @@ export default defineEventHandler(async (event): Promise<ViewItem> => {
     }
     const contentUrl = contentUrlFor(useRuntimeConfig(event).public, item.key);
     const video = videoInfoFor(item, contentUrl);
+    const textPreview = classForMime(item.mimeType) === 'text' ? await readTextPreview(uploadPath(item.key)) : null;
     return {
       ...meta,
       kind: 'file',
@@ -66,6 +70,7 @@ export default defineEventHandler(async (event): Promise<ViewItem> => {
       mimeType: item.mimeType,
       contentUrl,
       ...(video ? { video } : {}),
+      ...(textPreview ? { textPreview } : {}),
     };
   }
 
@@ -74,5 +79,12 @@ export default defineEventHandler(async (event): Promise<ViewItem> => {
     throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
   }
 
-  return { ...meta, kind: 'paste', protected: false, content: item.content };
+  return {
+    ...meta,
+    kind: 'paste',
+    protected: false,
+    content: item.content,
+    markdown: item.markdown ?? false,
+    contentUrl: contentUrlFor(useRuntimeConfig(event).public, item.key),
+  };
 });

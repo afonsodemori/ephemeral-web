@@ -4,7 +4,7 @@ import type { UnlockedItem } from '#shared/types/items';
 import { items } from '../../../db/schema';
 
 // Unlocks a password-protected link, paste or file. Rules: docs/specs/mvp.md (Limits),
-// docs/specs/files.md (Password-protected files). A file unlocks into a short-lived signed content URL
+// docs/specs/files.md (Password-protected files). A paste or a file unlocks into a short-lived signed content URL
 // (unlockedPayload()). The owner needs no unlock: GET /api/items/:key gives them the same payload.
 
 /** A password is at most 128 characters; JSON escaping can inflate it up to 6×. */
@@ -43,7 +43,7 @@ export default defineEventHandler(async (event): Promise<UnlockedItem> => {
   }
 
   // A live item always has its payload; treat a missing one as gone rather than crash.
-  const payload = unlockedPayload(event, item);
+  const payload = await unlockedPayload(event, item);
   if (!payload) throw createError({ statusCode: 410, statusMessage: 'Expired or removed' });
   return payload;
 });

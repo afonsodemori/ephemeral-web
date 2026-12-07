@@ -2,7 +2,13 @@
   import type { DropdownMenuItem, FormSubmitEvent } from '@nuxt/ui';
   import { unlockSchema, type UnlockInput } from '#shared/schemas/password';
   import type { UnlockedItem, VideoInfo, ViewItem } from '#shared/types/items';
-  import { classForMime, rendersAsMarkdown, TRANSCODED_VIDEO_LABEL, videoFormatLabel } from '#shared/utils/files';
+  import {
+    classForMime,
+    rendersAsMarkdown,
+    TEXT_PREVIEW_MAX_BYTES,
+    TRANSCODED_VIDEO_LABEL,
+    videoFormatLabel,
+  } from '#shared/utils/files';
 
   // Paste view, file view, and the password prompt for protected links, pastes and files.
   // Nothing about an unlock is kept: every visit asks again. A protected file shows nothing (no name,
@@ -14,8 +20,11 @@
   // never framed (frame-ancestors 'none'), rendered Markdown included: Open shows it as a page on the content host.
   // A video (#77) plays its transcoded MP4 once the worker made it, the original meanwhile if every browser
   // plays it, else a placeholder; Copy and Download offer both versions.
+  // Pastes and text files (#102) show their text escaped in a <pre> (a text file its first 100 KB), never
+  // rendered here: Preview opens Markdown rendered on the content host, Raw its plain text, Download saves it.
+  // Every item's Copy link has a menu of its direct links on the content host, unless it's protected.
 
-  type CopyTarget = 'text' | 'link' | 'direct' | 'transcoded' | 'password';
+  type CopyTarget = 'text' | 'password';
 
   const route = useRoute();
   const key = String(route.params.key);
@@ -114,12 +123,13 @@
     return unlocked.value?.kind === 'link' ? unlocked.value.targetUrl : null;
   });
 
-  /** The paste's text, once it's readable: unprotected, or unlocked. */
-  const content = computed(() => {
-    if (unlocked.value?.kind === 'paste') return unlocked.value.content;
-    if (data.value?.kind === 'paste' && !data.value.protected) return data.value.content;
+  /** The paste (text, Markdown flag, content URL), once it's readable: unprotected, or unlocked (a signed URL). */
+  const paste = computed(() => {
+    if (unlocked.value?.kind === 'paste') return unlocked.value;
+    if (data.value?.kind === 'paste' && !data.value.protected) return data.value;
     return null;
   });
+  const content = computed(() => paste.value?.content ?? null);
 
   /** The file's metadata and content URL, once readable: unprotected, or unlocked (a signed URL). */
   const file = computed(() => {
@@ -127,8 +137,8 @@
     if (data.value?.kind === 'file' && !data.value.protected) return data.value;
     return null;
   });
-  /** A signed URL is a bearer token: a protected file offers no direct link to copy. */
-  const canCopyDirect = computed(() => data.value?.kind === 'file' && !data.value.protected);
+  /** A signed URL is a bearer token: a protected paste or file offers no direct link to copy. */
+  const canCopyDirect = computed(() => !!data.value && !data.value.protected);
   const fileClass = computed(() => (file.value ? classForMime(file.value.mimeType) : undefined));
   /** Archives are download only: the card names their format, and Download is the main button. */
   const ARCHIVE_LABELS: Record<string, string> = {
@@ -142,12 +152,30 @@
   const archiveLabel = computed(() =>
     fileClass.value === 'archive' ? (ARCHIVE_LABELS[file.value!.mimeType] ?? 'Archive') : null,
   );
-  /** PDFs and text open in the browser from the content host, in a new tab. */
-  const canOpen = computed(() => fileClass.value === 'pdf' || fileClass.value === 'text');
-  /** Markdown opens rendered; Raw opens its source as plain text (`?raw`). */
+  /** PDFs open in the browser from the content host, in a new tab. Text has Preview and Raw instead. */
+  const canOpen = computed(() => fileClass.value === 'pdf');
+  /** A Markdown file the content host renders: Preview opens it rendered, Raw its source (`?raw`). */
   const isRenderedMarkdown = computed(
     () => !!file.value && rendersAsMarkdown(file.value.mimeType, file.value.name, file.value.size),
   );
+
+  /** A paste's or a text file's text on the content host, and whether it renders as Markdown there. */
+  const textSource = computed(() => {
+    if (paste.value) return { url: paste.value.contentUrl, markdown: paste.value.markdown };
+    if (file.value && fileClass.value === 'text')
+      return { url: file.value.contentUrl, markdown: isRenderedMarkdown.value };
+    return null;
+  });
+  /** Preview: the rendered Markdown page. Null for plain text. */
+  const previewUrl = computed(() => (textSource.value?.markdown ? textSource.value.url : null));
+  /** Raw: the plain text. The content URL itself is plain text unless it renders as Markdown. */
+  const rawUrl = computed(() => {
+    const source = textSource.value;
+    if (!source) return null;
+    return source.markdown ? contentUrlWith(source.url, 'raw') : source.url;
+  });
+  /** The start of a text file, shown escaped like a paste. */
+  const textPreview = computed(() => (fileClass.value === 'text' ? (file.value?.textPreview ?? null) : null));
 
   /** A video's versions (#77), once the file is readable. */
   const video = computed<VideoInfo | null>(() => (fileClass.value === 'video' ? (file.value?.video ?? null) : null));
@@ -244,26 +272,41 @@
   /** A video without a picture, or an MP4 every browser already plays, gets no copy: only its original is offered. */
   const offersTranscoded = computed(() => !!video.value?.transcodes);
 
-  const copyItems = computed<DropdownMenuItem[]>(() => [
-    {
-      // "Original" only next to a transcoded version: alone, it's simply the video.
-      label: offersTranscoded.value ? 'Direct link: original' : 'Direct link',
-      description: originalDescription.value,
-      icon: 'i-lucide-copy',
-      onSelect: () => copy('direct'),
-    },
-    ...(offersTranscoded.value
-      ? [
-          {
-            label: 'Direct link: transcoded',
-            description: transcodedDescription.value,
-            icon: 'i-lucide-copy',
-            disabled: !video.value?.transcoded,
-            onSelect: () => copy('transcoded'),
-          },
-        ]
-      : []),
-  ]);
+  /** What the Copy link menu copies: the item's direct links on the content host, none when it's protected. */
+  const directLinks = computed(() => {
+    if (!canCopyDirect.value) return [];
+    if (paste.value) {
+      const raw = { label: 'Direct link: raw', url: rawUrl.value };
+      return previewUrl.value ? [{ label: 'Direct link: preview', url: previewUrl.value }, raw] : [raw];
+    }
+    if (!file.value) return [];
+    if (video.value) {
+      return [
+        {
+          // "Original" only next to a transcoded version: alone, it's simply the video.
+          label: offersTranscoded.value ? 'Direct link: original' : 'Direct link',
+          description: originalDescription.value,
+          url: file.value.contentUrl,
+        },
+        ...(offersTranscoded.value
+          ? [
+              {
+                label: 'Direct link: transcoded',
+                description: transcodedDescription.value,
+                url: video.value.transcoded?.contentUrl ?? null,
+              },
+            ]
+          : []),
+      ];
+    }
+    if (previewUrl.value) {
+      return [
+        { label: 'Direct link: preview', url: previewUrl.value },
+        { label: 'Direct link: raw', url: rawUrl.value },
+      ];
+    }
+    return [{ label: 'Direct link', url: file.value.contentUrl }];
+  });
 
   // External links: the download attribute is ignored cross-origin, ?download sets attachment.
   // Only for a video with a transcoded version: the button itself downloads the original.
@@ -300,16 +343,8 @@
   createdItem.value = null;
   const copied = ref<CopyTarget | null>(null);
 
-  function copyValue(target: CopyTarget): string | null {
-    if (target === 'text') return content.value;
-    if (target === 'direct') return file.value?.contentUrl ?? null;
-    if (target === 'transcoded') return video.value?.transcoded?.contentUrl ?? null;
-    if (target === 'password') return justCreated.value?.password ?? null;
-    return shortUrl;
-  }
-
   async function copy(target: CopyTarget) {
-    const value = copyValue(target);
+    const value = target === 'text' ? content.value : (justCreated.value?.password ?? null);
     if (value === null) return;
     await navigator.clipboard.writeText(value);
     copied.value = target;
@@ -369,14 +404,7 @@
             variant="outline"
             size="sm"
           />
-          <UButton
-            :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-            :label="copied === 'link' ? 'Copied' : 'Copy link'"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            @click="copy('link')"
-          />
+          <CopyLinkButton :short-url="shortUrl" :direct-links="[]" />
           <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
         </div>
       </div>
@@ -409,109 +437,40 @@
               variant="outline"
               size="sm"
             />
+            <TextOpenButtons v-if="rawUrl" :preview-url="previewUrl" :raw-url="rawUrl" />
+            <CopyLinkButton :short-url="shortUrl" :direct-links="directLinks" />
+            <!-- A video (#77): the button downloads the original; the menu offers the transcoded version too. -->
+            <UFieldGroup v-if="offersTranscoded" size="sm">
+              <UButton
+                :to="contentUrlWith(file.contentUrl, 'download')"
+                external
+                rel="noopener noreferrer"
+                icon="i-lucide-download"
+                label="Download"
+                color="neutral"
+                variant="outline"
+              />
+              <UDropdownMenu :items="downloadItems" :content="{ align: 'end' }">
+                <UButton
+                  icon="i-lucide-chevron-down"
+                  aria-label="More download options"
+                  color="neutral"
+                  variant="outline"
+                />
+              </UDropdownMenu>
+            </UFieldGroup>
+            <!-- An external link: the download attribute is ignored cross-origin, ?download sets attachment. -->
             <UButton
-              v-if="isRenderedMarkdown"
-              :to="contentUrlWith(file.contentUrl, 'raw')"
+              v-else
+              :to="contentUrlWith(file.contentUrl, 'download')"
               external
-              target="_blank"
               rel="noopener noreferrer"
-              icon="i-lucide-file-code"
-              label="Raw"
-              color="neutral"
-              variant="outline"
+              icon="i-lucide-download"
+              label="Download"
+              :color="archiveLabel ? 'primary' : 'neutral'"
+              :variant="archiveLabel ? 'solid' : 'outline'"
               size="sm"
             />
-            <!-- A video (#77): Copy and Download offer the original and the transcoded version, if it gets one. -->
-            <template v-if="fileClass === 'video'">
-              <!-- A signed URL is a bearer token: a protected video offers no direct link to copy. -->
-              <UFieldGroup v-if="canCopyDirect" size="sm">
-                <UButton
-                  :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-                  :label="copied === 'link' ? 'Copied' : 'Copy link'"
-                  color="neutral"
-                  variant="outline"
-                  @click="copy('link')"
-                />
-                <UDropdownMenu :items="copyItems" :content="{ align: 'end' }">
-                  <UButton
-                    :icon="copied === 'direct' || copied === 'transcoded' ? 'i-lucide-check' : 'i-lucide-chevron-down'"
-                    aria-label="More copy options"
-                    color="neutral"
-                    variant="outline"
-                  />
-                </UDropdownMenu>
-              </UFieldGroup>
-              <UButton
-                v-else
-                :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-                :label="copied === 'link' ? 'Copied' : 'Copy link'"
-                color="neutral"
-                variant="outline"
-                size="sm"
-                @click="copy('link')"
-              />
-              <!-- The button downloads the original; the menu offers the transcoded version too. -->
-              <UFieldGroup v-if="offersTranscoded" size="sm">
-                <UButton
-                  :to="contentUrlWith(file.contentUrl, 'download')"
-                  external
-                  rel="noopener noreferrer"
-                  icon="i-lucide-download"
-                  label="Download"
-                  color="neutral"
-                  variant="outline"
-                />
-                <UDropdownMenu :items="downloadItems" :content="{ align: 'end' }">
-                  <UButton
-                    icon="i-lucide-chevron-down"
-                    aria-label="More download options"
-                    color="neutral"
-                    variant="outline"
-                  />
-                </UDropdownMenu>
-              </UFieldGroup>
-              <UButton
-                v-else
-                :to="contentUrlWith(file.contentUrl, 'download')"
-                external
-                rel="noopener noreferrer"
-                icon="i-lucide-download"
-                label="Download"
-                color="neutral"
-                variant="outline"
-                size="sm"
-              />
-            </template>
-            <template v-else>
-              <UButton
-                :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-                :label="copied === 'link' ? 'Copied' : 'Copy link'"
-                color="neutral"
-                variant="outline"
-                size="sm"
-                @click="copy('link')"
-              />
-              <UButton
-                v-if="canCopyDirect"
-                :icon="copied === 'direct' ? 'i-lucide-check' : 'i-lucide-copy'"
-                :label="copied === 'direct' ? 'Copied' : 'Copy direct link'"
-                color="neutral"
-                variant="outline"
-                size="sm"
-                @click="copy('direct')"
-              />
-              <!-- An external link: the download attribute is ignored cross-origin, ?download sets attachment. -->
-              <UButton
-                :to="contentUrlWith(file.contentUrl, 'download')"
-                external
-                rel="noopener noreferrer"
-                icon="i-lucide-download"
-                label="Download"
-                :color="archiveLabel ? 'primary' : 'neutral'"
-                :variant="archiveLabel ? 'solid' : 'outline'"
-                size="sm"
-              />
-            </template>
             <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
           </div>
         </div>
@@ -585,7 +544,20 @@
           <a :href="contentUrlWith(file.contentUrl, 'download')" rel="noopener noreferrer">Download the audio</a>
         </audio>
 
-        <!-- No preview: PDFs and text are opened from the content host (Open), never framed. Archives are only downloaded. -->
+        <!-- A text file (#102): its first 100 KB, escaped like a paste. Never v-html, never rendered here. -->
+        <template v-else-if="textPreview">
+          <p v-if="textPreview.truncated" class="text-sm text-muted">
+            Showing the first {{ formatBytes(TEXT_PREVIEW_MAX_BYTES) }}.
+            <a :href="rawUrl ?? undefined" target="_blank" rel="noopener noreferrer" class="text-primary underline">
+              Open the full file.
+            </a>
+          </p>
+          <UCard :ui="{ body: 'p-0 sm:p-0' }">
+            <pre class="overflow-x-auto p-4 font-mono text-sm whitespace-pre-wrap">{{ textPreview.text }}</pre>
+          </UCard>
+        </template>
+
+        <!-- No preview: PDFs are opened from the content host (Open), never framed. Archives are only downloaded. -->
         <UCard v-else class="mx-auto max-w-md">
           <div class="flex items-center gap-3">
             <UIcon :name="fileIcon(fileClass)" class="size-8 shrink-0 text-muted" />
@@ -600,7 +572,42 @@
         </UCard>
       </template>
 
-      <div v-else-if="content === null" class="mx-auto max-w-md space-y-4">
+      <template v-else-if="paste">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-sm text-muted"><ItemExpiry :expires-at="data.expiresAt" /></p>
+          <div class="flex flex-wrap gap-2">
+            <TextOpenButtons v-if="rawUrl" :preview-url="previewUrl" :raw-url="rawUrl" />
+            <UButton
+              :icon="copied === 'text' ? 'i-lucide-check' : 'i-lucide-copy'"
+              :label="copied === 'text' ? 'Copied' : 'Copy text'"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              @click="copy('text')"
+            />
+            <CopyLinkButton :short-url="shortUrl" :direct-links="directLinks" />
+            <!-- Saved as <key>.txt, or <key>.md when it's Markdown. -->
+            <UButton
+              :to="contentUrlWith(paste.contentUrl, 'download')"
+              external
+              rel="noopener noreferrer"
+              icon="i-lucide-download"
+              label="Download"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
+            <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
+          </div>
+        </div>
+
+        <UCard :ui="{ body: 'p-0 sm:p-0' }">
+          <!-- Escaped text only. Never v-html: see CLAUDE.md (Security). -->
+          <pre class="overflow-x-auto p-4 font-mono text-sm whitespace-pre-wrap">{{ paste.content }}</pre>
+        </UCard>
+      </template>
+
+      <div v-else class="mx-auto max-w-md space-y-4">
         <div class="flex justify-end">
           <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
         </div>
@@ -626,36 +633,6 @@
           </UForm>
         </UCard>
       </div>
-
-      <template v-else>
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="text-sm text-muted"><ItemExpiry :expires-at="data.expiresAt" /></p>
-          <div class="flex flex-wrap gap-2">
-            <UButton
-              :icon="copied === 'text' ? 'i-lucide-check' : 'i-lucide-copy'"
-              :label="copied === 'text' ? 'Copied' : 'Copy text'"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              @click="copy('text')"
-            />
-            <UButton
-              :icon="copied === 'link' ? 'i-lucide-check' : 'i-lucide-link'"
-              :label="copied === 'link' ? 'Copied' : 'Copy link'"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              @click="copy('link')"
-            />
-            <ViewItemAction :item-key="key" :kind-label="kindLabel.toLowerCase()" :owned="owned" />
-          </div>
-        </div>
-
-        <UCard :ui="{ body: 'p-0 sm:p-0' }">
-          <!-- Escaped text only. Never v-html: see CLAUDE.md (Security). -->
-          <pre class="overflow-x-auto p-4 font-mono text-sm whitespace-pre-wrap">{{ content }}</pre>
-        </UCard>
-      </template>
     </div>
 
     <UPageHero

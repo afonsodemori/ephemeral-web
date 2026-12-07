@@ -40,6 +40,8 @@ describe('paste view', async () => {
         kind: 'paste',
         protected: false,
         content: 'line 1\nline 2',
+        markdown: false,
+        contentUrl: `http://${hosts.content}/ApiLive1`,
         createdAt: expect.any(String),
         expiresAt: expect.any(String),
         owned: false,
@@ -113,6 +115,54 @@ describe('paste view', async () => {
       expect(res.body).not.toContain(XSS);
     });
 
+    /** The anchor whose href is exactly `href`, or undefined. */
+    const anchor = (body: string, href: string) =>
+      body.match(new RegExp(`<a[^>]*href="${href.replace(/[?.]/g, '\\$&')}"[^>]*>`))?.[0];
+
+    // #102: Preview (Markdown only), Raw and Download open the content host, never the app host.
+    it('links a Markdown paste to Preview, Raw and Download on the content host', async () => {
+      paste({ key: 'ViewMd01', content: '# Title\n\n<b>bold</b>', markdown: true });
+      const contentUrl = `http://${hosts.content}/ViewMd01`;
+
+      const api = JSON.parse((await request('/api/items/ViewMd01', { host: hosts.app })).body);
+      expect(api).toMatchObject({ markdown: true, contentUrl });
+
+      const res = await request('/view/ViewMd01', { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      // Escaped text only on the app host: never rendered there.
+      expect(res.body).toContain('# Title');
+      expect(res.body).toContain('&lt;b&gt;bold&lt;/b&gt;');
+      expect(res.body).not.toContain('<h1>Title</h1>');
+      for (const href of [contentUrl, `${contentUrl}?raw`]) {
+        const link = anchor(res.body, href);
+        expect(link, href).toBeDefined();
+        expect(link).toContain('target="_blank"');
+        expect(link).toContain('rel="noopener noreferrer"');
+      }
+      expect(res.body).toContain('Preview</span>');
+      expect(res.body).toContain('Raw</span>');
+      expect(anchor(res.body, `${contentUrl}?download`)).toContain('rel="noopener noreferrer"');
+      expect(res.body).toContain('aria-label="More copy options"');
+      expect(res.body).not.toContain('<iframe');
+    });
+
+    it('links a plain paste to Raw and Download, with no Preview', async () => {
+      paste({ key: 'ViewTxt1', content: '# not markdown' });
+      const contentUrl = `http://${hosts.content}/ViewTxt1`;
+
+      const res = await request('/view/ViewTxt1', { host: hosts.app });
+
+      expect(res.status).toBe(200);
+      expect(anchor(res.body, contentUrl)).toContain('target="_blank"');
+      expect(res.body).toContain('Raw</span>');
+      expect(res.body).not.toContain('Preview</span>');
+      expect(res.body).not.toContain(`${contentUrl}?raw`);
+      expect(anchor(res.body, `${contentUrl}?download`)).toBeDefined();
+      expect(res.body).toContain('Copy text');
+      expect(res.body).toContain('aria-label="More copy options"');
+    });
+
     it('answers 404 with a friendly page for an unknown key', async () => {
       const res = await request('/view/Unknown1', { host: hosts.app });
 
@@ -151,7 +201,8 @@ describe('paste view', async () => {
       expect(res.body).toContain('holiday.png');
       expect(res.body).toContain('2 KB');
       expect(res.body).toContain(`href="${contentUrl}?download"`);
-      expect(res.body).toContain('Copy direct link');
+      expect(res.body).toContain('aria-label="More copy options"');
+      expect(res.body).not.toContain('Copy direct link');
       expect(res.body).toContain('href="/report?key=ViewImg1"');
       expect(res.headers['x-robots-tag']).toBe('noindex');
       expect(res.body).toMatch(/<meta name="robots" content="noindex, nofollow">/);

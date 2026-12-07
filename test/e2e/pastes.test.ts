@@ -80,9 +80,30 @@ describe('POST /api/pastes', async () => {
       string,
       unknown
     >;
-    expect(row).toMatchObject({ kind: 'paste', content, target_url: null, created_by: user.id });
+    expect(row).toMatchObject({ kind: 'paste', content, markdown: 0, target_url: null, created_by: user.id });
     expect((row.expires_at as number) - (row.created_at as number)).toBe(7 * DAY_MS);
     expect(body.expiresAt).toBe(new Date(row.expires_at as number).toISOString());
+  });
+
+  // #102: the Markdown checkbox.
+  it('stores a paste marked as Markdown, which its view returns', async () => {
+    const { cookie } = await testLogin(102);
+
+    const res = await post('/api/pastes', { content: '# Title', markdown: true }, cookie);
+
+    expect(res.status).toBe(200);
+    const { key } = JSON.parse(res.body);
+    expect(withDb((sqlite) => sqlite.prepare('SELECT markdown FROM items WHERE key = ?').pluck().get(key))).toBe(1);
+    const view = JSON.parse((await request(`/api/items/${key}`, { host: hosts.app })).body);
+    expect(view).toMatchObject({ kind: 'paste', markdown: true, contentUrl: `http://${hosts.content}/${key}` });
+  });
+
+  it('rejects a Markdown flag that is not a boolean', async () => {
+    const { cookie } = await testLogin(103);
+
+    const res = await post('/api/pastes', { content: '# Title', markdown: 'yes' }, cookie);
+
+    expect(res.status).toBe(400);
   });
 
   it('creates a paste that expires at the chosen custom time', async () => {

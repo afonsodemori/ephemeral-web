@@ -15,12 +15,12 @@ export function viewUrlFor(hosts: Pick<ItemHosts, 'appUrl'>, key: string): strin
   return new URL(`/view/${key}`, hosts.appUrl).href;
 }
 
-/** `<content-host>/<key>`: where a file's bytes are served (docs/specs/files.md). */
+/** `<content-host>/<key>`: where a file's bytes and a paste's text are served (docs/specs/files.md, #102). */
 export function contentUrlFor(hosts: Pick<ItemHosts, 'contentUrl'>, key: string): string {
   return `${hosts.contentUrl.replace(/\/+$/, '')}/${key}`;
 }
 
-/** Query flags the content host reads: `download`, `raw` (Markdown source), and a video's `transcoded` and `poster`. */
+/** Query flags the content host reads: `download`, `raw` (Markdown source, or a paste's text), and a video's `transcoded` and `poster`. */
 export type ContentFlag = 'download' | 'raw' | 'transcoded' | 'poster';
 
 /**
