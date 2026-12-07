@@ -1,0 +1,22 @@
+{
+  "layout": {
+    "signIn": "Σύνδεση",
+    "signInWithGoogle": "Σύνδεση με Google",
+    "accountMenu": "Μενού λογαριασμού",
+    "account": "Λογαριασμός {id}",
+    "signOut": "Αποσύνδεση"
+  },
+  "footer": {
+    "terms": "Όροι",
+    "privacy": "Απόρρητο",
+    "reportAbuse": "Αναφορά κατάχρησης"
+  },
+  "language": {
+    "label": "Γλώσσα"
+  },
+  "statusPage": {
+    "notFound": "Αυτός ο σύνδεσμος δεν υπάρχει",
+    "gone": "Αυτός ο σύνδεσμος έληξε ή αφαιρέθηκε",
+    "home": "Μετάβαση στο Ephemeral"
+  }
+}

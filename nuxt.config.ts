@@ -1,6 +1,8 @@
+import { DEFAULT_LOCALE, LOCALES } from './shared/i18n/locales';
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
-  modules: ['@nuxt/eslint', '@nuxt/ui', 'nuxt-auth-utils'],
+  modules: ['@nuxt/eslint', '@nuxt/ui', 'nuxt-auth-utils', '@nuxtjs/i18n'],
   css: ['~/assets/css/main.css'],
   app: {
     head: {
@@ -15,6 +17,17 @@ export default defineNuxtConfig({
   },
   // Follow the device's light/dark setting (Nuxt UI's default, stated for intent). No toggle.
   colorMode: { preference: 'system' },
+  // The app host's languages (docs/specs/i18n.md). Same URLs in every language: no prefix, no hreflang.
+  i18n: {
+    strategy: 'no_prefix',
+    defaultLocale: DEFAULT_LOCALE,
+    // One message file per locale in i18n/locales/, loaded when the locale is first used.
+    locales: LOCALES.map(({ code, name }) => ({ code, language: code, name, file: `${code}.json` })),
+    // The `lang` cookie, then Accept-Language (SSR) or navigator.languages, then English.
+    // useCookie: false still reads the cookie but never writes it: only the footer's
+    // language select (LanguageSelect.vue) does, so a first visit keeps following the browser.
+    detectBrowserLanguage: { useCookie: false, cookieKey: 'lang', fallbackLocale: DEFAULT_LOCALE },
+  },
   runtimeConfig: {
     // Relative paths resolve against the working directory.
     // Override per environment: NUXT_DATABASE_PATH, NUXT_MIGRATIONS_DIR

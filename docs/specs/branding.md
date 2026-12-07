@@ -214,6 +214,7 @@ The short host's 404 and 410 answers are a hand-written HTML page, not a Vue pag
 - The mark from `shared/logo-mark.ts` (inline SVG, `fill-rule="evenodd"`, `currentColor`, `aria-hidden`) and the wordmark "Ephemeral", in the primary color.
 - Fixed colors that match the app's Nuxt UI tokens (`--ui-bg`, `--ui-text`, `--ui-text-highlighted`, `--ui-primary`): white, neutral-700, neutral-900 and amber-700 in light mode; neutral-900, neutral-200, white and amber-400 in dark mode. `@media (prefers-color-scheme: dark)` switches them, with no script. They don't follow `app.config.ts`. They're the fixed brand, like the static icons, and a unit test locks them to `scripts/icons.ts`.
 - The favicons are linked (`img-src 'self'` in the page's CSP).
+- Its language comes from `Accept-Language` only, among the app's 7 languages (`pickLocale()` in `shared/i18n/locales.ts`), and its strings are `statusPage.*` from the app's message files, read raw ([i18n.md](i18n.md#the-short-hosts-status-page)). `<html lang>` and `Content-Language` carry the code (`en-US` for English).
 
 ## Out of scope (separate future issues)
 

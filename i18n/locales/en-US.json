@@ -1,0 +1,22 @@
+{
+  "layout": {
+    "signIn": "Sign in",
+    "signInWithGoogle": "Sign in with Google",
+    "accountMenu": "Account menu",
+    "account": "Account {id}",
+    "signOut": "Sign out"
+  },
+  "footer": {
+    "terms": "Terms",
+    "privacy": "Privacy",
+    "reportAbuse": "Report abuse"
+  },
+  "language": {
+    "label": "Language"
+  },
+  "statusPage": {
+    "notFound": "This link doesn't exist",
+    "gone": "This link has expired or was removed",
+    "home": "Go to Ephemeral"
+  }
+}

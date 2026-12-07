@@ -1,0 +1,22 @@
+{
+  "layout": {
+    "signIn": "Se connecter",
+    "signInWithGoogle": "Se connecter avec Google",
+    "accountMenu": "Menu du compte",
+    "account": "Compte {id}",
+    "signOut": "Se déconnecter"
+  },
+  "footer": {
+    "terms": "Conditions",
+    "privacy": "Confidentialité",
+    "reportAbuse": "Signaler un abus"
+  },
+  "language": {
+    "label": "Langue"
+  },
+  "statusPage": {
+    "notFound": "Ce lien n’existe pas",
+    "gone": "Ce lien a expiré ou a été supprimé",
+    "home": "Aller sur Ephemeral"
+  }
+}

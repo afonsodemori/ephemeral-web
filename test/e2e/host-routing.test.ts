@@ -54,6 +54,17 @@ describe('host routing', async () => {
       expect(res.headers['content-type']).toMatch(/^text\/html/);
       expect(res.headers['cache-control']).toBe('no-store');
       expect(res.body).toContain("This link doesn't exist");
+      expect(res.body).toContain('<html lang="en-US">');
+      expect(res.headers['content-language']).toBe('en-US');
+    });
+
+    it('answers the branded 404 in Greek', async () => {
+      const res = await request('/not.a.key', { host: hosts.short, headers: { 'accept-language': 'el' } });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toContain('Αυτός ο σύνδεσμος δεν υπάρχει');
+      expect(res.body).toContain('<html lang="el-GR">');
+      expect(res.headers['content-language']).toBe('el-GR');
     });
   });
 
@@ -61,7 +72,7 @@ describe('host routing', async () => {
     ['user-content', hosts.content],
     ['unknown', 'example.com'],
   ])('answers 404 for everything on the %s host', async (_, host) => {
-    for (const path of ['/', '/foo', '/api/anything']) {
+    for (const path of ['/', '/foo', '/api/anything', '/_i18n/hash/en-US/messages.json']) {
       const res = await request(path, { host });
 
       expect(res.status, path).toBe(404);

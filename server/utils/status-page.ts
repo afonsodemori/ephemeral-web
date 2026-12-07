@@ -1,31 +1,30 @@
 // The short host's 404/410 page (docs/specs/branding.md, "Short-host status pages").
 // Pure, with relative imports only, so unit tests can import it. Request handling: ./short-links.ts.
+// Its languages are the app's (shared/i18n/locales.ts), picked from Accept-Language only:
+// the app host's `lang` cookie never reaches the short host.
 
 import { path, pixels, viewBox } from '../../shared/logo-mark';
+import type { LocaleCode } from '../../shared/i18n/locales';
+import caES from '../../i18n/locales/ca-ES.json';
+import elGR from '../../i18n/locales/el-GR.json';
+import enUS from '../../i18n/locales/en-US.json';
+import esES from '../../i18n/locales/es-ES.json';
+import frFR from '../../i18n/locales/fr-FR.json';
+import itIT from '../../i18n/locales/it-IT.json';
+import ptBR from '../../i18n/locales/pt-BR.json';
 
-export type StatusLocale = 'en' | 'pt-BR' | 'es-ES' | 'fr-FR' | 'it-IT' | 'ca-ES';
-
-/** One variant per language, matched on the primary subtag. */
-const LOCALE_BY_LANGUAGE: Record<string, StatusLocale> = {
-  en: 'en',
-  pt: 'pt-BR',
-  es: 'es-ES',
-  fr: 'fr-FR',
-  it: 'it-IT',
-  ca: 'ca-ES',
-};
-
-const MESSAGES: Record<StatusLocale, { 404: string; 410: string; home: string }> = {
-  en: { 404: "This link doesn't exist", 410: 'This link has expired or was removed', home: 'Go to Ephemeral' },
-  'pt-BR': { 404: 'Este link não existe', 410: 'Este link expirou ou foi removido', home: 'Ir para Ephemeral' },
-  'es-ES': { 404: 'Este enlace no existe', 410: 'Este enlace ha caducado o se ha eliminado', home: 'Ir a Ephemeral' },
-  'fr-FR': { 404: 'Ce lien n’existe pas', 410: 'Ce lien a expiré ou a été supprimé', home: 'Aller sur Ephemeral' },
-  'it-IT': { 404: 'Questo link non esiste', 410: 'Questo link è scaduto o è stato rimosso', home: 'Vai su Ephemeral' },
-  'ca-ES': {
-    404: 'Aquest enllaç no existeix',
-    410: 'Aquest enllaç ha caducat o s’ha eliminat',
-    home: 'Ves a Ephemeral',
-  },
+/**
+ * The page's strings: `statusPage.*` from the app's message files (docs/specs/i18n.md), read raw,
+ * without vue-i18n, so they hold no message syntax (a unit test checks it).
+ */
+const MESSAGES: Record<LocaleCode, { notFound: string; gone: string; home: string }> = {
+  'en-US': enUS.statusPage,
+  'es-ES': esES.statusPage,
+  'pt-BR': ptBR.statusPage,
+  'it-IT': itIT.statusPage,
+  'fr-FR': frFR.statusPage,
+  'ca-ES': caES.statusPage,
+  'el-GR': elGR.statusPage,
 };
 
 /**
@@ -37,28 +36,6 @@ export const STATUS_PAGE_COLORS = {
   light: { background: '#ffffff', text: '#404040', heading: '#171717', primary: '#bb4d00' },
   dark: { background: '#171717', text: '#e5e5e5', heading: '#ffffff', primary: '#ffb900' },
 } as const;
-
-/**
- * Picks the page's locale from an `Accept-Language` header: the supported language with the
- * highest q-value, the header's order breaking ties. `q=0` entries and `*` are skipped. English otherwise.
- */
-export function pickStatusLocale(acceptLanguage: string | undefined): StatusLocale {
-  if (!acceptLanguage) return 'en';
-
-  const ranges = acceptLanguage
-    .split(',')
-    .map((part, index) => {
-      const [tag = '', ...params] = part.trim().split(';');
-      const qParam = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
-      const q = qParam === undefined ? 1 : Number(qParam.slice(2));
-      const locale = LOCALE_BY_LANGUAGE[tag.trim().split('-')[0]!.toLowerCase()];
-      return { locale, q, index };
-    })
-    .filter((r) => r.locale !== undefined && Number.isFinite(r.q) && r.q > 0)
-    .sort((a, b) => b.q - a.q || a.index - b.index);
-
-  return ranges[0]?.locale ?? 'en';
-}
 
 /** For text content: `'` and `"` stay as typed, so "doesn't" reads the same in the HTML source. */
 function escapeText(value: string): string {
@@ -79,9 +56,9 @@ function logoSvg(): string {
 }
 
 /** The whole self-contained page: no app layout, no script, no session. */
-export function renderStatusPage(opts: { status: 404 | 410; locale: StatusLocale; appUrl: string }): string {
+export function renderStatusPage(opts: { status: 404 | 410; locale: LocaleCode; appUrl: string }): string {
   const messages = MESSAGES[opts.locale];
-  const message = escapeText(messages[opts.status]);
+  const message = escapeText(opts.status === 404 ? messages.notFound : messages.gone);
   const { light, dark } = STATUS_PAGE_COLORS;
 
   return `<!DOCTYPE html>

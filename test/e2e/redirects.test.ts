@@ -103,8 +103,8 @@ describe('short-host redirects', async () => {
     expect(res.status).toBe(404);
     expect(res.body).toContain('<span>Ephemeral</span>');
     expect(res.body).toContain('fill-rule="evenodd"');
-    expect(res.body).toContain('<html lang="en">');
-    expect(res.headers['content-language']).toBe('en');
+    expect(res.body).toContain('<html lang="en-US">');
+    expect(res.headers['content-language']).toBe('en-US');
     expect(res.headers.vary).toMatch(/Accept-Language/i);
     expect(res.headers['content-security-policy']).toBe(
       "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'",
@@ -137,7 +137,8 @@ describe('short-host redirects', async () => {
     ['es', 'es-ES', 'Este enlace no existe'],
     ['it-IT', 'it-IT', 'Questo link non esiste'],
     ['ca-ES', 'ca-ES', 'Aquest enllaç no existeix'],
-    ['de-DE', 'en', "This link doesn't exist"],
+    ['el', 'el-GR', 'Αυτός ο σύνδεσμος δεν υπάρχει'],
+    ['de-DE', 'en-US', "This link doesn't exist"],
   ])('answers Accept-Language %s in %s', async (header, locale, message) => {
     const res = await request('/Unknown3', { host: hosts.short, headers: { 'accept-language': header } });
 
