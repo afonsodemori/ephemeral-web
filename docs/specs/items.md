@@ -58,7 +58,7 @@ Chosen keys (#61): the create form's "Custom short URL" checkbox sends `customKe
 ## Limits
 
 - Errors (#106, [i18n.md](i18n.md#error-codes)): a refusal the page shows answers JSON with an English `message` and `data: { code, params? }`, which the page translates. The codes are named below. A body that fails its schema answers h3's own 400 ("Validation Error"), without a code: its `message` lists the zod issues, whose messages are `errors.*` keys. The forms check the same schemas first.
-- URL: at most 2048 chars, `http`/`https` only, no `user:pass@`, not pointing at our own app, short or content hosts.
+- URL: at most 2048 chars, `http`/`https` only, no `user:pass@`, not pointing at our own app, short or content hosts. Request bodies over 16 KiB are refused before parsing (413, `body_too_large`), and bodies without `Content-Length` with 411 (`content_length_required`).
 - Paste: at most 100 KB (102 400 bytes of UTF-8, not characters), not blank. Request bodies over 1 MiB are refused before parsing (413, `body_too_large`), and bodies without `Content-Length` with 411 (`content_length_required`).
 - Quota: 100 creates per user per 24 h, counted in the DB. Admins are exempt. Past it: 429, `quota_reached`, with `params: { limit, windowMs }`.
 - Expiry (#57, `shared/utils/expiry.ts`): presets 10 minutes, 1 hour, 1 day, 1 week, 2 weeks, 1 month (30 d), 1 year (365 d), never, or a custom date and time. Default 1 week.

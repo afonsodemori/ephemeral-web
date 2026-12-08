@@ -1,8 +1,13 @@
 import { createLinkSchema } from '#shared/schemas/link';
 
 // Creates a short link. Rules: docs/specs/items.md (Limits).
+
+/** The fields are small: a URL of at most 2048 characters, JSON-escaped up to 6×. */
+const MAX_BODY_BYTES = 16 * 1024;
+
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
+  assertBodySize(event, MAX_BODY_BYTES);
   const config = useRuntimeConfig(event).public;
   const { url, customKey, password, ...expiry } = await readValidatedBody(event, createLinkSchema(config).parse);
   // Hashed before the quota check: nothing may await between the check and the insert.
