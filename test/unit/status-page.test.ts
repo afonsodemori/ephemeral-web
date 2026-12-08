@@ -9,7 +9,7 @@ describe('renderStatusPage', () => {
 
   it.each<[LocaleCode, string, string, string]>([
     ['en-US', "This link doesn't exist", 'This link has expired or was removed', 'Go to Ephemeral'],
-    ['pt-BR', 'Este link não existe', 'Este link expirou ou foi removido', 'Ir para Ephemeral'],
+    ['pt-BR', 'Este link não existe', 'Este link expirou ou foi removido', 'Ir a Ephemeral'],
     ['es-ES', 'Este enlace no existe', 'Este enlace ha caducado o se ha eliminado', 'Ir a Ephemeral'],
     ['fr-FR', 'Ce lien n’existe pas', 'Ce lien a expiré ou a été supprimé', 'Aller sur Ephemeral'],
     ['it-IT', 'Questo link non esiste', 'Questo link è scaduto o è stato rimosso', 'Vai su Ephemeral'],

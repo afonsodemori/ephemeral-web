@@ -20,10 +20,15 @@ describe('customKeyError', () => {
     ['a space', 'abc def'],
     ['a slash', 'abc/def'],
     ['non-ASCII', 'abcdeé'],
-    ['empty', ''],
   ])('rejects %s for any role', (_, key) => {
     expect(customKeyError(key, false)).toEqual({ code: 'custom_key_chars', params: { max: 32 } });
     expect(customKeyError(key, true)).toEqual({ code: 'custom_key_chars', params: { max: 32 } });
+  });
+
+  // #112: switched on and left empty has its own code, so `custom_key_too_short` never says "at least 1".
+  it('asks for a key when it is empty, for any role', () => {
+    expect(customKeyError('', false)).toEqual({ code: 'custom_key_required' });
+    expect(customKeyError('', true)).toEqual({ code: 'custom_key_required' });
   });
 
   it('minimum length follows the role', () => {

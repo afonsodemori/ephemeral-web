@@ -72,6 +72,17 @@ export function expiryPolicy(isAdmin: boolean): ExpiryPolicy {
 }
 
 /**
+ * The shortest preset and the longest expiry `policy` allows, in milliseconds: the landing page's
+ * "from 10 minutes to 7 days" for users, formatted in the page's language (#112).
+ */
+export function expiryRange(policy: ExpiryPolicy): { minMs: number; maxMs: number } {
+  const presetMs = EXPIRY_PRESETS.flatMap((preset) =>
+    preset.ms !== null && policy.presets.has(preset.id) ? [preset.ms] : [],
+  );
+  return { minMs: Math.min(...presetMs), maxMs: policy.customMaxMs };
+}
+
+/**
  * Why a custom expiry is out of range for `policy` (`expiry_out_of_range`, with the range in
  * milliseconds), or null if it's fine. The form checks with no grace; the server allows
  * `CLOCK_GRACE_MS` under the minimum.

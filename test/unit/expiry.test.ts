@@ -6,6 +6,7 @@ import {
   EXPIRY_PRESETS,
   ExpiryNotAllowedError,
   expiryPolicy,
+  expiryRange,
   resolveExpiry,
 } from '../../shared/utils/expiry';
 
@@ -96,6 +97,13 @@ describe('expiryPolicy', () => {
     expect([...policy.presets]).toEqual(EXPIRY_PRESETS.filter((p) => p.ms !== null).map((p) => p.id));
     expect(policy.allowNever).toBe(true);
     expect(policy.customMaxMs).toBe(365 * DAY_MS);
+  });
+});
+
+// The landing page's "from 10 minutes to 7 days", formatted in the page's language (#112).
+describe('expiryRange', () => {
+  it('spans a user’s shortest preset to their longest expiry', () => {
+    expect(expiryRange(expiryPolicy(false))).toEqual({ minMs: 10 * MINUTE_MS, maxMs: 7 * DAY_MS });
   });
 });
 

@@ -24,6 +24,9 @@ export const CUSTOM_KEY_CHARS_ERROR = {
   params: { max: CUSTOM_KEY_MAX },
 } as const satisfies ErrorDetail;
 
+/** A chosen key left empty (the field switched on). The schema's check too. */
+export const CUSTOM_KEY_REQUIRED_ERROR = { code: 'custom_key_required' } as const satisfies ErrorDetail;
+
 export function customKeyMinLength(isAdmin: boolean): number {
   return isAdmin ? CUSTOM_KEY_MIN_ADMIN : CUSTOM_KEY_MIN_USER;
 }
@@ -31,8 +34,10 @@ export function customKeyMinLength(isAdmin: boolean): number {
 /**
  * Why a chosen key isn't allowed for this role, or null if it is. Case-sensitive,
  * like generated keys. Whether it's taken (`custom_key_taken`) is only known at insert time.
+ * An empty key has its own code, so `custom_key_too_short` never reads "at least 1" (#112).
  */
 export function customKeyError(key: string, isAdmin: boolean): ErrorDetail | null {
+  if (key === '') return CUSTOM_KEY_REQUIRED_ERROR;
   if (!isValidKey(key)) return CUSTOM_KEY_CHARS_ERROR;
   const min = customKeyMinLength(isAdmin);
   if (key.length < min) return { code: 'custom_key_too_short', params: { min } };

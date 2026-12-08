@@ -6,14 +6,14 @@
 
 <template>
   <p>
-    Estes termos se aplicam quando você usa o Ephemeral. Ao entrar, você concorda com eles. A
+    Estes termos se aplicam quando você usa Ephemeral. Ao entrar, você concorda com eles. A
     <NuxtLink to="/privacy">Política de Privacidade</NuxtLink>
     explica quais dados o serviço guarda sobre você.
   </p>
 
   <h2>1. O serviço</h2>
   <p>
-    O Ephemeral permite encurtar um link ou compartilhar um texto por meio de uma URL curta. Ele é operado por
+    Ephemeral permite encurtar um link ou compartilhar um texto por meio de uma URL curta. Ele é operado por
     {{ legal.operator }}, pessoa física residente na {{ country }}. É um serviço gratuito, oferecido no estado em que se
     encontra.
   </p>
@@ -25,7 +25,7 @@
   </p>
 
   <h2>3. Uso aceitável</h2>
-  <p>Não use o Ephemeral para criar ou compartilhar:</p>
+  <p>Não use Ephemeral para criar ou compartilhar:</p>
   <ul>
     <li>phishing, golpes ou links que se passam por outra pessoa;</li>
     <li>malware, ou links para ele;</li>
@@ -48,7 +48,7 @@
     Todo link e todo texto que você cria tem uma data de expiração, que você escolhe ao criá-lo, no máximo daqui a
     {{ legal.maxExpiryDays }} dias. Depois disso, a URL curta para de funcionar e o conteúdo é apagado. O conteúdo
     também pode ser removido ou desativado antes: por você, no seu painel, ou pelo operador, por exemplo após uma
-    denúncia de abuso. Não use o Ephemeral para guardar nada que você precise manter.
+    denúncia de abuso. Não use Ephemeral para guardar nada que você precise manter.
   </p>
   <p>
     Você pode proteger um link ou um texto com uma senha. A senha limita quem pode abri-lo, mas o conteúdo não é
@@ -63,7 +63,7 @@
 
   <h2>6. Sem garantia, responsabilidade limitada</h2>
   <p>
-    O Ephemeral é oferecido gratuitamente e sem nenhuma garantia. Ele pode ficar indisponível, perder dados ou ser
+    Ephemeral é oferecido gratuitamente e sem nenhuma garantia. Ele pode ficar indisponível, perder dados ou ser
     encerrado a qualquer momento. Na medida permitida pela lei, o operador não se responsabiliza por nenhuma perda ou
     dano decorrente do uso do serviço, nem por conteúdo criado por outros usuários. Nada nestes termos limita os
     direitos que você tem pelas normas obrigatórias de proteção ao consumidor.
@@ -78,7 +78,7 @@
   <h2>8. Alterações destes termos</h2>
   <p>
     Estes termos podem mudar, por exemplo quando o serviço ganhar novos recursos. A data no topo mostra a versão mais
-    recente. Se você continuar usando o Ephemeral depois de uma alteração, os novos termos se aplicam.
+    recente. Se você continuar usando Ephemeral depois de uma alteração, os novos termos se aplicam.
   </p>
 
   <h2>9. Contato</h2>

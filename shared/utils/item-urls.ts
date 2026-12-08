@@ -1,3 +1,9 @@
+/**
+ * How long a signed content URL works (#76): long enough to play a long video to the end with Range
+ * requests, never past the item's expiry (server/utils/unlocked.ts). Shared, so the File tab can say it.
+ */
+export const CONTENT_URL_TTL_SECONDS = 4 * 60 * 60;
+
 /** Base URLs from `runtimeConfig.public`. */
 interface ItemHosts {
   appUrl: string;

@@ -5,9 +5,11 @@
   import { customKeyField } from '#shared/schemas/custom-key';
   import { expiryFields, requireCustomExpiry } from '#shared/schemas/expiry';
   import { passwordField } from '#shared/schemas/password';
+  import { formatDurationMs } from '#shared/utils/durations';
   import { DEFAULT_EXPIRY, type ExpiryChoice } from '#shared/utils/expiry';
   import type { ApiErrorBody } from '#shared/utils/error-codes';
   import { capFor, FILE_ACCEPT, fileClassFor, formatBytes, MAX_FILE_BYTES } from '#shared/utils/files';
+  import { CONTENT_URL_TTL_SECONDS } from '#shared/utils/item-urls';
   import type { PrivacyCheckState } from './MetadataPrivacyCheck.vue';
 
   // Two steps, as docs/specs/files.md (Upload protocol) describes: POST /api/files
@@ -33,8 +35,10 @@
     translateError,
   );
 
-  /** The bearer-token trade-off of a signed content URL (CONTENT_URL_TTL_SECONDS on the server). */
-  const protectedFileNote = computed(() => t('fileForm.protectedNote'));
+  /** The bearer-token trade-off of a signed content URL, and how long one works. */
+  const protectedFileNote = computed(() =>
+    t('fileForm.protectedNote', { duration: formatDurationMs(CONTENT_URL_TTL_SECONDS * 1000, locale.value) }),
+  );
 
   const form = ref<{
     file: File | null;

@@ -34,7 +34,7 @@
     "cancel": "Annulla",
     "report": "Segnala",
     "copied": "Copiato",
-    "copyPassword": "Copia la password",
+    "copyPassword": "Copia password",
     "password": "Password",
     "neverExpires": "Non scade mai",
     "transcoding": "Conversione…",
@@ -53,6 +53,7 @@
     "expiry_out_of_range": "Scegli un momento tra {minMs} e {maxMs} da adesso.",
     "custom_key_chars": "Usa solo lettere, cifre, - e _ (al massimo {max}).",
     "custom_key_too_short": "Almeno {min} caratteri.",
+    "custom_key_required": "Inserisci un URL breve.",
     "custom_key_taken": "Questo URL breve è già in uso. Provane un altro.",
     "account_banned": "Questo account è bloccato.",
     "uploads_admin_only": "Per ora solo gli amministratori possono caricare file.",
@@ -99,11 +100,11 @@
   "index": {
     "seo": {
       "title": "Ephemeral: link brevi e testi che scadono",
-      "description": "Accorcia un link o condividi un testo che scade quando vuoi tu, entro 7 giorni. Accedi con Google per creare."
+      "description": "Accorcia un link o condividi un testo che scade quando vuoi tu, entro {maxDuration}. Accedi con Google per creare."
     },
     "hero": {
       "title": "Link brevi e testi che scadono",
-      "description": "Accorcia un link o condividi un testo. Scegli tu quando sparisce, entro 7 giorni. Accedi con Google per crearne uno."
+      "description": "Accorcia un link o condividi un testo. Scegli tu quando sparisce, entro {maxDuration}. Accedi con Google per crearne uno."
     },
     "features": {
       "links": {
@@ -116,7 +117,7 @@
       },
       "expiry": {
         "title": "Tutto scade",
-        "description": "Scegli quando link e testi smettono di funzionare: da 10 minuti a 7 giorni."
+        "description": "Scegli quando link e testi smettono di funzionare: da {minDuration} a {maxDuration}."
       }
     },
     "agree": "Accedendo accetti i {terms} e l’{privacy}.",
@@ -159,7 +160,7 @@
     "details": "Dettagli",
     "detailsPlaceholder": "Che cosa c’è che non va? Se è phishing, quale sito imita?",
     "email": "La tua email (facoltativa)",
-    "emailHelp": "Solo se vuoi essere ricontattato su questa segnalazione.",
+    "emailHelp": "Solo se vuoi che ti ricontattiamo per questa segnalazione.",
     "send": "Invia segnalazione",
     "writeTo": "Puoi anche scrivere a {email} indicando l’URL breve e il motivo.",
     "errors": {
@@ -301,7 +302,7 @@
   "itemList": {
     "empty": "Ancora nessun elemento attivo.",
     "protected": "Protetto",
-    "copyShortUrl": "Copia l’URL breve",
+    "copyShortUrl": "Copia URL breve",
     "expires": "Scade il {date}"
   },
   "linkForm": {
@@ -324,7 +325,7 @@
   "fileForm": {
     "drop": "Trascina qui un file",
     "accepted": "Immagini, PDF, testo UTF-8, video (MP4, WebM, MOV, MKV, AVI, 3GP), audio o archivi",
-    "protectedNote": "Chiunque abbia l’indirizzo sbloccato del file può aprirlo per un massimo di 4 ore.",
+    "protectedNote": "Chiunque abbia l’indirizzo sbloccato del file può aprirlo per un massimo di {duration}.",
     "uploading": "Caricamento… {percent}",
     "retrying": "Nuovo tentativo… {percent}",
     "submit": "Carica file"

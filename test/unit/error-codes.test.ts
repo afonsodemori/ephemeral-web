@@ -113,6 +113,7 @@ describe('apiErrorMessage', () => {
       'Choose a time between 30 minutes and 1 year from now.',
     ],
     ['custom_key_too_short', { min: 6 }, 'At least 6 characters.'],
+    ['custom_key_required', undefined, 'Enter a short URL.'],
     ['custom_key_chars', CUSTOM_KEY_CHARS_ERROR.params, 'Use only letters, digits, - and _ (at most 32).'],
     ['expiry_never_not_allowed', undefined, 'Permanent content is not allowed.'],
   ] as const)('keeps the English of %s', (code, params, message) => {

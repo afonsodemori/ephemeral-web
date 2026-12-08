@@ -53,6 +53,7 @@
     "expiry_out_of_range": "Tria un moment entre {minMs} i {maxMs} a partir d’ara.",
     "custom_key_chars": "Fes servir només lletres, xifres, - i _ (com a màxim {max}).",
     "custom_key_too_short": "Com a mínim {min} caràcters.",
+    "custom_key_required": "Escriu una URL curta.",
     "custom_key_taken": "Aquesta URL curta ja està agafada. Prova’n una altra.",
     "account_banned": "Aquest compte està bloquejat.",
     "uploads_admin_only": "De moment, només els administradors poden pujar fitxers.",
@@ -99,11 +100,11 @@
   "index": {
     "seo": {
       "title": "Ephemeral: enllaços curts i textos que caduquen",
-      "description": "Escurça un enllaç o comparteix un text que caduca quan tu triïs, en un màxim de 7 dies. Inicia la sessió amb Google per crear-ne."
+      "description": "Escurça un enllaç o comparteix un text que caduca quan tu triïs, en un màxim de {maxDuration}. Inicia la sessió amb Google per crear-ne."
     },
     "hero": {
       "title": "Enllaços curts i textos que caduquen",
-      "description": "Escurça un enllaç o comparteix un text. Tu tries quan desapareix, en un màxim de 7 dies. Inicia la sessió amb Google per crear-ne un."
+      "description": "Escurça un enllaç o comparteix un text. Tu tries quan desapareix, en un màxim de {maxDuration}. Inicia la sessió amb Google per crear-ne un."
     },
     "features": {
       "links": {
@@ -116,7 +117,7 @@
       },
       "expiry": {
         "title": "Tot caduca",
-        "description": "Tria quan deixen de funcionar els enllaços i els textos: de 10 minuts a 7 dies."
+        "description": "Tria quan deixen de funcionar els enllaços i els textos: de {minDuration} a {maxDuration}."
       }
     },
     "agree": "En iniciar la sessió acceptes les {terms} i la {privacy}.",
@@ -324,7 +325,7 @@
   "fileForm": {
     "drop": "Deixa anar un fitxer aquí",
     "accepted": "Imatges, PDF, text UTF-8, vídeo (MP4, WebM, MOV, MKV, AVI, 3GP), àudio o arxius comprimits",
-    "protectedNote": "Qualsevol persona amb l’adreça desbloquejada del fitxer el pot obrir durant un màxim de 4 hores.",
+    "protectedNote": "Qualsevol persona amb l’adreça desbloquejada del fitxer el pot obrir durant un màxim de {duration}.",
     "uploading": "S’està pujant… {percent}",
     "retrying": "S’està tornant a provar… {percent}",
     "submit": "Puja el fitxer"
