@@ -1,4 +1,4 @@
-// Item passwords. Pure module: no Nuxt auto-imports. Rules: docs/specs/mvp.md (Limits).
+// Item passwords. Pure module: no Nuxt auto-imports. Rules: docs/specs/items.md (Limits).
 
 /** Longest accepted password, in characters. Bounds the hashing work. */
 export const PASSWORD_MAX = 128;

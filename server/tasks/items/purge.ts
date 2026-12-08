@@ -1,4 +1,4 @@
-// Hourly (nuxt.config.ts, nitro.scheduledTasks). Spec: docs/specs/mvp.md (Item lifecycle),
+// Hourly (nuxt.config.ts, nitro.scheduledTasks). Spec: docs/specs/items.md (Item lifecycle),
 // docs/specs/files.md (Lifecycle and disk).
 export default defineTask({
   meta: {

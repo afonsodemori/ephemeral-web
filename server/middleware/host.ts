@@ -1,4 +1,4 @@
-// Each host exposes only its own routes. See docs/specs/mvp.md (Host roles).
+// Each host exposes only its own routes. See docs/specs/hosts.md (Host roles).
 
 import { KEY_CHARS } from '../../shared/utils/keys';
 

@@ -6,7 +6,7 @@ import { formatBytes } from '../../shared/utils/files';
 import { contentUrlFor, shortUrlFor, viewUrlFor } from '../../shared/utils/item-urls';
 import { isLive } from './items';
 
-// Abuse reports. Spec: docs/specs/mvp.md (Abuse handling). Runbook: docs/operations.md.
+// Abuse reports. Spec: docs/specs/abuse.md (Abuse handling). Runbook: docs/operations.md.
 
 /** Characters of a paste quoted in the notification email. */
 export const REPORT_PREVIEW_CHARS = 500;

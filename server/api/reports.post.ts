@@ -1,6 +1,6 @@
 import { REPORT_HONEYPOT_FIELD, reportSchema } from '#shared/schemas/report';
 
-// Public abuse report. Rules: docs/specs/mvp.md (Limits, Abuse handling).
+// Public abuse report. Rules: docs/specs/abuse.md (Abuse handling).
 
 /** Largest field is 2000 characters of details; JSON escaping can inflate it up to 6×. */
 const MAX_BODY_BYTES = 64 * 1024;

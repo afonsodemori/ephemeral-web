@@ -1,10 +1,10 @@
 # Branding: logo, favicons and primary color
 
-Planned 2026-12-03. Tracked in the GitHub milestone **MVP**, so production doesn't launch with the Nuxt starter favicon. Decisions are also logged in [decisions.md](../decisions.md).
+The logo, the colors, the icons and the short host's status page. Decisions and their reasons are in [decisions.md](../decisions.md).
 
 ## Goal
 
-Give ephemeral a visual identity with as little friction as possible on top of Nuxt UI v4:
+Ephemeral's visual identity, with as little friction as possible on top of Nuxt UI v4:
 
 - an original logo mark, the "dissolving clock"
 - one primary color that works in light and dark mode
@@ -12,7 +12,7 @@ Give ephemeral a visual identity with as little friction as possible on top of N
 
 Stick to Nuxt UI defaults and add no dependency.
 
-Today `public/favicon.ico` is the Nuxt starter logo, and the header shows the plain text "Ephemeral". No stock clock icon exists in the repo, and none may be added. The landing page's `i-lucide-timer` feature icon is Lucide's (ISC license) and stays.
+No stock clock icon and no Nuxt logo may be added to the repo. The landing page's `i-lucide-timer` feature icon is Lucide's (ISC license) and stays.
 
 ## Decisions (owner)
 
@@ -66,13 +66,13 @@ Contrast, measured on Tailwind v4's oklch values (clipped to sRGB):
 
 ### Color mode
 
-Nuxt UI installs `@nuxtjs/color-mode` with `preference: 'system'`, and the app has no `UColorModeButton`. Set `colorMode: { preference: 'system' }` in `nuxt.config.ts` anyway, so the intent is written down. A light/dark toggle is out of scope.
+Nuxt UI installs `@nuxtjs/color-mode` with `preference: 'system'`, and the app has no `UColorModeButton`. `nuxt.config.ts` sets `colorMode: { preference: 'system' }` anyway, so the intent is written down. A light/dark toggle is out of scope.
 
 ### Rules
 
 - The primary color is set **only** in `app.config.ts` and the two CSS lines above.
 - Components use semantic colors only (`text-primary`, `bg-primary`, `color="neutral"`, `text-muted`, …). No palette names (`amber-*`) and no hex values.
-- Hex values are allowed only in the icon generator and the files it writes. Those files are the fixed brand, not the theme.
+- Hex values: only where CLAUDE.md's Conventions allow them (the icon generator and the files it writes, the status page, the flags). Those are the fixed brand, not the theme.
 - The future color picker: shade 700 in light mode was chosen for amber. Each selectable color needs its own light-mode shade and contrast check, so that feature will likely need a shade per color instead of the single 700 line.
 
 ## The mark
@@ -137,8 +137,8 @@ Colors: amber-400 = `#ffb900`, neutral-900 = `#171717` (Tailwind v4's `oklch(82.
 ### Generator
 
 - `scripts/icons.ts`: pure functions. `faviconSvg()` returns the SVG text. A rasterizer computes coverage analytically (disc and cut, hand capsules, squares, rounded tile) with supersampling, and blends each pixel's opacity over the tile. A PNG encoder uses `node:zlib` (`deflateSync`, `crc32`). An ICO builder wraps the PNGs.
-- `scripts/generate-icons.ts`: the CLI that writes the three files into `public/`. Run it with `npm run icons` (`node scripts/generate-icons.ts`; Node 24 strips the types).
-- Add `../scripts/**/*` to `typescript.nodeTsConfig.include` in `nuxt.config.ts`, so `npm run typecheck` covers the scripts.
+- `scripts/generate-icons.ts`: the CLI that writes every file in this page's tables into `public/`. Run it with `npm run icons` (`node scripts/generate-icons.ts`; Node 24 strips the types).
+- `typescript.nodeTsConfig.include` in `nuxt.config.ts` lists `../scripts/**/*`, so `npm run typecheck` covers the scripts.
 
 Known limit: at 16 px the smallest pixels blur together. That's accepted for now. A simplified small-size mark is a follow-up.
 
@@ -178,13 +178,13 @@ The maskable safe zone is a circle with a radius of 40% of the icon. The mark's 
 
 ### Generator
 
-`render(width, height, { rounded, markSize })` draws any canvas: the tile fills it and the mark fills a `markSize` square at its center. `renderIcon(size)` is `render(size, size, { markSize: size })`, so the favicons stay byte-identical. `encodePng` takes a width and a height. `manifest()` returns the manifest's JSON text. Pixels away from the mark on opaque canvases skip supersampling, so the OG image renders in about a second.
+`render(width, height, { rounded, markSize })` draws any canvas: the tile fills it and the mark fills a `markSize` square at its center. `renderIcon(size, { rounded })` is `render(size, size, { rounded, markSize: size })`, so the favicons stay byte-identical. `encodePng` takes a width and a height. `manifest()` returns the manifest's JSON text. Pixels away from the mark on opaque canvases skip supersampling, so the OG image renders in about a second.
 
 ### Meta
 
 - `app/app.vue` sets the shared tags once: `og:type` `website`, `og:site_name`, `og:image` (absolute: `new URL('/og-image.png', runtimeConfig.public.appUrl)`, never a hardcoded host) with its width, height and alt, and `twitter:card` `summary_large_image`.
 - Each page sets `og:title` and `og:description` next to its `title` and `description`.
-- Paste pages (`/view/:key`) get a generic preview: "Paste · Ephemeral" and a fixed description. Never the paste's text or key.
+- Item pages (`/view/:key`) get a generic preview per kind (`view.seo.*`: "Link · Ephemeral", "Paste · Ephemeral", "File · Ephemeral") and a fixed description. Never the item's text, target, name or key.
 - The short-link and user-content hosts never render the app shell (the short host's own 404/410 page, plain-text 404s elsewhere), so they carry no app meta. The `public/` files answer there too, as with the favicons.
 
 ### Tests
@@ -214,7 +214,7 @@ The short host's 404 and 410 answers are a hand-written HTML page, not a Vue pag
 - The mark from `shared/logo-mark.ts` (inline SVG, `fill-rule="evenodd"`, `currentColor`, `aria-hidden`) and the wordmark "Ephemeral", in the primary color.
 - Fixed colors that match the app's Nuxt UI tokens (`--ui-bg`, `--ui-text`, `--ui-text-highlighted`, `--ui-primary`): white, neutral-700, neutral-900 and amber-700 in light mode; neutral-900, neutral-200, white and amber-400 in dark mode. `@media (prefers-color-scheme: dark)` switches them, with no script. They don't follow `app.config.ts`. They're the fixed brand, like the static icons, and a unit test locks them to `scripts/icons.ts`.
 - The favicons are linked (`img-src 'self'` in the page's CSP).
-- Its language comes from `Accept-Language` only, among the app's 7 languages (`pickLocale()` in `shared/i18n/locales.ts`), and its strings are `statusPage.*` from the app's message files, read raw ([i18n.md](i18n.md#the-short-hosts-status-page)). `<html lang>` and `Content-Language` carry the code (`en-US` for English).
+- Its language and strings: [i18n.md](i18n.md#the-short-hosts-status-page).
 
 ## Out of scope (separate future issues)
 
@@ -225,22 +225,3 @@ The short host's 404 and 410 answers are a hand-written HTML page, not a Vue pag
 - Service worker, offline support and install prompts; per-paste dynamic OG images
 
 The PWA manifest and the OG image are #45 (see above).
-
-## Acceptance
-
-- No palette or hex colors in components. Hex values appear only in the icon generator and the files it writes.
-- Primary buttons pass WCAG AA in both modes, measured on Tailwind v4's real colors.
-- The mark looks right on light and dark backgrounds, and the hand is a real hole, not painted in a background color.
-- No stock clock icon, and no Nuxt logo, anywhere in the repo.
-- `lint`, `format:check`, `typecheck`, `test` and `build` pass.
-
-## Issues
-
-Suggested order: #39 → #40 → #41.
-
-| Issue | Title                                               | Depends on |
-| ----- | --------------------------------------------------- | ---------- |
-| #39   | Theme: amber primary color, system color mode       | #38        |
-| #40   | Logo mark: `AppLogo` in the header and landing page | #39        |
-| #41   | Favicons and app icons (static, dark version)       | #40        |
-| #45   | PWA manifest, OG and social preview images          | #41        |

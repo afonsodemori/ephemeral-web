@@ -1,4 +1,4 @@
-/** The three kinds of item, in one key namespace (docs/specs/mvp.md). */
+/** The three kinds of item, in one key namespace (docs/specs/items.md). */
 export type ItemKind = 'link' | 'paste' | 'file';
 
 /** A video's transcoding job (#77): null for a video without a picture, which gets none. */

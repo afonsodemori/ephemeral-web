@@ -1,6 +1,6 @@
 import { pasteSchema } from '#shared/schemas/paste';
 
-// Creates a text paste. Rules: docs/specs/mvp.md (Limits).
+// Creates a text paste. Rules: docs/specs/items.md (Limits).
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
   assertBodySize(event, MAX_JSON_BODY_BYTES);

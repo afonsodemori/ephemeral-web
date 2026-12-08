@@ -1,4 +1,4 @@
-// Operator notifications through Resend's HTTP API (no SDK). Spec: docs/specs/mvp.md (Abuse handling).
+// Operator notifications through Resend's HTTP API (no SDK). Spec: docs/specs/abuse.md (Abuse handling).
 
 export interface Email {
   subject: string;

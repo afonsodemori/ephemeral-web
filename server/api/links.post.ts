@@ -1,6 +1,6 @@
 import { createLinkSchema } from '#shared/schemas/link';
 
-// Creates a short link. Rules: docs/specs/mvp.md (Limits).
+// Creates a short link. Rules: docs/specs/items.md (Limits).
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
   const config = useRuntimeConfig(event).public;

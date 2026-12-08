@@ -3,7 +3,7 @@ import type { ViewItem } from '#shared/types/items';
 import { classForMime } from '#shared/utils/files';
 import { items } from '../../db/schema';
 
-// Public read for the view page `/view/:key`. Rules: docs/specs/mvp.md (Pages), docs/specs/files.md (Viewing).
+// Public read for the view page `/view/:key`. Rules: docs/specs/items.md (Pages), docs/specs/files.md (Viewing).
 // Unknown key → 404; not live → 410. An unprotected link has nothing to show here, so it's a 404 too,
 // except for its owner, who sees its target.
 // A protected item returns no content or target: those come from POST /api/items/:key/unlock.

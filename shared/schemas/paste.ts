@@ -5,7 +5,7 @@ import { expiryFields, requireCustomExpiry } from './expiry';
 import { passwordField } from './password';
 
 // Shared by the dashboard form (UForm) and POST /api/pastes (readValidatedBody).
-// Rules: docs/specs/mvp.md (Limits). Pure module: no Nuxt auto-imports.
+// Rules: docs/specs/items.md (Limits). Pure module: no Nuxt auto-imports.
 // Messages are `errors.*` keys the form translates (app/utils/form-validation.ts).
 
 /** 100 KB, counted in UTF-8 bytes, not characters. */

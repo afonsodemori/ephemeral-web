@@ -1,6 +1,6 @@
 # File uploads
 
-Planned 2026-12-05. Tracked in the GitHub milestone **File uploads**, one issue per step. Decisions are also logged in [decisions.md](../decisions.md). The MVP rules in [mvp.md](mvp.md) still apply unless this page says otherwise.
+The `file` kind of item. The item rules in [items.md](items.md) (keys, expiry, passwords, the quota, the lifecycle) apply to files unless this page says otherwise. What the server needs for files (proxy limits, Range, ffmpeg, disk) is in [deployment.md](../deployment.md#server-requirements). Decisions and their reasons are in [decisions.md](../decisions.md).
 
 ## Goal
 
@@ -8,59 +8,32 @@ A **File** tab on the dashboard: drag a file in, get a short URL. The file is st
 
 ## Owner decisions
 
-- **Admins only** until the last step (#78), which opens uploads to every signed-in user. Until then `POST /api/files` answers 403 (`uploads_admin_only`) to everyone else, checked through `isAdmin()`.
-- **Formats grow step by step**, below. Extras chosen on top of images, documents and video: audio, download-only archives, rendered Markdown. Not planned: HEIC photos, SVG.
+- **Admins only**, until #78 (open) opens uploads to every signed-in user. Until then `POST /api/files` answers 403 (`uploads_admin_only`) to everyone else, checked through `isAdmin()`.
+- **Formats**: images, documents and video, plus audio, download-only archives and rendered Markdown (below). Not planned: HEIC photos, SVG.
 - **Unprotected files have a stable direct URL**, `<content-host>/<key>`, until they expire. Embedding them elsewhere (hotlinking) is allowed. Only password-protected files use short-lived signed URLs.
-- **No transcoding at first.** Formats that browsers play natively come first; ffmpeg comes late (#77). Replanned on 2026-12-07: a video is live as soon as it's uploaded, and gets a transcoded MP4 in the background, kept next to the original, unless it's an MP4 every browser already plays (Transcoding).
+- **A video is live as soon as it's uploaded.** ffmpeg then adds a poster and, unless the original already plays in every browser, a transcoded MP4 in the background, kept next to the original (Transcoding).
 - The production user-content host is served directly (DNS only, no CDN proxy). Staging is behind Cloudflare Zero Trust, so a single request there is capped at 100 MB.
-
-## Steps
-
-Order and dependencies. Steps on the same line can run in parallel once their dependency is merged.
-
-| Issue | Step                                                                      | Depends on |
-| ----- | ------------------------------------------------------------------------- | ---------- |
-| #67   | Store uploaded files and serve them from the user-content host (images)   | this spec  |
-| #68   | Upload files from the dashboard and view them on `/view/:key`             | #67        |
-| #69   | Strip location and camera metadata from uploaded images                   | #67        |
-| #70   | Accept PDF and text files, previewed from the user-content host           | #68        |
-| #71   | Render Markdown files on the user-content host                            | #70        |
-| #72   | Upload large files in chunks, with resume                                 | #68        |
-| #73   | Accept videos (MP4, WebM) with the browser's player, and HTTP Range       | #72        |
-| #74   | Accept audio files with the browser's player                              | #73        |
-| #75   | Accept archives as download-only files                                    | #72        |
-| #76   | Let creators password-protect files (signed content URLs)                 | #73        |
-| #77   | Transcode every video in the background with ffmpeg, keeping the original | #73        |
-| #78   | Open file uploads to every signed-in user                                 | #67–#76    |
-| #96   | Privacy check: show and choose to strip image, video and audio metadata   | #69, #77   |
-
-Why this order:
-
-- Chunks come before video: one request on staging is capped at 100 MB, a failed large request restarts from zero, and chunks keep the proxy's body limit small.
-- Transcoding comes after chunks because the files that need it (phone videos) are the big ones. #77 and #78 can land in either order.
-- Password protection comes after video, so the signed-URL lifetime is chosen knowing that video plays over minutes, with Range requests.
 
 ## Formats
 
 The class decides how a file is served and its size cap. The type is always detected from the file's leading bytes on the server (Type detection), never taken from the client's MIME type or the extension.
 
-| Class   | Formats                                 | Served as                                | Step |
-| ------- | --------------------------------------- | ---------------------------------------- | ---- |
-| image   | JPEG, PNG, GIF, WebP, AVIF              | its own type, inline                     | #67  |
-| pdf     | PDF                                     | `application/pdf`, inline                | #70  |
-| text    | TXT, MD, CSV, JSON, LOG (UTF-8)         | `text/plain; charset=utf-8`, inline      | #70  |
-| text    | MD up to 1 MB, rendered                 | an HTML page built by the server, inline | #71  |
-| video   | MP4, WebM, up to 500 MB                 | its own type, inline, Range              | #73  |
-| audio   | MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC | its own type, inline, Range              | #74  |
-| archive | zip, tar, gzip/tgz, bzip2, xz, 7z       | its own type, always `attachment`        | #75  |
-| video   | MOV, MKV, AVI, 3GP, up to 500 MB        | its own type, inline, Range              | #77  |
-| video   | every video → transcoded H.264 MP4      | `video/mp4` at `?transcoded`, inline     | #77  |
+| Class   | Formats                                           | Served as                                |
+| ------- | ------------------------------------------------- | ---------------------------------------- |
+| image   | JPEG, PNG, GIF, WebP, AVIF                        | its own type, inline                     |
+| pdf     | PDF                                               | `application/pdf`, inline                |
+| text    | TXT, MD, CSV, TSV, JSON, LOG (UTF-8)              | `text/plain; charset=utf-8`, inline      |
+| text    | MD up to 1 MB, rendered                           | an HTML page built by the server, inline |
+| video   | MP4, WebM, MOV, MKV, AVI, 3GP, up to 500 MB       | its own type, inline, Range              |
+| video   | a transcoded H.264 MP4, unless the original plays | `video/mp4` at `?transcoded`, inline     |
+| audio   | MP3, M4A, Ogg (Vorbis, Opus), WAV, FLAC           | its own type, inline, Range              |
+| archive | zip, tar, gzip/tgz, bzip2, xz, 7z                 | its own type, always `attachment`        |
 
 Not accepted: SVG (it can carry scripts), HTML, executables, a zip named with an executable or script extension (Type detection), anything not listed.
 
 ## Data model
 
-Columns added to `items` by #67 (one migration). `file_name` and `mime_type` are payload, and purge and delete wipe them. `file_size` and `uploaded_at` stay:
+A file's columns in `items` (#67). `file_name` and `mime_type` are payload, and purge and delete wipe them. `file_size` and `uploaded_at` stay:
 
 | Column        | Notes                                                                              |
 | ------------- | ---------------------------------------------------------------------------------- |
@@ -70,10 +43,10 @@ Columns added to `items` by #67 (one migration). `file_name` and `mime_type` are
 | `uploaded_at` | null while the bytes are still arriving                                            |
 
 - `file_name` is sanitized on create (`sanitizeFileName()`): the base name only (after the last `/` or `\`), control characters removed, trimmed, at most 255 bytes of UTF-8 cut between characters, `file` if empty.
-- An unfinished upload is not live. `isLive()` and its SQL twin `liveCondition()` (`server/utils/items.ts`) gain the rule: a `file` with a null `uploaded_at` is not live.
+- An unfinished upload is not live. `isLive()` and its SQL twin `liveCondition()` (`server/utils/items.ts`) apply the rule: a `file` with a null `uploaded_at` is not live.
 - The bytes live in `<NUXT_UPLOADS_DIR>/<key>` (`runtimeConfig.uploadsDir`, dev `.data/uploads`). Bytes still arriving live in `<uploadsDir>/.partial/<key>`, on the same filesystem, so finishing is an atomic rename.
-- Column added by #96 (Metadata): `keep_metadata`, true when the uploader kept the file's metadata in the Privacy check; null or false means it was stripped at finish. Not payload.
-- Columns added by #77, for videos (Transcoding): `transcode_status` (`queued`, `running`, `done`, `failed`; null for anything but a video with a picture), `original_playable`, `original_codecs`, `needs_transcode`, `transcoded_size` (kept on purge, like `file_size`), `transcoded_at` and `poster_at`. A tombstone clears all but `transcoded_size`.
+- `keep_metadata` (#96, Metadata): true when the uploader kept the file's metadata in the Privacy check; null or false means it was stripped at finish. Not payload.
+- For videos (#77, Transcoding): `transcode_status` (`queued`, `running`, `done`, `failed`; null for anything but a video with a picture), `original_playable`, `original_codecs`, `needs_transcode`, `transcoded_size` (kept on purge, like `file_size`), `transcoded_at` and `poster_at`. A tombstone clears all but `transcoded_size`.
 
 ## Upload protocol
 
@@ -91,10 +64,9 @@ Two steps, so the metadata (expiry, custom key, quota, disk space) is checked be
      - **The offset is the partial file's size on disk**, so there's no column. A chunk cut off mid-request leaves only the bytes that arrived, in order, and the item stays pending. The client asks `HEAD` and continues from there.
      - One request per key at a time: a second `PATCH` while one is in flight answers 409 [`upload_in_progress`] without an `Upload-Offset` (an in-memory set of keys, released once the partial file is closed) and changes nothing.
      - An intermediate chunk answers 204 with the new `Upload-Offset`.
-     - The chunk that completes the file (an empty one too, if the bytes all arrived before a failure) finishes it: the type is detected and checked against the class cap. A video is probed. Unless the uploader kept it, the metadata of an image, a video or an audio file is stripped (Metadata), and `file_size` becomes the stripped size. A video or audio strip is an ffmpeg remux, so the last chunk's response waits for it: seconds for a large video. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers 200 with `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt, protected, transcoding }` (`transcoding`: a video whose job was queued, #77). The form shows no direct URL for a protected file, since it answers 403 without a signature.
+     - The chunk that completes the file (an empty one too, if the bytes all arrived before a failure) finishes it: the type is detected and checked against the class cap. A video is probed. Unless the uploader kept it, the metadata of an image, a video or an audio file is stripped (Metadata), and `file_size` becomes the stripped size. A video or audio strip is an ffmpeg remux, so the last chunk's response waits for it: seconds for a large video. The file is renamed to `<key>`, and `mime_type`, `file_size` and `uploaded_at` are set, in the same tick (so the orphan sweep never sees a finished file whose item isn't live yet). It answers 200 with `{ key, shortUrl, viewUrl, contentUrl, name, size, mimeType, expiresAt, protected, transcoding }` (`transcoding`: a transcoded copy is being made, #77). The form shows no direct URL for a protected file, since it answers 403 without a signature.
      - A failure while finishing deletes the partial file and tombstones the item: 415 for a wrong type [`file_unsupported`], a zip named as an app or a script [`file_executable_zip`, `params: { extensions }`], an image the stripper can't read [`file_unreadable_image`], a video ffprobe can't read or ffmpeg can't remux [`file_unreadable_video`], an audio file ffmpeg can't remux [`file_unreadable_audio`]; 413 too large for its type [`file_too_large`, `params: { maxBytes }`, the detected class's cap, which the form shows]; 410 tombstoned meanwhile [`upload_expired`]. The key stays used, as every key does.
    - `HEAD /api/files/:key/content` answers 204 with `Upload-Offset` (the current offset) and `Upload-Length` (the declared size).
-   - The single `PUT` of #67 is gone.
 3. In the page (`uploadInChunks()`, `app/utils/upload.ts`): chunks go one after another. After a network error, a 5xx or a 409 without an offset, the client waits 1, 2, 4, 8 and 16 s (5 tries, counted again from zero after each acknowledged chunk), asks `HEAD` for the offset and continues; it shows "Retrying…" meanwhile. After a 409 with an offset, it continues from that offset. Progress is the bytes acknowledged plus the current chunk's progress. Resuming after reloading the page is out of scope.
 4. Cancel: `DELETE /api/items/:key` also accepts the owner's pending file (`cancelOwnUpload()`). It tombstones the item (`deleted_at` and `purged_at` set) and deletes the partial file. The form calls it on Cancel, and after any failure it can't resume from.
 
@@ -149,7 +121,7 @@ The hourly task tombstones pending uploads idle for 24 hours and deletes their p
 
 ## Metadata
 
-#69 stripped every image's metadata. #96 shows it first and lets the uploader choose, for images, videos and audio (decisions.md, 2026-12-07).
+The uploader sees an image's, a video's or an audio file's metadata and chooses whether it's stripped (#96).
 
 ### The Privacy check
 
@@ -239,7 +211,7 @@ At finish, unless `keep_metadata`, before the file goes live:
 - Several ranges, another unit, bad syntax or a start after the end: the header is ignored and the whole file is sent with **200**, as RFC 9110 allows.
 - `If-Range`: the range is honored only when its value is exactly the `Last-Modified` sent. The content host sends no ETag, so an entity tag never matches: the client gets the whole file.
 - `HEAD` with a `Range` answers the same status and headers as `GET` would (206, 416), without a body.
-- `Cache-Control: private, max-age=300` stays, so a browser reuses what it already fetched while seeking. Production's content host has no CDN: video bandwidth comes from the server.
+- `Cache-Control: private, max-age=300` stays, so a browser reuses what it already fetched while seeking.
 - A rendered Markdown page isn't the file's bytes: it ignores `Range` (200) and sends neither `Accept-Ranges` nor `Last-Modified`. Its `?raw` and `?download` answer ranges like any file.
 
 ### Rendered Markdown
@@ -281,7 +253,7 @@ The Copy menu (#102, `CopyLinkButton`): "Copy link" copies the short URL; its me
 
 OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): never the name, the image or the key.
 
-`GET /api/items/:key` returns file metadata (`name`, `size`, `mimeType`, `contentUrl`, a video's `video`, Transcoding, and a text file's `textPreview`) for an unprotected file. For a protected one it returns only `{ key, kind: 'file', protected: true, createdAt, expiresAt }`. `GET /api/items` lists files with their name, size and type.
+`GET /api/items/:key` returns file metadata (`name`, `size`, `mimeType`, `contentUrl`, a video's `video`, Transcoding, and a text file's `textPreview`) for an unprotected file. For a protected one it returns only `{ key, kind: 'file', protected: true, createdAt, expiresAt, owned }`, plus `unlocked` for its owner (Password-protected files). `GET /api/items` lists files with their name, size and type.
 
 ## Password-protected files
 
@@ -289,7 +261,7 @@ OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): ne
 
 - Cookies wouldn't work here: the content host is cross-site from the app, and browsers block third-party cookies.
 - **Before unlocking**, `GET /api/items/:key` returns metadata only: `{ key, kind: 'file', protected: true, createdAt, expiresAt, owned: false }`. No name, size or type: a file name can be as revealing as the content ("salary-2026.pdf"). The view page server-renders the unlock form ("This file is password protected"), with no content URL and no name.
-- **Unlocking**: `POST /api/items/:key/unlock` (same rate limits, same 404/410/403 rules as #59) returns `{ kind: 'file', name, size, mimeType, contentUrl, contentUrlExpiresAt }`, where `contentUrl` is a **signed content URL**: `<content-host>/<key>?exp=<unix seconds>&sig=<base64url HMAC-SHA256(k, "<key>.<exp>")>`.
+- **Unlocking**: `POST /api/items/:key/unlock` (same rate limits, same 404/410/403 rules as #59) returns `{ kind: 'file', name, size, mimeType, contentUrl, contentUrlExpiresAt }`, plus a video's `video` (Transcoding) and a text file's `textPreview` (Viewing on the app host), where `contentUrl` is a **signed content URL**: `<content-host>/<key>?exp=<unix seconds>&sig=<base64url HMAC-SHA256(k, "<key>.<exp>")>`.
 - **The signing key `k`** is HKDF-SHA256 of the app secret (`runtimeConfig.appSecret`, `NUXT_APP_SECRET`, the secret the session is sealed with), info `ephemeral:content-url:v1`, 32 bytes, derived once per process. There's no new secret. Rotating the app secret also invalidates live signed URLs, which is fine for URLs this short-lived. `server/utils/content-signing.ts` is pure (unit-tested, no Nitro imports): `deriveContentKey()`, `signContentUrl()`, `verifyContentSignature()`.
 - **Lifetime: 4 hours** (`CONTENT_URL_TTL_SECONDS`, in `shared/utils/item-urls.ts` so the File tab’s note can say it, #112), so a long video plays to the end with Range requests. `exp = min(now + 4 h, expiresAt)`, in whole seconds rounded down: never past the item's expiry. The signature covers the key and `exp` only, so `&download`, `&raw`, and a video's `&transcoded` and `&poster` (#77) can be appended.
 - **On the content host**, a protected file needs a valid signature, `?download` and `?raw` included. A missing, malformed, invalid or expired one answers **403**, plain text: "This link has expired or is invalid. Open the item's page again." `exp` must be digits only and `sig` 43 base64url characters; the signatures are compared with `timingSafeEqual` once their lengths match. The check comes after 404 (unknown) and 410 (not live). Served files get `Cache-Control: private, no-store` instead of `max-age=300`; `Referrer-Policy: no-referrer` (already set) keeps the signed URL out of `Referer` when a PDF links elsewhere. Unprotected files ignore `exp` and `sig`.
@@ -301,9 +273,9 @@ OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): ne
 
 ## Transcoding
 
-#77, replanned 2026-12-07 (decisions.md). **Sharing comes first**: a video is live as soon as its upload finishes, like any file. Then ffmpeg makes a **poster** in the background and, unless the original already plays everywhere as it is, a **transcoded MP4**, both kept next to the original until the item is purged. The original stays as uploaded, unless the uploader had its metadata stripped (#96, Metadata): then it's the remuxed file, the same packets without the metadata.
+#77. **Sharing comes first**: a video is live as soon as its upload finishes, like any file. Then ffmpeg makes a **poster** in the background and, unless the original already plays everywhere as it is, a **transcoded MP4**, both kept next to the original until the item is purged. The original stays as uploaded, unless the uploader had its metadata stripped (#96, Metadata): then it's the remuxed file, the same packets without the metadata.
 
-**ffmpeg** comes from Debian's packages, in the image's runtime stage, the devcontainer and CI. It's the only system dependency in this plan. `server/utils/video.ts` is pure (unit-tested, no Nitro imports): probing, the plan, the arguments, and `runProcess()`.
+**ffmpeg** comes from Debian's packages, in the image's runtime stage, the devcontainer and CI. It's the app's only system dependency. `server/utils/video.ts` is pure (unit-tested, no Nitro imports): probing, the plan, the arguments, and `runProcess()`.
 
 - Spawned with an argument array, **never a shell**, as `nice -n 10 ffmpeg …`, with `-nostdin -hide_banner -loglevel error -protocol_whitelist file -threads 2` and the input format forced from the detected type (`-f mov` for MP4, MOV and 3GP; `-f matroska` for WebM and Matroska; `-f avi`).
 - **No length limit**, only the 500 MB cap. Instead of a fixed timeout, ffmpeg runs with `-progress pipe:1` and gets `SIGKILL` when its `out_time_us` doesn't advance for 5 minutes, or past `max(30 min, 4 × duration)`. ffprobe gets 30 s, the poster 2 minutes.
@@ -329,7 +301,7 @@ OG meta stays generic ("File · Ephemeral", "A file shared with Ephemeral."): ne
 
 At startup, `running` jobs go back to `queued` and their partial files are deleted (`server/plugins/video-worker.ts`). The worker is woken at startup, when an upload queues a job, and by the hourly task.
 
-**API**: `GET /api/items/:key` (unprotected) and the unlock's file answer carry, for a video, `video: { status, originalPlayable, originalCodecs, transcodes, transcoded: { size, contentUrl } | null, posterUrl }` (`transcodes`: a copy is made; rows from before `needs_transcode` count as making one). The URLs are `?transcoded` and `?poster` on the content URL, the signed one for a protected file. A protected item before unlocking gets nothing, as before. `GET /api/items` adds `transcodeStatus` (null for a video that gets no copy: its poster is nothing to wait for); the dashboard shows "Transcoding…" while it's `queued` or `running`. The finishing `PATCH` returns `transcoding` (a copy is being made). The File tab then opens the video's page (#100), which shows the transcoding itself.
+**API**: `GET /api/items/:key` (unprotected) and the unlock's file answer carry, for a video, `video: { status, originalPlayable, originalCodecs, transcodes, transcoded: { size, contentUrl } | null, posterUrl }` (`transcodes`: a copy is made; rows from before `needs_transcode` count as making one). The URLs are `?transcoded` and `?poster` on the content URL, the signed one for a protected file. A protected item before unlocking gets nothing. `GET /api/items` adds `transcodeStatus` (null for a video that gets no copy: its poster is nothing to wait for); the dashboard shows "Transcoding…" while it's `queued` or `running`. The finishing `PATCH` returns `transcoding` (a copy is being made). The File tab then opens the video's page (#100), which shows the transcoding itself.
 
 **View page**, videos only:
 
@@ -351,29 +323,18 @@ Sizes, one constant table in `shared/utils/files.ts`, checked on create (declare
 | audio   | 100 MB |
 | archive | 500 MB |
 
-- Since chunks (#72), the largest single request is the chunk size (10 MiB), whatever the cap.
-- Expiry, custom keys and the create quota follow the MVP rules for the creator's role. Files count toward the same quota.
-- #78 adds caps by role and a per-user storage quota (the sum of live `file_size`).
+- The largest single request is the chunk size (10 MiB), whatever the cap (#72).
+- Expiry, custom keys and the create quota follow the item rules for the creator's role ([items.md](items.md#limits)). Files count toward the same quota.
+- Caps by role and a per-user storage quota (the sum of live `file_size`) are #78 (open).
 
 ## Lifecycle and disk
 
-- Purge, owner delete and the abandoned-upload cleanup tombstone the row as before and also delete the file. `purgeExpired()` returns the keys of the purged files, so the task can unlink them.
+- Purge, owner delete and the abandoned-upload cleanup tombstone the row and also delete the file. `purgeExpired()` returns the keys of the purged files, so the task can unlink them.
 - After each run, the hourly task removes orphans, for example after a crash between the DB update and the unlink: finished files whose item isn't live, and partial files whose item isn't pending. It logs counts only.
 - Disabled files keep their bytes until they expire, as evidence, like disabled pastes, but the content host answers 410 at once. The runbook explains how to delete a file's bytes immediately when the content must not stay on disk.
-- The database and the uploads share `/data`. Every create checks free space with `fs.statfs` and refuses a file that would leave less than a fixed reserve (2 GiB), so uploads can never fill the disk under SQLite.
+- The database and the uploads share `/data`. Every create checks free space with `fs.statfs` and refuses a file that would leave less than the reserve (`NUXT_UPLOADS_MIN_FREE_BYTES`, default 2 GiB; [deployment.md](../deployment.md#server-requirements)), so uploads can never fill the disk under SQLite.
 - Dev only: `.data/` sits on the bind mount, which is case-insensitive on macOS, so two keys that differ only in case would share one file there. Production's filesystem is case-sensitive.
-
-## Server requirements
-
-To add to [deployment.md](../deployment.md) by the step that needs them:
-
-- Reverse proxy, app host: `client_max_body_size` at least the largest single request: 25 MB while only images are accepted (#67), 55 MB once PDFs are (#70), then a little above the chunk size (`16m`) since #72. The default (1 MB) refuses every upload. Timeouts must allow slow uploads.
-- Staging: the content host is behind Zero Trust, and the app embeds it cross-site, where the access cookie (SameSite=Lax) isn't sent. #68 checks it. The content host's access policy likely needs SameSite=None or a bypass.
-- Backups now include the uploads folder, much larger than the database.
-- Content host (#73): the proxy passes `Range` and `If-Range` to the app and returns its 206 and 416 answers unchanged. Video is served from the server's own bandwidth (no CDN in production).
-- #77: the image grows by ffmpeg (a few hundred MB), transcoding uses CPU for minutes per video, and a video takes up to about twice its size on disk.
-- #96: stripping a large video's metadata is a remux in the last chunk's request, which can take tens of seconds on a slow disk. The reverse proxy's read timeout on the app host must allow it; if it cuts the request off, the page retries and the empty last chunk finishes the upload again.
 
 ## Out of scope
 
-- Paste raw view on the content host, an admin UI, malware scanning (weighed in #78), adaptive streaming (HLS/DASH), HEIC, thumbnails other than video posters, resuming an upload after reloading the page, object storage.
+- An admin UI, malware scanning (weighed in #78), adaptive streaming (HLS/DASH), HEIC, thumbnails other than video posters, resuming an upload after reloading the page, object storage.

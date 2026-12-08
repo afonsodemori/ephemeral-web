@@ -1,4 +1,4 @@
-// Owner delete. Rules: docs/specs/mvp.md (Item lifecycle).
+// Owner delete. Rules: docs/specs/items.md (Item lifecycle).
 // Also cancels the owner's pending upload (docs/specs/files.md, Upload protocol).
 // Someone else's item gets 404, not 403, so keys can't be probed.
 export default defineEventHandler(async (event) => {

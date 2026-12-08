@@ -1,5 +1,5 @@
 // Expiry choices and who may pick them. Shared by the dashboard form and the create
-// endpoints; the server always re-checks with resolveExpiry(). Rules: docs/specs/mvp.md (Limits).
+// endpoints; the server always re-checks with resolveExpiry(). Rules: docs/specs/items.md (Limits).
 // Pure module: no Nuxt auto-imports.
 
 import type { ErrorCode, ErrorDetail, ErrorParams } from './error-codes';

@@ -4,7 +4,7 @@ import { items } from '../db/schema';
 import { pickLocale } from '../../shared/i18n/locales';
 import { renderStatusPage } from './status-page';
 
-// Short-host `/:key` handling. Rules: docs/specs/mvp.md (Redirects).
+// Short-host `/:key` handling. Rules: docs/specs/hosts.md (Redirects).
 
 const PAGE_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',

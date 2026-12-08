@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { REPORT_REASONS } from '../../shared/schemas/report';
 
-// Data model: docs/specs/mvp.md (Data model, Item lifecycle).
+// Data model: docs/specs/items.md (Data model, Item lifecycle), accounts.md and abuse.md (Data model).
 
 export const ITEM_KINDS = ['link', 'paste', 'file'] as const;
 
