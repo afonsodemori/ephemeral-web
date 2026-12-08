@@ -1,6 +1,6 @@
 # Operations runbook
 
-How to act on abuse reports. There is no admin UI: the operator works with SQL on the VPS of the environment concerned. Rules: [docs/specs/mvp.md](specs/mvp.md) (Abuse handling).
+How to act on abuse reports. There is no admin UI: the operator works with SQL on the VPS of the environment concerned. Rules: [docs/specs/abuse.md](specs/abuse.md#abuse-handling).
 
 Each report arrives by email (subject `[ephemeral <app host>] Abuse report: <reason> <key>`) with the item's kind, status, target, paste preview or file details (name, type, size, content URL), and its creator's account number (`users.public_id`). The same report is in the `reports` table.
 
@@ -65,7 +65,7 @@ It takes effect at once: the short URL and the file's content URL answer 410, an
 
 ## Files
 
-Uploaded files are in the uploads folder (`NUXT_UPLOADS_DIR`, `/data/uploads` in the container), named by key: `uploads/<key>`. Bytes of an upload still in progress are in `uploads/.partial/<key>`. The original name is only in the database (`file_name`).
+Uploaded files are in the uploads folder (`NUXT_UPLOADS_DIR`, `/data/uploads` in the container), named by key: `uploads/<key>`. A video also has `uploads/<key>.poster.jpg` and, when it needed one, `uploads/<key>.transcoded.mp4` ([specs/files.md](specs/files.md#transcoding)). Bytes still being written are in `uploads/.partial/`: `<key>` for an upload in progress, `<key>.stripped` while its metadata is stripped, and the video files above while a job writes them. The original name is only in the database (`file_name`).
 
 ### Find a user's files
 
@@ -90,14 +90,18 @@ Disabling keeps the bytes until the file expires. When they must not stay on dis
 UPDATE items SET disabled_at = coalesce(disabled_at, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
                  purged_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000,
                  file_name = NULL, mime_type = NULL, target_url = NULL, content = NULL,
-                 password_hash = NULL, created_by = NULL
+                 password_hash = NULL, created_by = NULL,
+                 transcode_status = NULL, original_playable = NULL, original_codecs = NULL,
+                 needs_transcode = NULL, transcoded_at = NULL, poster_at = NULL
 WHERE key = 'abc1234' AND purged_at IS NULL;
 ```
 
-This wipes the creator too, so look them up first if you also want to ban them. Then delete the bytes as uid 1000:
+This wipes the creator too, so look them up first if you also want to ban them. It also takes a video out of the transcoding queue, as the app's own purge does. Then delete the bytes as uid 1000. Name each file: a key can be the start of another key, so a glob such as `abc1234*` could match another item's files.
 
 ```bash
-sudo -u '#1000' rm -f <folder mounted at /data>/uploads/abc1234 <folder mounted at /data>/uploads/.partial/abc1234
+u='<folder mounted at /data>/uploads'
+sudo -u '#1000' rm -f "$u/abc1234" "$u/abc1234.poster.jpg" "$u/abc1234.transcoded.mp4" \
+  "$u/.partial/abc1234" "$u/.partial/abc1234.stripped" "$u/.partial/abc1234.poster.jpg" "$u/.partial/abc1234.transcoded.mp4"
 ```
 
 If you only run the SQL, the hourly task deletes the file within the hour: it removes every file whose item isn't live.
@@ -136,7 +140,7 @@ Purged items no longer have a creator (`created_by` is wiped), so this only find
 
 ## Admins
 
-Admins are listed in `NUXT_ADMIN_USERS` as `provider:id` entries, comma-separated, e.g. `google:110248495921238986420`. The ID is the provider's account ID (Google's `sub`), never an email or a name. In the MVP, admins are only exempt from the create quota.
+Admins are listed in `NUXT_ADMIN_USERS` as `provider:id` entries, comma-separated, e.g. `google:110248495921238986420`. The ID is the provider's account ID (Google's `sub`), never an email or a name. What admins can do: [specs/accounts.md](specs/accounts.md#auth).
 
 To find your own entry, sign in once, open the account menu to read your account number, then:
 
