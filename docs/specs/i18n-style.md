@@ -1,6 +1,6 @@
 # Messages and translations: style guide
 
-Written 2026-12-08 (#112). Decisions are also logged in [decisions.md](../decisions.md).
+#112. Decisions and their reasons are in [decisions.md](../decisions.md).
 
 How to key, write and translate the app's messages in its 7 languages. [i18n.md](i18n.md) explains the machinery: the message files, detection, error codes and the `Intl` helpers. This guide says what to write. Follow it for any change to `i18n/locales/`, `app/legal/`, or a `t()` / `<i18n-t>` call.
 
@@ -298,7 +298,7 @@ When a new concept enters the UI, its row is added here in the same PR.
 - **Buttons, tabs, badges, menu items and the header's Sign in:**
   - Keep them within 1.5× the English length, using the shortest correct term.
   - Never abbreviate to fit; rephrase instead.
-- **Expiry select options** (`expiry.never`, `expiry.custom`; the durations come from `Intl`): 16 characters at most, because the select has a fixed width of 11rem.
+- **Expiry select options** (`expiry.never`, `expiry.custom`; the durations come from `Intl`): 16 characters at most, because the select is 11rem wide from the `sm` breakpoint up (full width below).
 - **SEO:** `*.seo.title` is 60 characters at most, " · Ephemeral" included. `*.seo.description` is 160 at most.
 - **`statusPage.*`:** one short line each.
 - **Check it:** look at a long button, tab, badge or option at 360 px wide.
@@ -346,9 +346,7 @@ Some labels are named inside other messages. Keep these pairs in sync, and when 
 ## 11. Legal pages
 
 - **Same rules as the UI:** register, glossary, typography and gender.
-- **The English version binds.**
-  - A change of meaning updates all 7 versions in one commit and bumps `legal.lastUpdated`.
-  - A translation-only correction touches only its own language and leaves `lastUpdated` as it is.
+- **The English version binds**, and when a change updates all 7 versions or only one is in [i18n.md](i18n.md#legal-pages).
 - **Legal terms** are each language's established ones.
   - For data protection, use the GDPR's official wording: "responsable del tratamiento", "titolare del trattamento", "responsable du traitement", "responsable del tractament", "υπεύθυνος επεξεργασίας".
   - pt-BR uses the LGPD's term ("controlador").
