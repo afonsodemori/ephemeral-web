@@ -14,7 +14,8 @@
   // Nothing about an unlock is kept: every visit asks again. A protected file shows nothing (no name,
   // size or type) until it's unlocked, then plays from a signed content URL that works for up to 4 hours.
   // The item's owner (#100) is never asked: the server sends them the unlocked payload, and shows them
-  // their links (target, Open) instead of redirecting. The owner gets Delete, anyone else Report.
+  // their links (target, Open) instead of redirecting. The owner gets Delete, anyone else Report, once the
+  // content is shown: the password prompt has no Report (#110).
   // File bytes come only from the content host: this page shows images with <img>, videos and audio
   // with the browser's own <video> and <audio> players, and links to everything else. User content is
   // never framed (frame-ancestors 'none'), rendered Markdown included: Open shows it as a page on the content host.
@@ -22,6 +23,7 @@
   // plays it, else a placeholder; Copy and Download offer both versions.
   // Pastes and text files (#102) show their text escaped in a <pre> (a text file its first 100 KB), never
   // rendered here: Preview opens Markdown rendered on the content host, Raw its plain text, Download saves it.
+  // Copy text copies a paste, or a text file whose whole text is in the preview (#110).
   // Every item's Copy link has a menu of its direct links on the content host, unless it's protected.
   // Each kind has its own sentences ("This paste is password protected"): a kind's name is never
   // spliced into another string. Sizes and dates are in the page's language.
@@ -118,8 +120,6 @@
     if (data.value?.kind === 'paste' && !data.value.protected) return data.value;
     return null;
   });
-  const content = computed(() => paste.value?.content ?? null);
-
   /** The file's metadata and content URL, once readable: unprotected, or unlocked (a signed URL). */
   const file = computed(() => {
     if (unlocked.value?.kind === 'file') return { ...unlocked.value, expiresAt: data.value?.expiresAt ?? null };
@@ -165,6 +165,15 @@
   });
   /** The start of a text file, shown escaped like a paste. */
   const textPreview = computed(() => (fileClass.value === 'text' ? (file.value?.textPreview ?? null) : null));
+  /**
+   * What Copy text copies: a paste's text, or a text file's when the preview holds all of it (#110).
+   * A truncated preview isn't copied: half a file would pass for the whole, and Raw opens all of it.
+   */
+  const copyableText = computed(() => {
+    if (paste.value) return paste.value.content;
+    if (textPreview.value && !textPreview.value.truncated) return textPreview.value.text;
+    return null;
+  });
 
   /** A video's versions (#77), once the file is readable. */
   const video = computed<VideoInfo | null>(() => (fileClass.value === 'video' ? (file.value?.video ?? null) : null));
@@ -338,7 +347,7 @@
   const copied = ref<CopyTarget | null>(null);
 
   async function copy(target: CopyTarget) {
-    const value = target === 'text' ? content.value : (justCreated.value?.password ?? null);
+    const value = target === 'text' ? copyableText.value : (justCreated.value?.password ?? null);
     if (value === null) return;
     await navigator.clipboard.writeText(value);
     copied.value = target;
@@ -432,6 +441,15 @@
               size="sm"
             />
             <TextOpenButtons v-if="rawUrl" :preview-url="previewUrl" :raw-url="rawUrl" />
+            <UButton
+              v-if="copyableText !== null"
+              :icon="copied === 'text' ? 'i-lucide-check' : 'i-lucide-copy'"
+              :label="copied === 'text' ? t('common.copied') : t('view.copyText')"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              @click="copy('text')"
+            />
             <CopyLinkButton :short-url="shortUrl" :direct-links="directLinks" />
             <!-- A video (#77): the button downloads the original; the menu offers the transcoded version too. -->
             <UFieldGroup v-if="offersTranscoded" size="sm">
@@ -606,10 +624,8 @@
         </UCard>
       </template>
 
-      <div v-else class="mx-auto max-w-md space-y-4">
-        <div class="flex justify-end">
-          <ViewItemAction :item-key="key" :kind="kind" :owned="owned" />
-        </div>
+      <!-- Only the unlock form: no Report for content the visitor hasn't seen (#110). -->
+      <div v-else class="mx-auto max-w-md">
         <UCard>
           <template #header>
             <div class="flex items-center gap-2">

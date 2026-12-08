@@ -747,8 +747,8 @@ describe('file uploads', async () => {
       expect(page.body).toContain('aria-label="More copy options"');
     });
 
-    // #102: a text file's text on its view page, escaped like a paste.
-    it('shows a text file’s text escaped on its view page, with Raw and no Open', async () => {
+    // #102: a text file's text on its view page, escaped like a paste. Copy text when it's all there (#110).
+    it('shows a text file’s text escaped on its view page, with Raw, Copy text and no Open', async () => {
       const { cookie } = await testLogin(ADMIN_SUB);
       const { key } = await upload(cookie, Buffer.from('a,b\n<b>1</b>,2\n'), 'table.csv');
 
@@ -766,6 +766,7 @@ describe('file uploads', async () => {
       expect(page.body).not.toContain('>Open<');
       expect(page.body).not.toContain('>Preview<');
       expect(page.body).not.toContain('Showing the first');
+      expect(page.body).toContain('Copy text');
     });
 
     it('shows only the first 100 KB of a longer text file, cut between characters', async () => {
@@ -780,6 +781,8 @@ describe('file uploads', async () => {
       const page = await request(`/view/${key}`, { host: hosts.app });
       expect(page.body).toContain('Showing the first 100 kB.');
       expect(page.body).not.toContain('z'.repeat(10));
+      // Half a file isn't copied (#110): Raw opens all of it.
+      expect(page.body).not.toContain('Copy text');
     });
 
     it('shows no Raw link for a .md served as plain text, nor for other text', async () => {
