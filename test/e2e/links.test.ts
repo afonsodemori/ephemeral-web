@@ -253,6 +253,42 @@ describe('POST /api/links', async () => {
     expect(countItems(user.id)).toBe(0);
   });
 
+  // #115: the body is capped before parsing, like every other JSON endpoint.
+  it('rejects a body over 16 KiB with 413 before parsing it', async () => {
+    const { cookie, user } = await testLogin(6);
+
+    const res = await createLink(`https://example.com/${'a'.repeat(16 * 1024)}`, cookie);
+
+    expect(res.status).toBe(413);
+    expect(JSON.parse(res.body).data).toEqual({ code: 'body_too_large' });
+    expect(countItems(user.id)).toBe(0);
+  });
+
+  it('rejects a chunked body without Content-Length with 411', async () => {
+    const { cookie, user } = await testLogin(6);
+
+    const res = await request('/api/links', {
+      host: hosts.app,
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked', cookie },
+      body: JSON.stringify({ url: 'https://example.com' }),
+    });
+
+    expect(res.status).toBe(411);
+    expect(JSON.parse(res.body).data).toEqual({ code: 'content_length_required' });
+    expect(countItems(user.id)).toBe(0);
+  });
+
+  it('still accepts a URL of 2048 characters', async () => {
+    const { cookie, user } = await testLogin(7);
+    const url = 'https://example.com/' + 'a'.repeat(2048 - 'https://example.com/'.length);
+
+    const res = await createLink(url, cookie);
+
+    expect(res.status).toBe(200);
+    expect(countItems(user.id)).toBe(1);
+  });
+
   it('answers 429 once the quota is used up', async () => {
     const { cookie, user } = await testLogin(3);
     seedItems(user.id, 100);
