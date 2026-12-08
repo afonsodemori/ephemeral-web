@@ -25,7 +25,7 @@ Run everything inside the devcontainer. `node_modules` is a Docker volume, so ne
 - Flow: feature branch off `develop` → PR into `develop` → release PR `develop` → `main`. Hotfixes branch off `main` and are merged back into `develop`.
 - Never commit directly to `main` or `develop`.
 - Merge type: squash into `develop` (and hotfixes into `main`); merge commit between `develop` and `main` in either direction. See `docs/deployment.md`.
-- Workflows: `ci.yml` (every push), `image.yml` (manual build, tag `<branch-slug>-<sha7>`), `deploy.yml` (manual; production only accepts `main-*` tags). Details and the VPS contract are in `docs/deployment.md`.
+- Workflows: `ci.yml` (every push), `image.yml` (manual build, tag `<branch-slug>-<sha7>`), `deploy.yml` (manual; production only accepts `main-<sha7>` tags). Details and the VPS contract are in `docs/deployment.md`.
 - Deploys are manual. Don't add auto-deploy or moving tags like `latest` without asking.
 
 ## Working on an issue

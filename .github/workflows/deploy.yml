@@ -34,9 +34,15 @@ jobs:
             echo "::error::Invalid tag '$TAG'. Expected <branch-slug>-<sha7>."
             exit 1
           fi
-          if [[ "$TARGET" == production && "$TAG" != main-* ]]; then
-            echo "::error::Production only accepts images built from main (main-<sha7>)."
-            exit 1
+          if [[ "$TARGET" == production ]]; then
+            if [[ ! "$TAG" =~ ^main-[0-9a-f]{7}$ ]]; then
+              echo "::error::Production only accepts images built from main (main-<sha7>)."
+              exit 1
+            fi
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "::error::Start production deploys from main."
+              exit 1
+            fi
           fi
 
       - name: Check image exists

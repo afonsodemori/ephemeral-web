@@ -4,6 +4,8 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-08
 
+- **Production accepts exactly `main-<sha7>`, and only from `main`** (#117, owner). The check was a prefix match (`main-*`), so a branch named `main-anything` built `main-anything-<sha7>`, which passed it. `deploy.yml` now matches `^main-[0-9a-f]{7}$` and also refuses a production run whose ref isn't `refs/heads/main`, so the rule doesn't rest on the environment's branch setting alone. The server's deploy script needs the same tag rule; it lives outside this repo, so [deployment.md](deployment.md#server-requirements) states the requirement.
+
 - **Disabled files keep their bytes, and their video's poster and transcoded copy, until they expire** (#114, owner). The specs and the runbook already said so, but the hourly orphan sweep deleted every finished file whose item wasn't live, a disabled one included, so a reported file's evidence was gone within the hour. The code changes, not the docs: the sweep keeps a finished file while its item finished uploading and isn't tombstoned (`isKeptFile()`), and a partial derived file while its item is kept and its job is `running`. Expired files are tombstoned by the same run just before the sweep, and the purge deletes their bytes (`removeUpload()`), disabled ones included; owner delete, cancel and the runbook's "remove at once" SQL all tombstone too.
 
 - **Docs rules: one spec per feature, current state only, one home per fact** (owner; CLAUDE.md, Docs).
@@ -444,7 +446,7 @@ Short log of decisions and why. Newest first.
 - **Immutable tags `<branch-slug>-<sha7>`, no `latest`.** A tag is one commit, so deploys are reproducible and rollback means deploying an older tag.
 - **Public GHCR package.** The repo is public anyway, and the VPSes pull without holding any registry credentials.
 - **Deploy over SSH with a forced command.** Each environment has its own key, and that key can only run the server's deploy script with a tag argument. The script owns the compose and env files. This repo doesn't ship VPS files.
-- **Production accepts only `main-*` images and needs approval** (GitHub Environment with a required reviewer, limited to `main`). Preview accepts any branch's image.
+- **Production accepts only `main-*` images and needs approval** (GitHub Environment with a required reviewer, limited to `main`). Preview accepts any branch's image. _Superseded in part 2026-12-08 (#117): production accepts exactly `main-<sha7>`, and `deploy.yml` checks the ref too._
 
 ## 2026-11-29
 
