@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bytesSource, metadataRows, readMediaMetadata, type MediaMetadata } from '../../shared/media-metadata';
 import { exifOrientation } from '../../shared/media-metadata/exif';
-import { avif, gif, jpeg, jpegSegment, jpegWithMetadata, png, pngChunk, webp } from '../helpers/files';
+import { avif, ftyp, gif, jpeg, jpegSegment, jpegWithMetadata, png, pngChunk, webp } from '../helpers/files';
 import { exifSegment, gifWith, jpegWith, photoTiff, pngWith, tiff, webpWith } from '../helpers/metadata';
 
 const read = async (bytes: Buffer) => readMediaMetadata(bytesSource(bytes));
@@ -163,6 +163,14 @@ describe('WebP and GIF', () => {
 
   it('doesn’t read AVIF: the page tells the uploader it can’t be stripped', async () => {
     expect(await read(avif())).toEqual({ format: 'avif', metadata: null });
+  });
+
+  it('recognises AVIF by a compatible brand, like the server', async () => {
+    expect(await read(avif('mif1', ['avif', 'miaf']))).toEqual({ format: 'avif', metadata: null });
+  });
+
+  it('keeps an HEIC an ISO BMFF file, not AVIF', async () => {
+    expect((await read(ftyp('heic', ['mif1', 'heic']))).format).not.toBe('avif');
   });
 });
 

@@ -132,7 +132,7 @@ Once an image, a video or an audio file is picked, the File tab shows a **Privac
 - **AVIF**: "AVIF images are uploaded as they are: their metadata can't be removed." No checkbox.
 - PDF, text and archives get no box.
 
-Whether a file gets a box comes from its bytes (`sniffMediaFormat()`), never from the browser's type, which is often empty for MKV, FLAC or Opus: a file that slipped past the box would otherwise be kept unseen. The form sends `keepMetadata: !remove` (true for files with no box). The Upload button waits while the file is read. Values are shown as escaped text only. GPS is plain coordinates, never a map link.
+Whether a file gets a box comes from its bytes (`sniffMediaFormat()`), never from the browser's type, which is often empty for MKV, FLAC or Opus: a file that slipped past the box would otherwise be kept unseen. AVIF is recognised with the server's own test (`isAvif()`, compatible brands included). The form sends `keepMetadata: !remove` (true for files with no box). The Upload button waits while the file is read. Values are shown as escaped text only. GPS is plain coordinates, never a map link.
 
 **The reader** (`shared/media-metadata/`, pure, no dependency, unit-tested) runs in the browser on the picked `File` through `Blob.slice`, reading only what each format needs, at most 32 MB in all (`MAX_READ_BYTES`). It sniffs the format from magic bytes, never from the browser's type. Detection proper stays on the server.
 

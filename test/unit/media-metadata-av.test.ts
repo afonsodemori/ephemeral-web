@@ -4,6 +4,7 @@ import {
   MAX_READ_BYTES,
   metadataRows,
   readMediaMetadata,
+  SNIFF_BYTES,
   type ByteSource,
   type MediaMetadata,
 } from '../../shared/media-metadata';
@@ -154,7 +155,8 @@ describe('MP4, MOV and M4A', () => {
     const { metadata } = await readMediaMetadata(source);
 
     expect(metadata!.location).toEqual({ latitude: 48.8566, longitude: 2.3522 });
-    expect(source.bytesRead).toBeLessThan(1024);
+    // The sniff, then the box headers and moov: never the mdat.
+    expect(source.bytesRead).toBeLessThan(SNIFF_BYTES + 1024);
     expect(source.reads).toBeLessThan(10);
   });
 

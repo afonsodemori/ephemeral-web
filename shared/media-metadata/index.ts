@@ -1,3 +1,4 @@
+import { isAvif } from '../utils/avif';
 import { emptyMetadata, readExactly, startsWith, UnreadableError, type ByteSource, type MediaMetadata } from './common';
 import { readGif, readJpeg, readPng, readWebp } from './images';
 import { readMp3 } from './id3';
@@ -25,7 +26,10 @@ export interface MediaMetadataReport {
 /** Most bytes read from one file. Past it, the file counts as unreadable. */
 export const MAX_READ_BYTES = 32 * 1024 * 1024;
 
-/** The format from the first 16 bytes, or null. Detection proper happens on the server. */
+/** Bytes read for the sniff: the server's `DETECT_BYTES`, enough for an `ftyp` box's compatible brands. */
+export const SNIFF_BYTES = 4096;
+
+/** The format from the first bytes (up to SNIFF_BYTES), or null. Detection proper happens on the server. */
 export function sniffMediaFormat(head: Uint8Array): MediaFormat | null {
   if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'jpeg';
   if (startsWith(head, '\x89PNG\r\n\x1a\n')) return 'png';
@@ -33,10 +37,9 @@ export function sniffMediaFormat(head: Uint8Array): MediaFormat | null {
   if (startsWith(head, 'RIFF') && startsWith(head, 'WAVE', 8)) return 'wav';
   if (startsWith(head, 'RIFF') && startsWith(head, 'AVI ', 8)) return 'avi';
   if (startsWith(head, 'GIF87a') || startsWith(head, 'GIF89a')) return 'gif';
-  if (startsWith(head, 'ftyp', 4)) {
-    const brand = String.fromCharCode(...head.subarray(8, 12));
-    return brand === 'avif' || brand === 'avis' ? 'avif' : 'isobmff';
-  }
+  // The server's own AVIF test, compatible brands included (#116). HEIC stays `isobmff`.
+  if (isAvif(head)) return 'avif';
+  if (startsWith(head, 'ftyp', 4)) return 'isobmff';
   if (startsWith(head, 'ID3') || (head[0] === 0xff && ((head[1] ?? 0) & 0xe0) === 0xe0)) return 'mp3';
   if (startsWith(head, 'fLaC')) return 'flac';
   if (startsWith(head, 'OggS')) return 'ogg';
@@ -62,7 +65,7 @@ export async function readMediaMetadata(source: ByteSource): Promise<MediaMetada
   let format: MediaFormat | null = null;
   try {
     const limited = capped(source);
-    format = sniffMediaFormat(await limited.read(0, 16));
+    format = sniffMediaFormat(await limited.read(0, Math.min(source.size, SNIFF_BYTES)));
     const metadata = emptyMetadata();
     switch (format) {
       case 'jpeg':
