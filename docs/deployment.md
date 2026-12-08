@@ -41,7 +41,7 @@ No `latest` or other moving tags: a tag always means one commit, so a deploy is 
 1. Actions → **Build image** → Run workflow → pick the branch. The run summary shows the tag.
 2. Actions → **Deploy** → Run workflow → pick the environment and paste the tag.
    - `staging`: any tag.
-   - `production`: only `main-*` tags. The workflow must be started from `main`, and it waits for your approval.
+   - `production`: only `main-<sha7>` tags. The workflow must be started from `main`, and it waits for your approval.
 3. Rollback: run **Deploy** again with the previous tag.
 
 ## GitHub setup
@@ -140,7 +140,7 @@ command="<path to the deploy script>",restrict ssh-ed25519 AAAA... github-deploy
 
 **Deploy script.** It must:
 
-1. Validate the tag against `^[a-z0-9][a-z0-9-]{0,99}-[0-9a-f]{7}$`, and on production also require `main-*`. It must not trust the workflow.
+1. Validate the tag against `^[a-z0-9][a-z0-9-]{0,99}-[0-9a-f]{7}$`, and on production require exactly `main-<sha7>` (`^main-[0-9a-f]{7}$`). It must not trust the workflow.
 2. Pull the image before switching to it, so a failed pull changes nothing.
 3. Recreate only this service and wait for its healthcheck. If the healthcheck doesn't pass within 120s, put the previous tag back.
 4. Exit non-zero on any failure, so the workflow run fails. Print no container logs, because workflow logs are public.
