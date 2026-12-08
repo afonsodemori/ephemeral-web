@@ -104,7 +104,7 @@ sudo -u '#1000' rm -f "$u/abc1234" "$u/abc1234.poster.jpg" "$u/abc1234.transcode
   "$u/.partial/abc1234" "$u/.partial/abc1234.stripped" "$u/.partial/abc1234.poster.jpg" "$u/.partial/abc1234.transcoded.mp4"
 ```
 
-If you only run the SQL, the hourly task deletes the file within the hour: it removes every file whose item isn't live.
+If you only run the SQL, the hourly task deletes the file within the hour: it removes every file whose item is tombstoned.
 
 ## Ban a user
 

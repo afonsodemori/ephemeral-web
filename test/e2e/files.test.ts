@@ -1934,6 +1934,24 @@ describe('file uploads', async () => {
       writeFileSync(`${partialPath('PurgeLiv')}.poster.jpg`, 'abc');
       writeFileSync(`${filePath('Orphan03')}.transcoded.mp4`, 'abc');
       writeFileSync(`${partialPath('Orphan04')}.poster.jpg`, 'abc');
+      // Disabled files keep their bytes, derived files included, until they expire (#114).
+      const disabled = (key: string, expiresAt: number) => {
+        seed(env.NUXT_DATABASE_PATH, {
+          key,
+          kind: 'file',
+          fileName: 'clip.mov',
+          fileSize: 3,
+          mimeType: 'video/quicktime',
+          transcodeStatus: 'done',
+          disabledAt: now - HOUR_MS,
+          expiresAt,
+        });
+        writeFileSync(filePath(key), 'abc');
+        writeFileSync(`${filePath(key)}.poster.jpg`, 'abc');
+        writeFileSync(`${filePath(key)}.transcoded.mp4`, 'abc');
+      };
+      disabled('PurgeDis', now + DAY_MS);
+      disabled('PurgeDisX', now - 1000);
 
       const res = await request('/__test/run-purge', { host: hosts.app, method: 'POST' });
 
@@ -1958,6 +1976,13 @@ describe('file uploads', async () => {
       expect(existsSync(`${partialPath('PurgeLiv')}.poster.jpg`)).toBe(false);
       expect(existsSync(`${filePath('Orphan03')}.transcoded.mp4`)).toBe(false);
       expect(existsSync(`${partialPath('Orphan04')}.poster.jpg`)).toBe(false);
+      expect(row('PurgeDis')!.purged_at).toBeNull();
+      for (const suffix of ['', '.poster.jpg', '.transcoded.mp4']) {
+        expect(existsSync(`${filePath('PurgeDis')}${suffix}`)).toBe(true);
+        expect(existsSync(`${filePath('PurgeDisX')}${suffix}`)).toBe(false);
+      }
+      expect((await content('PurgeDis')).status).toBe(410);
+      expect(row('PurgeDisX')!.purged_at).toEqual(expect.any(Number));
     });
   });
 });
