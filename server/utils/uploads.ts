@@ -17,7 +17,7 @@ import { items, type Item } from '../db/schema';
 import type { Db } from '../db/client';
 import { DETECT_BYTES, detectFileType, detectTextFile } from './file-types';
 import { MalformedImageError, STRIPPED_IMAGE_TYPES, stripImageMetadata } from './image-metadata';
-import { isAbandoned, isLive, pendingUploads, tombstone } from './items';
+import { isAbandoned, pendingUploads, tombstone } from './items';
 import {
   inputFormatFor,
   isBrowserPlayable,
@@ -156,14 +156,15 @@ export async function discardUpload(db: Db, key: string): Promise<void> {
 /**
  * Deletes files no item needs any more, for example after a crash between a
  * DB update and the unlink: finished files (originals, transcoded versions, posters) whose
- * item isn't live, partial originals and stripped copies whose item isn't pending, and partial
- * derived files whose item has no running job. Returns how many it deleted.
+ * item is tombstoned or gone, partial originals and stripped copies whose item isn't pending,
+ * and partial derived files whose item is tombstoned, gone or has no running job. A disabled or
+ * expired file keeps its bytes until it's tombstoned (isKeptFile()). Returns how many it deleted.
  *
  * Safe while uploads and jobs run: an upload renames its file and marks it uploaded in
  * the same tick (finishUpload()), and so does a job (server/utils/video-worker.ts), so a
  * finished file is never seen before its item says so.
  */
-export async function sweepOrphans(db: Db, now = new Date()): Promise<number> {
+export async function sweepOrphans(db: Db): Promise<number> {
   const dir = uploadsDir();
   const list = async (folder: string) =>
     (await readdir(folder, { withFileTypes: true })).flatMap((entry) => {
@@ -178,10 +179,10 @@ export async function sweepOrphans(db: Db, now = new Date()): Promise<number> {
   const isPartialOrphan = ({ key, file }: { key: string; file: string }) => {
     const item = rows.get(key);
     if (file === 'original' || file === 'stripped') return !isPending(item);
-    return !isLiveFile(item, now) || item?.transcodeStatus !== 'running';
+    return !isKeptFile(item) || item.transcodeStatus !== 'running';
   };
   const orphans = [
-    ...finished.filter(({ key }) => !isLiveFile(rows.get(key), now)).map(({ name }) => join(dir, name)),
+    ...finished.filter(({ key }) => !isKeptFile(rows.get(key))).map(({ name }) => join(dir, name)),
     ...partial.filter(isPartialOrphan).map(({ name }) => join(dir, PARTIAL_DIR, name)),
   ];
 
@@ -206,8 +207,13 @@ function loadItems(db: Db, keys: string[]): Item[] {
   return rows;
 }
 
-function isLiveFile(item: Item | undefined, now: Date): boolean {
-  return item !== undefined && item.kind === 'file' && isLive(item, now);
+/**
+ * A file whose finished bytes stay on disk: uploaded and not tombstoned. Disabled files are kept
+ * as evidence for abuse review until they expire (#114), and expired ones until items:purge
+ * tombstones them and deletes their bytes itself.
+ */
+function isKeptFile(item: Item | undefined): item is Item {
+  return item !== undefined && item.kind === 'file' && item.uploadedAt !== null && item.purgedAt === null;
 }
 
 /** A file whose bytes may still arrive: not uploaded and not tombstoned. */
@@ -503,7 +509,7 @@ async function finishUpload(item: Item): Promise<Item> {
     }
 
     // The rename and the update run in one tick, with nothing awaited in between,
-    // so sweepOrphans() never sees a finished file whose item isn't live yet.
+    // so sweepOrphans() never sees a finished file whose item isn't marked uploaded yet.
     renameSync(partialPath(item.key), uploadPath(item.key));
     const finished = db
       .update(items)

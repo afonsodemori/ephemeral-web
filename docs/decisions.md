@@ -4,6 +4,8 @@ Short log of decisions and why. Newest first.
 
 ## 2026-12-08
 
+- **Disabled files keep their bytes, and their video's poster and transcoded copy, until they expire** (#114, owner). The specs and the runbook already said so, but the hourly orphan sweep deleted every finished file whose item wasn't live, a disabled one included, so a reported file's evidence was gone within the hour. The code changes, not the docs: the sweep keeps a finished file while its item finished uploading and isn't tombstoned (`isKeptFile()`), and a partial derived file while its item is kept and its job is `running`. Expired files are tombstoned by the same run just before the sweep, and the purge deletes their bytes (`removeUpload()`), disabled ones included; owner delete, cancel and the runbook's "remove at once" SQL all tombstone too.
+
 - **Docs rules: one spec per feature, current state only, one home per fact** (owner; CLAUDE.md, Docs).
   - **Specs describe what the app does today.** History and reasons live here. The specs had grown into change logs ("Planned …", step and issue tables, "replanned", "since #72") and drifted from the code.
   - **One spec per feature, never per phase.** `mvp.md` named a phase that shipped, so it's folded into `items.md` (links, pastes and what every kind shares), `hosts.md`, `accounts.md` and `abuse.md`. Its testing notes moved to the README.
