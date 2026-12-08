@@ -120,6 +120,7 @@ Each fact has one home. Everywhere else, link to it (relative link, with the sec
 | Rules for agents and code conventions                                 | this file                  |
 
 - One spec per feature, never per phase or milestone.
+- The docs are the source of truth for how the app works. A GitHub issue is a plan, a snapshot of when it was written: once it's implemented or closed it's a past reference, and it's never updated to follow the docs.
 - Specs describe the current state only. When behavior changes, edit the sentence that no longer holds, in place. Never add changelog text to a spec: no dates, "Planned …", "replanned", "since #NN", "now", "no longer", "as before", "X is gone", step or issue tables, acceptance lists. A bare `(#NN)` naming the issue behind a rule is fine.
 - Log decisions in `docs/decisions.md`, newest first, under the date: the decision, who made it (owner or Claude) and why. Never delete or rewrite an old entry. When a later decision replaces one, append `_Superseded YYYY-MM-DD (#NN): what replaced it._` (or `_Superseded in part …_`) to the old bullet.
 - Before adding a fact, look for its home (`grep -rn` over `CLAUDE.md`, `README.md` and `docs/`). Extend it there; never restate it in a second file. Keep section headings stable: code comments and links cite them by name.
