@@ -1,6 +1,7 @@
 // File type detection and file names. Spec: docs/specs/files.md (Type detection).
 // Pure, kept free of Nitro auto-imports so unit tests can import it.
 
+import { isAvif } from '../../shared/utils/avif';
 import { acceptedFileType, lastExtension, textExtension, type AcceptedFileType } from '../../shared/utils/files';
 
 /** Bytes to read from the start of a file for detection. */
@@ -15,27 +16,6 @@ function startsWith(head: Uint8Array, bytes: number[], offset = 0): boolean {
 
 function readUint32(head: Uint8Array, offset: number): number {
   return ((head[offset]! << 24) | (head[offset + 1]! << 16) | (head[offset + 2]! << 8) | head[offset + 3]!) >>> 0;
-}
-
-const AVIF_BRANDS = [ascii('avif'), ascii('avis')];
-
-/**
- * AVIF: an `ftyp` box at offset 4 whose major brand (offset 8) or one of its
- * compatible brands (from offset 16, 4 bytes each, to the end of the box) is
- * `avif` or `avis`. Only the bytes in `head` are read.
- */
-function isAvif(head: Uint8Array): boolean {
-  if (!startsWith(head, ascii('ftyp'), 4)) return false;
-
-  const boxSize = readUint32(head, 0);
-  if (boxSize < 16) return false;
-  if (AVIF_BRANDS.some((brand) => startsWith(head, brand, 8))) return true;
-
-  const end = Math.min(boxSize, head.length);
-  for (let offset = 16; offset + 4 <= end; offset += 4) {
-    if (AVIF_BRANDS.some((brand) => startsWith(head, brand, offset))) return true;
-  }
-  return false;
 }
 
 /**
