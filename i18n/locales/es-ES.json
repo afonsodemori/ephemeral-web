@@ -53,6 +53,7 @@
     "expiry_out_of_range": "Elige un momento entre {minMs} y {maxMs} a partir de ahora.",
     "custom_key_chars": "Usa solo letras, números, - y _ (como máximo {max}).",
     "custom_key_too_short": "Al menos {min} caracteres.",
+    "custom_key_required": "Escribe una URL corta.",
     "custom_key_taken": "Esta URL corta ya está en uso. Prueba con otra.",
     "account_banned": "Esta cuenta está bloqueada.",
     "uploads_admin_only": "De momento, solo los administradores pueden subir archivos.",
@@ -99,11 +100,11 @@
   "index": {
     "seo": {
       "title": "Ephemeral: enlaces cortos y textos que caducan",
-      "description": "Acorta un enlace o comparte un texto que caduca cuando tú elijas, en un máximo de 7 días. Inicia sesión con Google para crear."
+      "description": "Acorta un enlace o comparte un texto que caduca cuando tú elijas, en un máximo de {maxDuration}. Inicia sesión con Google para crear."
     },
     "hero": {
       "title": "Enlaces cortos y textos que caducan",
-      "description": "Acorta un enlace o comparte un texto. Tú eliges cuándo desaparece, en un máximo de 7 días. Inicia sesión con Google para crear uno."
+      "description": "Acorta un enlace o comparte un texto. Tú eliges cuándo desaparece, en un máximo de {maxDuration}. Inicia sesión con Google para crear uno."
     },
     "features": {
       "links": {
@@ -116,7 +117,7 @@
       },
       "expiry": {
         "title": "Todo caduca",
-        "description": "Elige cuándo dejan de funcionar los enlaces y los textos: de 10 minutos a 7 días."
+        "description": "Elige cuándo dejan de funcionar los enlaces y los textos: de {minDuration} a {maxDuration}."
       }
     },
     "agree": "Al iniciar sesión aceptas los {terms} y la {privacy}.",
@@ -224,7 +225,7 @@
     },
     "textPreview": {
       "truncated": "Se muestran los primeros {size}.",
-      "openFull": "Abrir el archivo completo."
+      "openFull": "Abre el archivo completo."
     },
     "archive": {
       "zip": "Archivo ZIP",
@@ -324,7 +325,7 @@
   "fileForm": {
     "drop": "Suelta un archivo aquí",
     "accepted": "Imágenes, PDF, texto UTF-8, vídeo (MP4, WebM, MOV, MKV, AVI, 3GP), audio o archivos comprimidos",
-    "protectedNote": "Cualquiera con la dirección desbloqueada del archivo podrá abrirlo durante un máximo de 4 horas.",
+    "protectedNote": "Cualquiera con la dirección desbloqueada del archivo podrá abrirlo durante un máximo de {duration}.",
     "uploading": "Subiendo… {percent}",
     "retrying": "Reintentando… {percent}",
     "submit": "Subir archivo"

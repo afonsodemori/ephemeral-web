@@ -99,8 +99,8 @@
   <h2>5. Cookies</h2>
   <p>
     Ephemeral n’utilise que des cookies strictement nécessaires&nbsp;: il ne demande donc pas de consentement. Un cookie
-    de session vous garde connecté jusqu’à ce que vous vous déconnectiez ou fermiez votre navigateur. Il contient votre
-    numéro de compte et l’adresse de votre photo de profil. Pendant la connexion, un deuxième cookie protège la
+    de session maintient votre connexion jusqu’à ce que vous vous déconnectiez ou fermiez votre navigateur. Il contient
+    votre numéro de compte et l’adresse de votre photo de profil. Pendant la connexion, un deuxième cookie protège la
     connexion Google contre la falsification, et expire au bout de 10 minutes. Un troisième cookie, nommé lang, retient
     pendant un an la langue que vous avez choisie dans le pied de page. Il n’est créé que lorsque vous en choisissez
     une. Sinon, le site suit la langue de votre navigateur. Il n’y a ni mesure d’audience, ni publicité, ni pistage.

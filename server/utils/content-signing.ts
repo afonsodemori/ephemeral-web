@@ -7,9 +7,6 @@ import { contentUrlFor } from '../../shared/utils/item-urls';
 /** HKDF `info`: a label of its own, so the key is distinct from every other secret derived from the app secret. */
 export const CONTENT_URL_KEY_INFO = 'ephemeral:content-url:v1';
 
-/** Long enough to play a long video to the end with Range requests. Never past the item's expiry. */
-export const CONTENT_URL_TTL_SECONDS = 4 * 60 * 60;
-
 /** Unix seconds, digits only: `exp` is signed as the string received, so no other spelling is accepted. */
 const EXP_PATTERN = /^[0-9]{1,12}$/;
 /** base64url of a 32-byte HMAC-SHA256, without padding. */

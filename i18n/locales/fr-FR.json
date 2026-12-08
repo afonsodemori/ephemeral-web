@@ -53,6 +53,7 @@
     "expiry_out_of_range": "Choisissez un moment entre {minMs} et {maxMs} à partir de maintenant.",
     "custom_key_chars": "Utilisez uniquement des lettres, des chiffres, - et _ ({max} au maximum).",
     "custom_key_too_short": "Au moins {min} caractères.",
+    "custom_key_required": "Saisissez une URL courte.",
     "custom_key_taken": "Cette URL courte est déjà prise. Essayez-en une autre.",
     "account_banned": "Ce compte est bloqué.",
     "uploads_admin_only": "Pour l’instant, seuls les administrateurs peuvent envoyer des fichiers.",
@@ -99,11 +100,11 @@
   "index": {
     "seo": {
       "title": "Ephemeral : liens courts et textes qui expirent",
-      "description": "Raccourcissez un lien ou partagez un texte qui expire quand vous le décidez, sous 7 jours maximum. Connectez-vous avec Google pour créer."
+      "description": "Raccourcissez un lien ou partagez un texte qui expire quand vous le décidez, sous {maxDuration} maximum. Connectez-vous avec Google pour créer."
     },
     "hero": {
       "title": "Liens courts et textes qui expirent",
-      "description": "Raccourcissez un lien ou partagez un texte. Vous décidez quand il disparaît, sous 7 jours maximum. Connectez-vous avec Google pour en créer un."
+      "description": "Raccourcissez un lien ou partagez un texte. Vous décidez quand il disparaît, sous {maxDuration} maximum. Connectez-vous avec Google pour en créer un."
     },
     "features": {
       "links": {
@@ -116,7 +117,7 @@
       },
       "expiry": {
         "title": "Tout expire",
-        "description": "Choisissez quand les liens et les textes cessent de fonctionner : de 10 minutes à 7 jours."
+        "description": "Choisissez quand les liens et les textes cessent de fonctionner : de {minDuration} à {maxDuration}."
       }
     },
     "agree": "En vous connectant, vous acceptez les {terms} et la {privacy}.",
@@ -159,7 +160,7 @@
     "details": "Détails",
     "detailsPlaceholder": "Quel est le problème ? En cas d’hameçonnage, quel site imite-t-il ?",
     "email": "Votre e-mail (facultatif)",
-    "emailHelp": "Seulement si vous souhaitez être contacté au sujet de ce signalement.",
+    "emailHelp": "Seulement si vous souhaitez qu’on vous contacte au sujet de ce signalement.",
     "send": "Envoyer le signalement",
     "writeTo": "Vous pouvez aussi écrire à {email} en indiquant l’URL courte et le motif.",
     "errors": {
@@ -224,7 +225,7 @@
     },
     "textPreview": {
       "truncated": "Affichage des premiers {size}.",
-      "openFull": "Ouvrir le fichier complet."
+      "openFull": "Ouvrez le fichier complet."
     },
     "archive": {
       "zip": "Archive ZIP",
@@ -289,10 +290,10 @@
     "label": "Expire dans",
     "never": "Jamais",
     "custom": "Personnalisé…",
-    "neverNotAllowed": "Vous n’êtes pas autorisé à créer du contenu permanent.",
+    "neverNotAllowed": "Vous ne pouvez pas créer de contenu permanent.",
     "on": "Expire le",
     "time": "Heure",
-    "pickDate": "Choisir une date",
+    "pickDate": "Choisissez une date",
     "neverExpires": "N’expire jamais."
   },
   "itemExpiry": {
@@ -324,7 +325,7 @@
   "fileForm": {
     "drop": "Déposez un fichier ici",
     "accepted": "Images, PDF, texte UTF-8, vidéo (MP4, WebM, MOV, MKV, AVI, 3GP), audio ou archives",
-    "protectedNote": "Toute personne disposant de l’adresse déverrouillée du fichier peut l’ouvrir pendant 4 heures au maximum.",
+    "protectedNote": "Toute personne disposant de l’adresse déverrouillée du fichier peut l’ouvrir pendant {duration} au maximum.",
     "uploading": "Envoi… {percent}",
     "retrying": "Nouvelle tentative… {percent}",
     "submit": "Envoyer le fichier"

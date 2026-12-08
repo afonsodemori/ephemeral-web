@@ -88,7 +88,7 @@ Indexes on `expires_at` and `created_by`.
 
 Accepted keys are broader than generated ones: any key matching `^[0-9A-Za-z_-]{1,32}$` (`shared/utils/keys.ts`). This covers custom keys imported from a legacy project and user-chosen keys.
 
-Chosen keys (#61): the create form's "Custom short URL" checkbox sends `customKey`. Same characters, case-sensitive, at most 32; at least 6 for users and 1 for admins (`customKeyError()`, re-checked on the server: 400, `custom_key_chars` or `custom_key_too_short`). The insert is tried once under that key: if any row holds it, tombstones included, the answer is 409 (`custom_key_taken`) and nothing is inserted (no quota used). Availability is checked on submit only. No reserved words: short-host routes that aren't keys contain a `.`.
+Chosen keys (#61): the create form's "Custom short URL" checkbox sends `customKey`. Same characters, case-sensitive, at most 32; at least 6 for users and 1 for admins (`customKeyError()`, re-checked on the server: 400, `custom_key_required` for an empty key (#112), `custom_key_chars` or `custom_key_too_short`). The insert is tried once under that key: if any row holds it, tombstones included, the answer is 409 (`custom_key_taken`) and nothing is inserted (no quota used). Availability is checked on submit only. No reserved words: short-host routes that aren't keys contain a `.`.
 
 ## Auth
 

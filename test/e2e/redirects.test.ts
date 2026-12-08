@@ -117,7 +117,7 @@ describe('short-host redirects', async () => {
 
     expect(res.status).toBe(404);
     expect(res.body).toContain('Este link não existe');
-    expect(res.body).toContain('Ir para Ephemeral');
+    expect(res.body).toContain('Ir a Ephemeral');
     expect(res.body).toContain('<html lang="pt-BR">');
     expect(res.headers['content-language']).toBe('pt-BR');
     expect(res.headers.vary).toMatch(/Accept-Language/i);

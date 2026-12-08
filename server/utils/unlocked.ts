@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3';
 import type { UnlockedItem } from '#shared/types/items';
 import { classForMime } from '#shared/utils/files';
+import { CONTENT_URL_TTL_SECONDS } from '#shared/utils/item-urls';
 import type { Item } from '../db/schema';
 
 /**

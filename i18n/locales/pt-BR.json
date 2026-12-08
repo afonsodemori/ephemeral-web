@@ -1,6 +1,6 @@
 {
   "app": {
-    "ogImageAlt": "O logotipo do Ephemeral"
+    "ogImageAlt": "O logotipo de Ephemeral"
   },
   "layout": {
     "signIn": "Entrar",
@@ -20,7 +20,7 @@
   "statusPage": {
     "notFound": "Este link não existe",
     "gone": "Este link expirou ou foi removido",
-    "home": "Ir para Ephemeral"
+    "home": "Ir a Ephemeral"
   },
   "common": {
     "kind": {
@@ -53,6 +53,7 @@
     "expiry_out_of_range": "Escolha um horário entre {minMs} e {maxMs} a partir de agora.",
     "custom_key_chars": "Use apenas letras, números, - e _ (no máximo {max}).",
     "custom_key_too_short": "Pelo menos {min} caracteres.",
+    "custom_key_required": "Digite uma URL curta.",
     "custom_key_taken": "Esta URL curta já está em uso. Tente outra.",
     "account_banned": "Esta conta está bloqueada.",
     "uploads_admin_only": "Por enquanto, só administradores podem enviar arquivos.",
@@ -99,11 +100,11 @@
   "index": {
     "seo": {
       "title": "Ephemeral: links curtos e textos que expiram",
-      "description": "Encurte um link ou compartilhe um texto que expira quando você quiser, em até 7 dias. Entre com o Google para criar."
+      "description": "Encurte um link ou compartilhe um texto que expira quando você quiser, em até {maxDuration}. Entre com o Google para criar."
     },
     "hero": {
       "title": "Links curtos e textos que expiram",
-      "description": "Encurte um link ou compartilhe um texto. Você escolhe quando ele some, em até 7 dias. Entre com o Google para criar um."
+      "description": "Encurte um link ou compartilhe um texto. Você escolhe quando ele some, em até {maxDuration}. Entre com o Google para criar um."
     },
     "features": {
       "links": {
@@ -116,7 +117,7 @@
       },
       "expiry": {
         "title": "Tudo expira",
-        "description": "Escolha quando links e textos param de funcionar: de 10 minutos a 7 dias."
+        "description": "Escolha quando links e textos param de funcionar: de {minDuration} a {maxDuration}."
       }
     },
     "agree": "Ao entrar, você concorda com os {terms} e a {privacy}.",
@@ -137,7 +138,7 @@
   "report": {
     "seo": {
       "title": "Denunciar abuso · Ephemeral",
-      "description": "Denuncie um link curto, texto ou arquivo no Ephemeral usado para phishing, malware, spam ou outro abuso."
+      "description": "Denuncie um link curto, texto ou arquivo em Ephemeral usado para phishing, malware, spam ou outro abuso."
     },
     "title": "Denunciar abuso",
     "description": "Conte para nós sobre um link curto, texto ou arquivo usado para phishing, malware, spam ou outro abuso. Você não precisa de uma conta.",
@@ -159,7 +160,7 @@
     "details": "Detalhes",
     "detailsPlaceholder": "O que há de errado? Se for phishing, qual site ele imita?",
     "email": "Seu e-mail (opcional)",
-    "emailHelp": "Só se você quiser ser contatado sobre esta denúncia.",
+    "emailHelp": "Só se você quiser receber contato sobre esta denúncia.",
     "send": "Enviar denúncia",
     "writeTo": "Você também pode escrever para {email} com a URL curta e o motivo.",
     "errors": {
@@ -174,18 +175,18 @@
         "file": "Arquivo · Ephemeral"
       },
       "description": {
-        "link": "Um link compartilhado com o Ephemeral.",
-        "paste": "Um texto compartilhado com o Ephemeral.",
-        "file": "Um arquivo compartilhado com o Ephemeral."
+        "link": "Um link compartilhado com Ephemeral.",
+        "paste": "Um texto compartilhado com Ephemeral.",
+        "file": "Um arquivo compartilhado com Ephemeral."
       }
     },
     "gone": {
       "notFound": "Este conteúdo não existe",
       "expired": "Este conteúdo expirou ou foi removido",
-      "description": "Links, textos e arquivos no Ephemeral expiram.",
+      "description": "Links, textos e arquivos em Ephemeral expiram.",
       "error": "Algo deu errado",
       "errorDescription": "Não foi possível carregar esta página. Tente novamente mais tarde.",
-      "home": "Ir para Ephemeral"
+      "home": "Ir a Ephemeral"
     },
     "created": {
       "link": "Link criado",
@@ -224,7 +225,7 @@
     },
     "textPreview": {
       "truncated": "Mostrando os primeiros {size}.",
-      "openFull": "Abrir o arquivo completo."
+      "openFull": "Abra o arquivo completo."
     },
     "archive": {
       "zip": "Arquivo ZIP",
@@ -245,14 +246,14 @@
   "terms": {
     "seo": {
       "title": "Termos de Uso · Ephemeral",
-      "description": "Os termos de uso do Ephemeral, um serviço de links curtos e textos que expiram."
+      "description": "Os Termos de Uso de Ephemeral, um serviço de links curtos e textos que expiram."
     },
     "title": "Termos de Uso"
   },
   "privacy": {
     "seo": {
       "title": "Política de Privacidade · Ephemeral",
-      "description": "Quais dados o Ephemeral guarda, por quê, por quanto tempo, e os seus direitos."
+      "description": "Quais dados Ephemeral guarda, por quê, por quanto tempo, e os seus direitos."
     },
     "title": "Política de Privacidade"
   },
@@ -324,7 +325,7 @@
   "fileForm": {
     "drop": "Solte um arquivo aqui",
     "accepted": "Imagens, PDF, texto UTF-8, vídeo (MP4, WebM, MOV, MKV, AVI, 3GP), áudio ou arquivos compactados",
-    "protectedNote": "Qualquer pessoa com o endereço desbloqueado do arquivo pode abri-lo por até 4 horas.",
+    "protectedNote": "Qualquer pessoa com o endereço desbloqueado do arquivo pode abri-lo por até {duration}.",
     "uploading": "Enviando… {percent}",
     "retrying": "Tentando de novo… {percent}",
     "submit": "Enviar arquivo"

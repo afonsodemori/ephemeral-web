@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOCALE, isLocale, LOCALES, pickLocale, type LocaleCode } from '../../shared/i18n/locales';
 import { OTHER } from '../../shared/media-metadata/common';
 import { metadataRows, type MediaMetadata } from '../../shared/media-metadata';
+import { CUSTOM_KEY_MIN_USER, KEY_PATTERN } from '../../shared/utils/keys';
 import { legalCountry, legalLastUpdated } from '../../shared/utils/legal';
 
 const LOCALES_DIR = new URL('../../i18n/locales/', import.meta.url);
@@ -127,6 +128,109 @@ describe('message files', () => {
   it.each(LOCALES.map(({ code }) => code))('%s statusPage.* has no message syntax (read raw)', (code) => {
     const statusPage = readMessages(code).statusPage as Messages;
     for (const [key, message] of flatten(statusPage, 'statusPage')) expect(message, key).not.toMatch(/[{}@|]/);
+  });
+});
+
+// The rules of docs/specs/i18n-style.md that a test can check (§13): order, typography, the pt-BR
+// brand, the example key, untranslated strings. Register, verb forms and the glossary are the review's.
+describe('message style', () => {
+  const english = flatten(readMessages(DEFAULT_LOCALE));
+  const codes = LOCALES.map(({ code }) => code);
+  /** A message's prose: without its placeholders and URLs (the URL field's example). */
+  const prose = (message: string) => message.replace(/\{\w+\}/g, '').replace(/\w+:\/\/\S+/g, '');
+
+  it.each(codes)('%s keeps the keys in the order of en-US.json', (code) => {
+    expect([...flatten(readMessages(code)).keys()]).toEqual([...english.keys()]);
+  });
+
+  it.each(codes)('%s writes … and no straight double quotes or stray spaces', (code) => {
+    for (const [key, message] of flatten(readMessages(code))) {
+      expect(message, key).not.toContain('...');
+      expect(message, key).not.toContain('"');
+      expect(message, key).toBe(message.trim());
+      expect(message, key).not.toMatch(/ {2}/);
+    }
+  });
+
+  it('en-US keeps ASCII apostrophes (its errors.* are also the API’s English)', () => {
+    for (const [key, message] of english) expect(message, key).not.toContain('’');
+  });
+
+  it.each(['fr-FR', 'it-IT', 'ca-ES'])('%s writes typographic apostrophes (’)', (code) => {
+    for (const [key, message] of flatten(readMessages(code))) expect(message, key).not.toContain("'");
+  });
+
+  it('fr-FR puts a no-break space (U+00A0) before : ; ! ?', () => {
+    for (const [key, message] of flatten(readMessages('fr-FR')))
+      for (const [, before] of prose(message).matchAll(/(.)[:;!?]/g)) expect(before, `${key}: ${message}`).toBe(' ');
+  });
+
+  it('es-ES opens every question and exclamation (¿…?, ¡…!)', () => {
+    for (const [key, message] of flatten(readMessages('es-ES'))) {
+      expect(message.split('¿').length, key).toBe(message.split('?').length);
+      expect(message.split('¡').length, key).toBe(message.split('!').length);
+    }
+  });
+
+  it('el-GR asks with ; and spells Greek words in Greek letters only', () => {
+    for (const [key, message] of flatten(readMessages('el-GR'))) {
+      expect(message, key).not.toMatch(/[?;]/);
+      for (const word of prose(message).split(/[^\p{L}]+/u))
+        expect(/[A-Za-z]/.test(word) && /\p{Script=Greek}/u.test(word), `${key}: ${word}`).toBe(false);
+    }
+  });
+
+  it('ca-ES writes the ela geminada with a middle dot (l·l)', () => {
+    for (const [key, message] of flatten(readMessages('ca-ES'))) expect(prose(message), key).not.toMatch(/l\.l|[ŀĿ]/i);
+  });
+
+  // The owner's call (§5): "em Ephemeral", never "no Ephemeral". Google keeps its own ("com o Google").
+  it('pt-BR puts no article before Ephemeral, in the messages and in the legal pages', () => {
+    const article = /(?<!\p{L})(?:o|do|no|pelo|ao|à|da|na|pela)\s+Ephemeral\b/iu;
+    for (const [key, message] of flatten(readMessages('pt-BR'))) expect(message, key).not.toMatch(article);
+    for (const name of ['Terms.vue', 'Privacy.vue'])
+      expect(readFileSync(new URL(`pt-BR/${name}`, LEGAL_DIR), 'utf8'), name).not.toMatch(article);
+  });
+
+  it.each(codes)('%s shows a key a user could choose as the custom key example', (code) => {
+    const example = flatten(readMessages(code)).get('customKey.placeholder')!;
+    expect(KEY_PATTERN.test(example) && example.length >= CUSTOM_KEY_MIN_USER, example).toBe(true);
+  });
+
+  /** Values that stay as in English: loanwords, format and brand names, words spelled alike (§12). */
+  const SAME_AS_ENGLISH: Record<Exclude<LocaleCode, 'en-US'>, string[]> = {
+    'es-ES': [
+      ...['metadata.copyright', 'metadata.software', 'metadata.other.iptc', 'metadata.other.xmp'],
+      ...['pasteForm.markdown', 'report.reasons.malware', 'report.reasons.spam', 'view.download.original'],
+    ],
+    'pt-BR': [
+      ...['common.kind.link', 'view.seo.title.link', 'metadata.software', 'metadata.other.iptc', 'metadata.other.xmp'],
+      ...['pasteForm.markdown', 'report.reasons.malware', 'report.reasons.spam', 'view.download.original'],
+    ],
+    'it-IT': [
+      ...['common.kind.file', 'common.kind.link', 'view.seo.title.file', 'view.seo.title.link', 'view.video.format'],
+      ...['common.password', 'footer.privacy', 'layout.account', 'pasteForm.markdown'],
+      ...['metadata.album', 'metadata.copyright', 'metadata.software', 'metadata.other.iptc', 'metadata.other.xmp'],
+      ...['report.reasons.malware', 'report.reasons.spam'],
+    ],
+    'fr-FR': [
+      ...['metadata.album', 'metadata.copyright', 'metadata.date', 'metadata.description'],
+      ...['metadata.other.iptc', 'metadata.other.xmp', 'pasteForm.markdown', 'report.reasons.spam'],
+      ...['view.archive.other', 'view.download.original'],
+    ],
+    'ca-ES': [
+      'metadata.copyright',
+      'metadata.other.iptc',
+      'metadata.other.xmp',
+      'pasteForm.markdown',
+      'view.download.original',
+    ],
+    'el-GR': ['metadata.other.iptc', 'metadata.other.xmp', 'pasteForm.markdown'],
+  };
+
+  it.each(Object.entries(SAME_AS_ENGLISH))('%s translates every message but the listed ones', (code, listed) => {
+    const same = [...flatten(readMessages(code))].filter(([key, message]) => message === english.get(key));
+    expect(same.map(([key]) => key).sort()).toEqual([...listed].sort());
   });
 });
 

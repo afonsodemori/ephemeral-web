@@ -1,13 +1,24 @@
 <script setup lang="ts">
+  import { formatDurationMs } from '#shared/utils/durations';
+  import { expiryPolicy, expiryRange } from '#shared/utils/expiry';
+
   definePageMeta({ middleware: 'guest' });
 
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+
+  // What a signed-in user may pick, from the rules in shared/utils/expiry.ts, in the page's
+  // language ("10 minutes", "7 days"): never typed into a message (docs/specs/i18n-style.md).
+  const range = expiryRange(expiryPolicy(false));
+  const durations = computed(() => ({
+    minDuration: formatDurationMs(range.minMs, locale.value),
+    maxDuration: formatDurationMs(range.maxMs, locale.value),
+  }));
 
   useSeoMeta({
     title: () => t('index.seo.title'),
-    description: () => t('index.seo.description'),
+    description: () => t('index.seo.description', durations.value),
     ogTitle: () => t('index.seo.title'),
-    ogDescription: () => t('index.seo.description'),
+    ogDescription: () => t('index.seo.description', durations.value),
   });
 
   const features = computed(() => [
@@ -24,14 +35,14 @@
     {
       icon: 'i-lucide-timer',
       title: t('index.features.expiry.title'),
-      description: t('index.features.expiry.description'),
+      description: t('index.features.expiry.description', durations.value),
     },
   ]);
 </script>
 
 <template>
   <div>
-    <UPageHero :title="t('index.hero.title')" :description="t('index.hero.description')">
+    <UPageHero :title="t('index.hero.title')" :description="t('index.hero.description', durations)">
       <template #headline>
         <AppLogo :size="96" class="text-primary" />
       </template>

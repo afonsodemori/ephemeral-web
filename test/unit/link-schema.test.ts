@@ -126,6 +126,13 @@ describe('link schema', () => {
       expect(schema.safeParse({ url: 'https://example.com', customKey }).success).toBe(false);
     });
 
+    // #112: switched on and left empty is its own message, and the only one.
+    it.each(['', '   '])('asks for a key when it is %j, and says only that', (customKey) => {
+      expect(schema.safeParse({ url: 'https://example.com', customKey }).error?.issues).toEqual([
+        expect.objectContaining({ path: ['customKey'], message: 'errors.custom_key_required' }),
+      ]);
+    });
+
     it('says why with a message key and the maximum length as a param', () => {
       expect(schema.safeParse({ url: 'https://example.com', customKey: 'a.b' }).error?.issues[0]).toMatchObject({
         path: ['customKey'],

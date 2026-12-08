@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   'expiry_out_of_range',
   'custom_key_chars',
   'custom_key_too_short',
+  'custom_key_required',
   'custom_key_taken',
   'account_banned',
   'uploads_admin_only',

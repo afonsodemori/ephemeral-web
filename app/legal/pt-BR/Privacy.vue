@@ -6,7 +6,7 @@
 
 <template>
   <p>
-    Esta política explica quais dados pessoais o Ephemeral guarda, por quê e por quanto tempo. Ela também explica seus
+    Esta política explica quais dados pessoais Ephemeral guarda, por quê e por quanto tempo. Ela também explica seus
     direitos segundo o Regulamento Geral sobre a Proteção de Dados da União Europeia (RGPD) e a legislação espanhola de
     proteção de dados.
   </p>
@@ -24,7 +24,7 @@
     <li>
       <strong>Sua conta:</strong>
       o ID que o Google atribui à sua conta do Google (um número, não o seu endereço de e-mail) e um número de conta
-      aleatório que o Ephemeral cria para você e mostra no menu da sua conta. Também quando você entrou pela primeira e
+      aleatório que Ephemeral cria para você e mostra no menu da sua conta. Também quando você entrou pela primeira e
       pela última vez, e se a sua conta está banida.
     </li>
     <li>
@@ -47,10 +47,10 @@
     </li>
   </ul>
   <p>
-    Quando você entra, o Google envia ao Ephemeral o ID da sua conta do Google, seu nome e o endereço da sua foto de
+    Quando você entra, o Google envia a Ephemeral o ID da sua conta do Google, seu nome e o endereço da sua foto de
     perfil. Seu nome não é guardado. O endereço da sua foto fica guardado só no seu cookie de sessão, para mostrar a
-    foto no cabeçalho, e seu navegador carrega a foto a partir do Google. O Ephemeral não pede nem recebe seu endereço
-    de e-mail, e não tem acesso a mais nada na sua conta do Google.
+    foto no cabeçalho, e seu navegador carrega a foto a partir do Google. Ephemeral não pede nem recebe seu endereço de
+    e-mail, e não tem acesso a mais nada na sua conta do Google.
   </p>
 
   <h2>3. Por quê, e com que base legal</h2>
@@ -95,10 +95,10 @@
 
   <h2>5. Cookies</h2>
   <p>
-    O Ephemeral usa apenas cookies estritamente necessários, por isso não pede consentimento. Um cookie de sessão mantém
-    você conectado e dura até você sair ou fechar o navegador. Ele contém seu número de conta e o endereço da sua foto
-    de perfil. Enquanto você entra, um segundo cookie protege o login com o Google contra falsificação, e expira depois
-    de 10 minutos. Um terceiro cookie, chamado lang, lembra por um ano o idioma que você escolheu no rodapé. Ele só é
+    Ephemeral usa apenas cookies estritamente necessários, por isso não pede consentimento. Um cookie de sessão mantém
+    seu login ativo até você sair ou fechar o navegador. Ele contém seu número de conta e o endereço da sua foto de
+    perfil. Enquanto você entra, um segundo cookie protege o login com o Google contra falsificação, e expira depois de
+    10 minutos. Um terceiro cookie, chamado lang, lembra por um ano o idioma que você escolheu no rodapé. Ele só é
     criado quando você escolhe um. Caso contrário, o site segue o idioma do seu navegador. Não há análises, anúncios nem
     rastreamento.
   </p>

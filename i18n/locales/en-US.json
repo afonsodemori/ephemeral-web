@@ -53,6 +53,7 @@
     "expiry_out_of_range": "Choose a time between {minMs} and {maxMs} from now.",
     "custom_key_chars": "Use only letters, digits, - and _ (at most {max}).",
     "custom_key_too_short": "At least {min} characters.",
+    "custom_key_required": "Enter a short URL.",
     "custom_key_taken": "This short URL is already taken. Try another one.",
     "account_banned": "This account is banned.",
     "uploads_admin_only": "File uploads are limited to admins for now.",
@@ -99,11 +100,11 @@
   "index": {
     "seo": {
       "title": "Ephemeral: short links and pastes that expire",
-      "description": "Shorten a link or share a text paste that expires when you choose, within 7 days. Sign in with Google to create."
+      "description": "Shorten a link or share a text paste that expires when you choose, within {maxDuration}. Sign in with Google to create."
     },
     "hero": {
       "title": "Short links and pastes that expire",
-      "description": "Shorten a link or share a text paste. You choose when it's gone, within 7 days. Sign in with Google to create one."
+      "description": "Shorten a link or share a text paste. You choose when it's gone, within {maxDuration}. Sign in with Google to create one."
     },
     "features": {
       "links": {
@@ -116,7 +117,7 @@
       },
       "expiry": {
         "title": "Everything expires",
-        "description": "Choose when links and pastes stop working: from 10 minutes to 7 days."
+        "description": "Choose when links and pastes stop working: from {minDuration} to {maxDuration}."
       }
     },
     "agree": "By signing in you agree to the {terms} and {privacy}.",
@@ -324,7 +325,7 @@
   "fileForm": {
     "drop": "Drop a file here",
     "accepted": "Images, PDF, UTF-8 text, video (MP4, WebM, MOV, MKV, AVI, 3GP), audio or archives",
-    "protectedNote": "Anyone with the file's unlocked address can open it for up to 4 hours.",
+    "protectedNote": "Anyone with the file's unlocked address can open it for up to {duration}.",
     "uploading": "Uploading… {percent}",
     "retrying": "Retrying… {percent}",
     "submit": "Upload file"

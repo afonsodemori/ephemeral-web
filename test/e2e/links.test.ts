@@ -171,6 +171,7 @@ describe('POST /api/links', async () => {
     // are keys (#106). One too short for the role fails the server's check, with its English message.
     it.each([
       ['5 chars', 'abcde', 'At least 6 characters.'],
+      ['empty', '', 'errors.custom_key_required'],
       ['a dot', 'abc.def', 'errors.custom_key_chars'],
       ['33 chars', 'a'.repeat(33), 'errors.custom_key_chars'],
     ])('refuses a user %s with 400', async (_, customKey, message) => {
@@ -193,6 +194,17 @@ describe('POST /api/links', async () => {
         message: 'At least 6 characters.',
         data: { code: 'custom_key_too_short', params: { min: 6 } },
       });
+    });
+
+    // #112: an admin's minimum is 1, so an empty key once read "At least 1 characters." It has its own message.
+    it('asks an admin for the key when it is empty, and says only that', async () => {
+      const { cookie } = await testLogin(EXPIRY_ADMIN_SUB);
+
+      const res = await createWithKey(cookie, '');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toContain('errors.custom_key_required');
+      expect(res.body).not.toContain('errors.custom_key_chars');
     });
 
     it('lets an admin choose a 1-char key', async () => {
