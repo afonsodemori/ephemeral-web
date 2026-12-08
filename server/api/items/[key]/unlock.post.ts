@@ -3,7 +3,7 @@ import { unlockSchema } from '#shared/schemas/password';
 import type { UnlockedItem } from '#shared/types/items';
 import { items } from '../../../db/schema';
 
-// Unlocks a password-protected link, paste or file. Rules: docs/specs/mvp.md (Limits),
+// Unlocks a password-protected link, paste or file. Rules: docs/specs/items.md (Limits),
 // docs/specs/files.md (Password-protected files). A paste or a file unlocks into a short-lived signed content URL
 // (unlockedPayload()). The owner needs no unlock: GET /api/items/:key gives them the same payload.
 

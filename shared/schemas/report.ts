@@ -3,7 +3,7 @@ import { errorKey } from '../utils/error-codes';
 import { KEY_CHARS, KEY_PATTERN } from '../utils/keys';
 
 // Shared by the /report form (UForm) and POST /api/reports (server).
-// Rules: docs/specs/mvp.md (Abuse handling). Pure module: no Nuxt auto-imports.
+// Rules: docs/specs/abuse.md (Abuse handling). Pure module: no Nuxt auto-imports.
 // Messages are `errors.*` keys the form translates (app/utils/form-validation.ts).
 
 export const REPORT_REASONS = ['phishing', 'malware', 'spam', 'illegal', 'copyright', 'other'] as const;
