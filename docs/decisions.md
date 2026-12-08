@@ -2,6 +2,13 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-08
+
+- **The view page's fixes from #110** (owner). Both behaviours were in the spec, so the spec changes too.
+  - **A text file gets "Copy text" when its preview holds all of it** (`textPreview.truncated` false). Since #102 a text file shows its text in a `<pre>` like a paste, and only pastes could copy theirs. A cut file (over 100 KB) gets none: copying its first 100 KB would pass for the whole file, and the app host can't read the rest from the content host without CORS. Raw opens all of it.
+  - **The password prompt has no Report.** The visitor hasn't seen the content, so there's nothing to report yet. Report joins the button row once the item is unlocked, as for an unprotected one. A protected link redirects as soon as it's unlocked, so its visitors never see Report on this page; `/report` still takes any key or short URL. This replaces #59's "with 'Report' above it".
+  - **Protected items keep a plain "Copy link"** (owner). Offering their signed URLs in the Copy menu was considered and dropped: the #76/#102 rule stands, a signed URL is a bearer token.
+
 ## 2026-12-07
 
 - **Server errors and validation messages are codes the page translates** (#106, owner; spec: [specs/i18n.md](specs/i18n.md#error-codes)). A user-facing API error keeps its English `message` and adds `data: { code, params? }`; the page translates `errors.<code>` with the params. The schemas' messages are `errors.*` keys the forms translate.

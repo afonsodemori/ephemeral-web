@@ -258,16 +258,16 @@ At finish, unless `keep_metadata`, before the file goes live:
 
 ## Viewing on the app host
 
-`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link" with a menu of the file's direct links (unprotected only, #102; a protected file gets a plain "Copy link"), "Download" (`<content-url>?download`, or `&download` after a signed URL) and "Report", or "Delete" for the file's owner (#100). A video's Copy and Download are menus instead (Transcoding). A protected file shows only the unlock form until it's unlocked (Password-protected files). The content itself comes from the content host only:
+`/view/:key` (public, noindex) shows the file's name, size, expiry, "Copy link" with a menu of the file's direct links (unprotected only, #102; a protected file gets a plain "Copy link"), "Download" (`<content-url>?download`, or `&download` after a signed URL) and "Report", or "Delete" for the file's owner (#100). A video's Copy and Download are menus instead (Transcoding). A protected file shows only the unlock form until it's unlocked, with no Report (#110: nothing to report before the content is shown; Password-protected files). The content itself comes from the content host only:
 
-| Class   | On the view page                                                                                                                                                  |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| image   | `<img>` from the content URL                                                                                                                                      |
-| pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download                                                                   |
-| text    | its first 100 KB as escaped text in a `<pre>` (#102), plus Raw and Download; rendered Markdown gets Preview (the content URL) and Raw (`?raw`), both in a new tab |
-| video   | `<video controls preload="metadata" playsinline>`, the browser's own player (below, and Transcoding)                                                              |
-| audio   | `<audio controls preload="metadata">`, the browser's own player (below)                                                                                           |
-| archive | a file card (archive icon, name, size, format such as "ZIP archive"), Download as the main button                                                                 |
+| Class   | On the view page                                                                                                                                                                                                      |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| image   | `<img>` from the content URL                                                                                                                                                                                          |
+| pdf     | a file card, plus Open (the content URL in a new tab, `rel="noopener noreferrer"`) and Download                                                                                                                       |
+| text    | its first 100 KB as escaped text in a `<pre>` (#102), plus Raw, Copy text (#110, when the preview isn't truncated) and Download; rendered Markdown gets Preview (the content URL) and Raw (`?raw`), both in a new tab |
+| video   | `<video controls preload="metadata" playsinline>`, the browser's own player (below, and Transcoding)                                                                                                                  |
+| audio   | `<audio controls preload="metadata">`, the browser's own player (below)                                                                                                                                               |
+| archive | a file card (archive icon, name, size, format such as "ZIP archive"), Download as the main button                                                                                                                     |
 
 Video (#73): the browser's own player, no library (Plyr and Vidstack only pay off with adaptive streaming, which is out of scope) and no autoplay. Full width, at most the viewport's height. Inside the element, a Download link is the fallback for a browser without `<video>`. What it plays, and the placeholder when it can't play yet, are in Transcoding.
 
@@ -275,7 +275,7 @@ Audio (#74): the browser's own player, full width, no library and no autoplay, w
 
 The app never frames user content (`frame-ancestors 'none'`): framed PDFs were blocked or only partly shown in the tested browsers, mobile included, and text follows the same rule, rendered Markdown included (decisions.md, 2026-12-06, #71). Open, Preview and Raw show the file on the content host in a new tab.
 
-Text preview (#102): `GET /api/items/:key` (and the unlock, for a protected file) returns `textPreview: { text, truncated }` for a text file, its first `TEXT_PREVIEW_MAX_BYTES` (100 KB, the paste cap) read from disk (`readTextPreview()`, `server/utils/text-preview.ts`), cut between characters, a leading BOM dropped. The page shows it like a paste: escaped in a `<pre>`, never rendered, Markdown included. A cut file adds "Showing the first 100 kB." (`view.textPreview.truncated`, the size in the page's language) with a link to Raw. Missing bytes on disk: no `textPreview`, and the file card shows.
+Text preview (#102): `GET /api/items/:key` (and the unlock, for a protected file) returns `textPreview: { text, truncated }` for a text file, its first `TEXT_PREVIEW_MAX_BYTES` (100 KB, the paste cap) read from disk (`readTextPreview()`, `server/utils/text-preview.ts`), cut between characters, a leading BOM dropped. The page shows it like a paste: escaped in a `<pre>`, never rendered, Markdown included. A cut file adds "Showing the first 100 kB." (`view.textPreview.truncated`, the size in the page's language) with a link to Raw. "Copy text" (#110) copies the `<pre>` text when the preview holds the whole file (`truncated` false); a cut file has none, since half a file would pass for the whole, and the app host can't read the rest from the content host. Missing bytes on disk: no `textPreview`, and the file card shows.
 
 The Copy menu (#102, `CopyLinkButton`): "Copy link" copies the short URL; its menu holds "Direct link" (an image, PDF, plain text, audio or archive), "Direct link: preview" and "Direct link: raw" (rendered Markdown), or a video's versions (Transcoding).
 

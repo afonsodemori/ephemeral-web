@@ -418,14 +418,16 @@ describe('password-protected items', async () => {
       expect(res.body).not.toContain(TEXT);
     });
 
-    it('offers Report, not Delete, above the prompt', async () => {
+    // #110: nothing to report before the content is shown.
+    it('offers neither Report nor Delete on the prompt', async () => {
       const { key } = await create('paste', PASSWORD);
 
       for (const headers of [{}, { cookie: otherCookie }]) {
         const res = await request(`/view/${key}`, { host: hosts.app, headers });
 
         expect(res.body).toContain('This paste is password protected');
-        expect(res.body).toContain(`href="/report?key=${key}"`);
+        expect(res.body).not.toContain('/report?key=');
+        expect(res.body).not.toContain('Report</span>');
         expect(res.body).not.toContain('Delete</span>');
         expect(res.headers['cache-control']).not.toBe('private, no-store');
       }
