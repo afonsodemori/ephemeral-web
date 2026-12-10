@@ -323,7 +323,8 @@
     }
   },
   "fileForm": {
-    "drop": "Drop a file here",
+    "drop": "Drop or paste a file here",
+    "pastedImageName": "Pasted image {stamp}",
     "accepted": "Images, PDF, UTF-8 text, video (MP4, WebM, MOV, MKV, AVI, 3GP), audio or archives",
     "protectedNote": "Anyone with the file's unlocked address can open it for up to {duration}.",
     "uploading": "Uploading… {percent}",

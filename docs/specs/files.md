@@ -4,7 +4,7 @@ The `file` kind of item. The item rules in [items.md](items.md) (keys, expiry, p
 
 ## Goal
 
-A **File** tab on the dashboard: drag a file in, get a short URL. The file is stored on disk, served only from the user-content host, and shown on its `/view/:key` page on the app host. It expires, is purged and can be reported like links and pastes.
+A **File** tab on the dashboard: drag a file in or paste it (a screenshot, or a file copied in the file manager), get a short URL. A pasted image with the clipboard's generic name (`image.png`) is named "Pasted image YYYY-MM-DD HH.MM.SS" in the page's language, plus its type's extension (`pastedFile()`, `app/utils/clipboard-file.ts`, #124); text pasted into a field stays the field's. The file is stored on disk, served only from the user-content host, and shown on its `/view/:key` page on the app host. It expires, is purged and can be reported like links and pastes.
 
 ## Owner decisions
 

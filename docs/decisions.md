@@ -2,6 +2,13 @@
 
 Short log of decisions and why. Newest first.
 
+## 2026-12-10
+
+- **The File tab takes a pasted file or screenshot** (#124, owner). Saving a screenshot to disk just to drop it was the slow path. Paste works only while the File tab is shown (it listens on `document` while mounted; `UTabs` unmounts hidden tabs), and a pasted file takes the dropped file's path, so the server doesn't change.
+  - **A clipboard image gets a dated name in the page's language** (owner): browsers name every pasted screenshot `image.png`, which is stored, shown and used as the download name. "Pasted image", not "Screenshot", because "Copy image" from a web page arrives the same way. A real file named `image.png` is renamed too: nothing tells them apart.
+  - **The stamp is `YYYY-MM-DD HH.MM.SS`, not an `Intl` date** (Claude), an exception to i18n-style's numbers rule: a locale date can hold `/`, which `sanitizeFileName()` cuts at, Windows refuses `:` in file names, and the fixed form sorts by date.
+  - **Text pasted into a field stays the field's** (Claude): Excel cells bring an image along with their text, so a paste into an input with `text/plain` on the clipboard is left to the browser.
+
 ## 2026-12-08
 
 - **Production accepts exactly `main-<sha7>`, and only from `main`** (#117, owner). The check was a prefix match (`main-*`), so a branch named `main-anything` built `main-anything-<sha7>`, which passed it. `deploy.yml` now matches `^main-[0-9a-f]{7}$` and also refuses a production run whose ref isn't `refs/heads/main`, so the rule doesn't rest on the environment's branch setting alone. The server's deploy script needs the same tag rule; it lives outside this repo, so [deployment.md](deployment.md#server-requirements) states the requirement.

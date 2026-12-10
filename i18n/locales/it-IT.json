@@ -323,7 +323,8 @@
     }
   },
   "fileForm": {
-    "drop": "Trascina qui un file",
+    "drop": "Trascina o incolla qui un file",
+    "pastedImageName": "Immagine incollata {stamp}",
     "accepted": "Immagini, PDF, testo UTF-8, video (MP4, WebM, MOV, MKV, AVI, 3GP), audio o archivi",
     "protectedNote": "Chiunque abbia l’indirizzo sbloccato del file può aprirlo per un massimo di {duration}.",
     "uploading": "Caricamento… {percent}",
