@@ -323,7 +323,8 @@
     }
   },
   "fileForm": {
-    "drop": "Suelta un archivo aquí",
+    "drop": "Suelta o pega un archivo aquí",
+    "pastedImageName": "Imagen pegada {stamp}",
     "accepted": "Imágenes, PDF, texto UTF-8, vídeo (MP4, WebM, MOV, MKV, AVI, 3GP), audio o archivos comprimidos",
     "protectedNote": "Cualquiera con la dirección desbloqueada del archivo podrá abrirlo durante un máximo de {duration}.",
     "uploading": "Subiendo… {percent}",

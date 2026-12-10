@@ -323,7 +323,8 @@
     }
   },
   "fileForm": {
-    "drop": "Deixa anar un fitxer aquí",
+    "drop": "Deixa anar o enganxa un fitxer aquí",
+    "pastedImageName": "Imatge enganxada {stamp}",
     "accepted": "Imatges, PDF, text UTF-8, vídeo (MP4, WebM, MOV, MKV, AVI, 3GP), àudio o arxius comprimits",
     "protectedNote": "Qualsevol persona amb l’adreça desbloquejada del fitxer el pot obrir durant un màxim de {duration}.",
     "uploading": "S’està pujant… {percent}",

@@ -152,9 +152,32 @@
     return errors;
   }
 
-  /** Dropped files the `accept` list leaves out. Picked files reach the server, which answers 415. */
+  /** Dropped files the `accept` list leaves out. Picked and pasted files reach the server, which answers 415. */
   function onReject() {
     error.value = translateError({ code: 'file_unsupported' });
+  }
+
+  /**
+   * A file or screenshot pasted anywhere on the page while this tab is shown (#124): it's picked as
+   * if dropped. Text pasted into a field stays the field's (pastedFile()).
+   */
+  function onPaste(event: ClipboardEvent) {
+    if (loading.value) return;
+    const target = event.target;
+    const intoTextField =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && target.isContentEditable);
+    const file = pastedFile(event.clipboardData, {
+      intoTextField,
+      now: new Date(),
+      imageName: (stamp) => t('fileForm.pastedImageName', { stamp }),
+    });
+    if (!file) return;
+    event.preventDefault();
+    error.value = null;
+    form.value.file = file;
+    formRef.value?.clear('file');
   }
 
   async function onSubmit() {
@@ -231,7 +254,11 @@
     controller?.abort();
   }
 
+  // UTabs unmounts a hidden tab, so pasting picks a file only while the File tab is shown.
+  onMounted(() => document.addEventListener('paste', onPaste));
+
   onBeforeUnmount(() => {
+    document.removeEventListener('paste', onPaste);
     cancel();
     revokePreview();
   });
